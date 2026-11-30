@@ -15,9 +15,19 @@ final class FolderAccess: @unchecked Sendable {
         scopeURL = url
         scoped = url.startAccessingSecurityScopedResource()
         root = url.resolvingSymlinksInPath().standardizedFileURL
-        let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().pathComponents
-        guard scoped || root.pathComponents.starts(with: home) else {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ShareInbox.group)
+        guard Self.permits(root, scoped: scoped, home: home, appGroup: group) else {
             throw CoreError(message: "Access to this folder has expired. Add it again from Files.")
+        }
+    }
+
+    static func permits(_ url: URL, scoped: Bool, home: URL, appGroup: URL?) -> Bool {
+        if scoped { return true }
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        // The OS grants the entitled group directly, without a security-scoped URL.
+        return [home, appGroup].compactMap { $0 }.contains { root in
+            path.starts(with: root.resolvingSymlinksInPath().standardizedFileURL.pathComponents)
         }
     }
 

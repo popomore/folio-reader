@@ -84,6 +84,24 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: stage.directory.path).count, 20)
     }
 
+    func testAuthorizedAppGroupOutsideHomeNeedsNoSecurityScopeAndRejectsAdjacentOrEscapedPaths() throws {
+        let home = base.appendingPathComponent("AppHome")
+        let group = base.appendingPathComponent("SharedGroup")
+        let outside = base.appendingPathComponent("OtherGroup")
+        for folder in [home, group, outside] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let shared = group.appendingPathComponent("Shared Files")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        XCTAssertTrue(FolderAccess.permits(shared, scoped: false, home: home, appGroup: group))
+        XCTAssertTrue(FolderAccess.permits(group, scoped: false, home: home, appGroup: group))
+        XCTAssertFalse(FolderAccess.permits(shared, scoped: false, home: home, appGroup: nil))
+        XCTAssertFalse(FolderAccess.permits(base.appendingPathComponent("SharedGroup-sibling"), scoped: false, home: home, appGroup: group))
+        XCTAssertFalse(FolderAccess.permits(outside, scoped: false, home: home, appGroup: group))
+        let link = group.appendingPathComponent("escape")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        XCTAssertFalse(FolderAccess.permits(link, scoped: false, home: home, appGroup: group))
+        XCTAssertTrue(FolderAccess.permits(outside, scoped: true, home: home, appGroup: group))
+    }
+
     func testWebURLTakesPriorityOverAnAlternativeBinaryRepresentation() async throws {
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let stage = try inbox.stage()
