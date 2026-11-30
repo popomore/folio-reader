@@ -140,9 +140,20 @@ actor CloudFiles {
             defer { try? FileManager.default.removeItem(at: stage) }
             try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
             var total = 0
-            for (path, hash) in manifest.files ?? [:] {
+            let entries = (manifest.files ?? [:]).sorted { $0.key < $1.key }
+            let window = 16
+            func prefetch(_ index: Int) throws {
+                guard index < entries.count else { return }
+                let source = directory.appendingPathComponent("payload/\(entries[index].key)")
+                try CloudPaths.rejectLinks(source, under: directory)
+                try requestDownload(source)
+            }
+            for index in 0..<min(window, entries.count) { try prefetch(index) }
+            for (index, entry) in entries.enumerated() {
+                let (path, hash) = entry
                 let source = directory.appendingPathComponent("payload/\(path)")
                 try await download(source)
+                try prefetch(index + window)
                 let data = try coordinate(source, writing: false) { actual in
                     try connection.validate()
                     try CloudPaths.rejectLinks(actual, under: directory)
@@ -168,6 +179,26 @@ actor CloudFiles {
             }
         }
         return CloudAccess(cache.appendingPathComponent("payload"))
+    }
+
+    func uploaded(_ item: CloudItem) throws -> Bool {
+        try connection.validate()
+        if connection.testOnly { return true }
+        let directory = try directory(item)
+        let manifest = try validateManifest(item, at: directory)
+        let paths = [".folio-copy.json"] + (manifest.files ?? [:]).keys.map { "payload/\($0)" }
+        for path in paths {
+            try Task.checkCancellation()
+            try connection.validate()
+            var file = directory.appendingPathComponent(path)
+            try CloudPaths.rejectLinks(file, under: directory)
+            file.removeAllCachedResourceValues()
+            let values = try file.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey,
+                                                         .ubiquitousItemUploadingErrorKey])
+            if let error = values.ubiquitousItemUploadingError { throw error }
+            if values.ubiquitousItemIsUploaded != true || values.ubiquitousItemIsUploading == true { return false }
+        }
+        return true
     }
 
     func cachedDownload(_ item: CloudItem) throws -> CloudAccess {
@@ -340,10 +371,7 @@ actor CloudFiles {
         try connection.validate()
         if connection.testOnly { return }
         for _ in 0..<120 {
-            try Task.checkCancellation()
-            try connection.validate()
-            do { try FileManager.default.startDownloadingUbiquitousItem(at: url) }
-            catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { }
+            try requestDownload(url)
             // A retained URL can keep the initial status after iCloud finishes downloading.
             var currentURL = url
             currentURL.removeAllCachedResourceValues()
@@ -353,6 +381,14 @@ actor CloudFiles {
             try await Task.sleep(for: .milliseconds(250))
         }
         throw CloudFailure.waitingForFile
+    }
+
+    private func requestDownload(_ url: URL) throws {
+        try Task.checkCancellation()
+        try connection.validate()
+        if connection.testOnly { return }
+        do { try FileManager.default.startDownloadingUbiquitousItem(at: url) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { }
     }
 
     private static func read(_ file: URL, limit: Int) throws -> Data {

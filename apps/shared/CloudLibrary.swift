@@ -453,6 +453,11 @@ final class CloudLibrary {
             busyItems.insert(item.id)
             do {
                 try validate(connection)
+                if item.storage == .copy {
+                    guard let files else { throw CloudFailure.unavailable }
+                    guard try await files.uploaded(item) else { busyItems.remove(item.id); continue }
+                    try validate(connection)
+                }
                 try await connection.metadata.create(item)
                 try validate(connection)
                 cache.uploads.removeAll { $0.identity == item.identity }
