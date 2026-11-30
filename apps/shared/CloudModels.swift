@@ -60,6 +60,8 @@ struct CloudItem: Codable, Hashable, Sendable, Identifiable {
     var state: State = .active
 
     var identity: CloudIdentity { CloudIdentity(id: id, generation: generation) }
+    var libraryName: String { folderCopy ? folderName : name }
+
     var directoryName: String { "\(id.uuidString)/\(generation.uuidString)" }
     func tracks(_ document: String) -> Bool {
         (try? CloudPaths.relative(document)) != nil && (folderCopy || document == path)

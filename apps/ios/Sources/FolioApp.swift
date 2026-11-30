@@ -35,6 +35,13 @@ struct FolioApp: App {
         }
         #endif
         let library = LibraryStore(base: base)
+        #if DEBUG && targetEnvironment(simulator)
+        if let base, let source = Bundle.main.url(forResource: "Reading Project", withExtension: nil, subdirectory: "Testing") {
+            let project = base.appendingPathComponent("Documents/Reading Project")
+            if !FileManager.default.fileExists(atPath: project.path) { try? FileManager.default.copyItem(at: source, to: project) }
+            Task { _ = try? await library.add(project) }
+        }
+        #endif
         _library = State(initialValue: library)
         _preferences = State(initialValue: ReaderPreferences(defaults: defaults))
         let cloudStorage = library.storage.appendingPathComponent("Cloud")

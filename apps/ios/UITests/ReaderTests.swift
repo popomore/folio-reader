@@ -35,7 +35,7 @@ final class ReaderTests: XCTestCase {
         } else {
             XCUIDevice.shared.orientation = .landscapeLeft
             defer { XCUIDevice.shared.orientation = .portrait }
-            let folders = app.staticTexts["Folders"].firstMatch
+            let folders = app.staticTexts["Files"].firstMatch
             XCTAssertTrue(folders.waitForExistence(timeout: 5))
             XCTAssertTrue(folders.isHittable)
             XCTAssertTrue(app.webViews.staticTexts["Field Notes"].exists)
@@ -108,6 +108,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertFalse(file("Reference.pdf").exists)
         app.terminate()
         app.launch()
+        selectFolders()
         app.buttons["Add"].tap()
         app.buttons["Add Folder"].tap()
         let picker = app.otherElements["Browse View (Picker)"]
@@ -123,7 +124,7 @@ final class ReaderTests: XCTestCase {
         }
         let dismissed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: picker)
         wait(for: [dismissed], timeout: 10)
-        XCTAssertTrue(app.buttons["Explore Sample Folder"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reading Project"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func testReadingSettingsAndDarkAppearance() {
@@ -139,7 +140,8 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(serif.value as? String, "1")
         screenshot("Dark reading settings")
         app.buttons["Done"].tap()
-        tap(app.buttons["Explore Sample Folder"])
+        selectFolders()
+        tap(app.staticTexts["Reading Project"].firstMatch)
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         screenshot("Dark reader")
@@ -148,18 +150,18 @@ final class ReaderTests: XCTestCase {
     private func sample() {
         app.launch()
         selectFolders()
-        tap(app.buttons["Explore Sample Folder"])
-        XCTAssertTrue(app.navigationBars["Sample Project"].waitForExistence(timeout: 10))
+        tap(app.staticTexts["Reading Project"].firstMatch)
+        XCTAssertTrue(app.navigationBars["Reading Project"].waitForExistence(timeout: 10))
     }
 
     private func selectFolders() {
-        if app.tabBars.buttons["Folders"].exists { app.tabBars.buttons["Folders"].tap() }
+        if app.tabBars.buttons["Files"].exists { app.tabBars.buttons["Files"].tap() }
         else {
-            let folders = app.staticTexts["Folders"].firstMatch
+            let folders = app.staticTexts["Files"].firstMatch
             if !folders.exists || !folders.isHittable {
                 if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
             }
-            if app.staticTexts["Folders"].firstMatch.exists { app.staticTexts["Folders"].firstMatch.tap() }
+            if app.staticTexts["Files"].firstMatch.exists { app.staticTexts["Files"].firstMatch.tap() }
         }
     }
 

@@ -31,7 +31,14 @@ fi
 npm run --prefix renderer build -- "$PWD/.build/ios-resources"
 resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
 mkdir -p "$resources"
-cp .build/ios-resources/{reader,model-viewer}.js* "$resources/"
+cp .build/ios-resources/{reader,model-viewer,web-import}.js* "$resources/"
 cp apps/macos/Resources/{reader.css,page.js,model-viewer.html,model-viewer.css} "$resources/"
 cp apps/ios/Resources/ThirdPartyNotices.txt "$resources/"
 ditto apps/macos/Themes "$resources/Themes"
+
+# UI automation resources are absent from device and Release products.
+rm -rf "$resources/Testing"
+if [[ "$PLATFORM_NAME" == iphonesimulator && "${CONFIGURATION:-Debug}" == Debug ]]; then
+  mkdir -p "$resources/Testing"
+  ditto "apps/ios/TestFixtures/Reading Project" "$resources/Testing/Reading Project"
+fi

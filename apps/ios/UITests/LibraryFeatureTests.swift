@@ -11,28 +11,30 @@ final class LibraryFeatureTests: XCTestCase {
         app.launchEnvironment["FOLIO_CLOUD_TEST_LIBRARY"] = "1"
     }
 
-    func testTabsKeepTheirFolderAndReadingStateAndExposeCloudCleanup() throws {
+    func testTabsKeepTheirReadingStateAndExposeCleanupWithoutAThirdDestination() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses bottom tabs.")
         sample()
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
         app.tabBars.buttons["Recent"].tap()
-        XCTAssertTrue(app.navigationBars["Recently Read"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["iCloud"].tap()
-        XCTAssertTrue(app.buttons["manage-reading-copies"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["recent-Welcome.md"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["recent-Field Notes.md"].exists)
+        app.buttons["recent-Welcome.md"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        app.tabBars.buttons["Files"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 10))
+        back()
+        XCTAssertTrue(app.navigationBars["Reading Project"].exists)
+        back()
+        reveal(app.buttons["manage-reading-copies"])
         app.buttons["manage-reading-copies"].tap()
         XCTAssertTrue(app.navigationBars["Reading Copies"].waitForExistence(timeout: 10))
-        screenshot("iPhone iCloud library and manual cleanup")
-        app.tabBars.buttons["Folders"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 15))
-        screenshot("iPhone tabs preserve the reading page")
-        back()
-        XCTAssertTrue(app.navigationBars["Sample Project"].exists)
+        screenshot("Two destinations and explicit reading-copy cleanup")
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.tabBars.buttons["Folders"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Files"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Recent"].exists)
-        XCTAssertTrue(app.tabBars.buttons["iCloud"].exists)
+        XCTAssertFalse(app.tabBars.buttons["iCloud"].exists)
     }
 
     func testAllSixModelFormatsRenderAndExposeTouchControls() {
@@ -98,24 +100,21 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 30), .completed)
         app.terminate()
         app.launch()
-        let file = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "file:Shared ", "/Welcome.md")).firstMatch
-        XCTAssertTrue(file.waitForExistence(timeout: 20))
-        file.tap()
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
         screenshot("Shared file received after relaunch")
     }
 
     private func sample() {
         app.launch()
-        if app.tabBars.buttons["Folders"].exists { app.tabBars.buttons["Folders"].tap() }
+        if app.tabBars.buttons["Files"].exists { app.tabBars.buttons["Files"].tap() }
         else {
             if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
-            app.staticTexts["Folders"].firstMatch.tap()
+            app.staticTexts["Files"].firstMatch.tap()
         }
-        let sample = app.buttons["Explore Sample Folder"]
+        let sample = app.staticTexts["Reading Project"].firstMatch
         reveal(sample)
         sample.tap()
-        XCTAssertTrue(app.navigationBars["Sample Project"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Reading Project"].waitForExistence(timeout: 10))
     }
 
     private func tapFile(_ path: String) {

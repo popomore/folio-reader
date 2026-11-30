@@ -22,16 +22,21 @@ setting follows the existing reader's New York/Georgia font stack.
 
 ## Navigation and layout
 
-Use three library destinations: **Recent**, **Folders**, and **iCloud**. Recent
-is the initial iPhone destination. Give iPhone a native bottom tab bar, retaining
-each destination's navigation and reading session across switches. Open folders
-and documents with standard push navigation. Use an adaptive sidebar, browser,
-and reading detail on iPad. On Mac, integrate these destinations into the existing
-sidebar; changing its list keeps open reading tabs, split panes, and drafts.
-The iCloud destination is a content library, with upload status and an explicit
-manual cleanup entry. Folder rows show a meaningful icon, filename,
-and file kind; they are a list, not a grid of cards. Search filters the visible
-directory and pull to refresh reloads its contents.
+Use two destinations: **Recent** and **Files**. Recent contains successful opens
+on this device, including cloud originals and read-only copies, without importing
+other devices' unread activity. Files contains explicitly added project folders,
+individual imports, web clips, and cross-device reading items. Keep each project's
+directory structure and each original/copy identity. A temporary single-file open
+does not add its parent folder to the library.
+
+Give iPhone a native bottom tab bar with independent navigation and reading
+sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses the
+existing sidebar and retains reading tabs, split panes, and drafts across changes.
+Files supports source filtering, a Downloaded Only filter, search, and Clear
+Filters. Rows disclose original/imported-copy/reading-copy relationships and named
+source devices. Download progress and cancellation belong to the affected item.
+Cloud connection status lives in Settings, while failures appear near the item.
+Expose explicit **Manage Reading Copies** from Files and Settings.
 
 ## Reading
 
@@ -58,14 +63,14 @@ extension of the established native product.
 
 ## iCloud copy management
 
-Provide **iCloud > Manage Reading Copies** directly from the library on iPhone,
+Provide **Files > Manage Reading Copies** directly from the library on iPhone,
 iPad, and Mac in iCloud-enabled builds. Retain the same entry in Settings. Show the copies Folio created for
 cross-device reading, their sizes, source devices, and last-read dates. Support
 selection and explicit cloud deletion, with a confirmation that names the scope
 and preserves the source files. Keep removing a local download a separate action.
 The initial design uses manual cleanup with no automatic expiry.
 
-The management screen uses the shorter title **Reading Copies**. Continue Reading
+The management screen uses the shorter title **Reading Copies**. Files
 opens read-only snapshots for Folio-created copies; explicitly linked iCloud
 documents remain editable in their original folder. See
 [iCloud sharing and manual cleanup](docs/icloud-sharing.md) for the interaction
@@ -80,3 +85,13 @@ share sheet. Read the saved files after opening Folio; do not use private APIs t
 force a foreground launch. Retain source files, resolve naming collisions, and
 publish each batch only after all selected items have copied successfully. Share
 receipt does not send files to iCloud automatically.
+
+## Web import
+
+A shared HTTP(S) link is saved durably before article extraction. The main app
+fetches up to 4 MiB using an ephemeral session, extracts title/source/body from an
+inert document with all parser network requests blocked, and saves Markdown for
+offline reading. Preserve the source URL and never execute page scripts. Images
+remain source links in this text-first import. Failed, login-only, unsupported,
+and dynamic-only pages retain the original link and offer Retry Web Import.
+Never overwrite a saved link edited while extraction was in progress.

@@ -20,3 +20,11 @@ await build({
   target: "safari17",
   legalComments: "linked",
 });
+await build({
+  entryPoints: [fileURLToPath(new URL("./web-import.js", import.meta.url))],
+  bundle: true,
+  minify: true,
+  outfile: `${output}/web-import.js`,
+  target: "safari17",
+  legalComments: "linked",
+});

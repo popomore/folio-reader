@@ -36,6 +36,7 @@ struct FileSelection: Hashable, Identifiable, Sendable {
     }
 
     @MainActor var sharedItem: CloudItem? { reader.value?.sharedItem ?? (reader.value == nil ? reader.sharedItem : nil) }
+    @MainActor var historyItem: CloudItem? { readOnly || cloudItem?.storage == .linked ? sharedItem : nil }
     @MainActor var hasProtectedDraft: Bool {
         reader.value.map { $0.hasChanges || $0.recovered || $0.saving } ?? false
     }
@@ -67,6 +68,8 @@ struct CloudFolderRequest {
 struct FolderLocation: Hashable, Sendable {
     let folder: SavedFolder
     let path: String
+    var cloudItem: CloudItem? = nil
+    var readOnly: Bool = false
 }
 
 enum LibraryRoute: Hashable, Sendable {
@@ -86,7 +89,12 @@ struct LibraryNavigation {
             return false
         }
         if let selected, !keep(selected) { self.selected = nil }
-        routes.removeAll { if case .file(let file) = $0 { !keep(file) } else { false } }
+        routes.removeAll {
+            switch $0 {
+            case .file(let file): !keep(file)
+            case .folder(let folder): folder.readOnly && folder.cloudItem.map { all || ids.contains($0.id) } == true
+            }
+        }
     }
 
     mutating func open(_ file: FileSelection, compact: Bool) {

@@ -84,6 +84,22 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: stage.directory.path).count, 20)
     }
 
+    func testWebURLTakesPriorityOverAnAlternativeBinaryRepresentation() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/article"))
+        let provider = NSItemProvider(object: url as NSURL)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.data.identifier, visibility: .all) { completion in
+            completion(Data([1, 2, 3]), nil)
+            return nil
+        }
+        try await ShareReceiver.receive(provider, into: stage)
+        try inbox.commit(stage)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(receipt.names, ["Shared Link.md"])
+        XCTAssertEqual(WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(receipt.directory).appendingPathComponent("Shared Link.md")), url)
+    }
+
     func testTextWebLinksAndImagesUseTheSameDurableInbox() async throws {
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let stage = try inbox.stage()
@@ -92,7 +108,7 @@ final class ShareTests: XCTestCase {
         try await ShareReceiver.receive(text, into: stage)
         let link = NSItemProvider(object: try XCTUnwrap(URL(string: "https://example.invalid/article")) as NSURL)
         try await ShareReceiver.receive(link, into: stage)
-        let samples = try XCTUnwrap(Bundle.main.url(forResource: "Sample Project", withExtension: nil))
+        let samples = try TestProject.url
         let image = try XCTUnwrap(UIImage(contentsOfFile: samples.appendingPathComponent("Images/folio.png").path))
         let photo = NSItemProvider(object: image)
         photo.suggestedName = "Photo"

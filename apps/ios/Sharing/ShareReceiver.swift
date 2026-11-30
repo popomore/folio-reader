@@ -25,13 +25,7 @@ enum ShareReceiver {
             }
             return
         }
-        let fileType = provider.registeredTypeIdentifiers.first {
-            guard let type = UTType($0) else { return false }
-            return type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
-        }
-        if let type = fileType {
-            try await receiveFile(provider, type: type, into: stage)
-        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 provider.loadObject(ofClass: NSURL.self) { value, error in
                     do {
@@ -44,6 +38,14 @@ enum ShareReceiver {
                     } catch { continuation.resume(throwing: error) }
                 }
             }
+            return
+        }
+        let fileType = provider.registeredTypeIdentifiers.first {
+            guard let type = UTType($0) else { return false }
+            return type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
+        }
+        if let type = fileType {
+            try await receiveFile(provider, type: type, into: stage)
         } else if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .text) == true }) {
             try await receiveFile(provider, type: type, into: stage)
         } else { throw ShareInbox.Failure(message: "This item cannot be saved as a file, link, or text.") }

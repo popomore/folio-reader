@@ -181,6 +181,18 @@ actor CloudFiles {
         return CloudAccess(cache.appendingPathComponent("payload"))
     }
 
+    func availableDownloads(_ items: [CloudItem]) throws -> Set<CloudIdentity> {
+        try connection.validate()
+        var result: Set<CloudIdentity> = []
+        for item in items where item.storage == .copy && item.state == .active {
+            try Task.checkCancellation()
+            if completeDownload(item, at: local.appendingPathComponent("Downloads/\(item.directoryName)")) {
+                result.insert(item.identity)
+            }
+        }
+        return result
+    }
+
     func uploaded(_ item: CloudItem) throws -> Bool {
         try connection.validate()
         if connection.testOnly { return true }

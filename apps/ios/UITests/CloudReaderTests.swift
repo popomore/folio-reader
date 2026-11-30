@@ -101,22 +101,22 @@ final class CloudReaderTests: XCTestCase {
 
     func testSendingALocalFolderKeepsTheOriginalEditableAndCreatesAReadingCopy() {
         app.launch()
-        if app.tabBars.buttons["Folders"].exists { app.tabBars.buttons["Folders"].tap() }
+        if app.tabBars.buttons["Files"].exists { app.tabBars.buttons["Files"].tap() }
         else {
             if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
-            app.staticTexts["Folders"].firstMatch.tap()
+            app.staticTexts["Files"].firstMatch.tap()
         }
-        tapVisible(app.buttons["Explore Sample Folder"])
+        tapVisible(app.staticTexts["Reading Project"].firstMatch)
         let file = app.descendants(matching: .any)["file:Welcome.md"]
         XCTAssertTrue(file.waitForExistence(timeout: 10))
         tapVisible(file)
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Edit Document"].exists)
         app.buttons["Document Actions"].tap()
-        app.buttons["Send Folder with Assets"].tap()
-        XCTAssertTrue(app.staticTexts["Send this folder to iCloud?"].waitForExistence(timeout: 5))
-        app.buttons["Send Folder with Assets"].tap()
-        let notice = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Available in Continue Reading")).firstMatch
+        app.buttons["Add Folder with Assets"].tap()
+        XCTAssertTrue(app.staticTexts["Read this folder on your other devices?"].waitForExistence(timeout: 5))
+        app.buttons["Add Folder with Assets"].tap()
+        let notice = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Available in Files")).firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Edit Document"].exists)
         let linked = app.webViews.links["Field Notes"]
@@ -126,7 +126,8 @@ final class CloudReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["Edit Document"].exists)
         app.terminate()
         app.launch()
-        let copy = app.buttons["continue-Welcome.md"]
+        selectFiles()
+        let copy = app.buttons["icloud-Welcome.md"]
         XCTAssertTrue(copy.waitForExistence(timeout: 30))
         copy.tap()
         XCTAssertTrue(app.webViews.staticTexts["Field Notes"].waitForExistence(timeout: 30))
@@ -134,8 +135,17 @@ final class CloudReaderTests: XCTestCase {
         screenshot("Local project folder sent as a read-only iCloud copy")
     }
 
+    private func selectFiles() {
+        if app.tabBars.buttons["Files"].exists { app.tabBars.buttons["Files"].tap() }
+        else {
+            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+            app.staticTexts["Files"].firstMatch.tap()
+        }
+    }
+
     private func openNotes() {
-        let row = app.buttons["continue-Field Notes.md"]
+        selectFiles()
+        let row = app.buttons["icloud-Field Notes.md"]
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         row.tap()
     }

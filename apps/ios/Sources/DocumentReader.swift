@@ -4,12 +4,31 @@ struct DocumentReader: View {
     @Environment(LibraryStore.self) private var library
     let selection: FileSelection
     var archiveDepth = 0
+    var didOpen: () -> Void = {}
     let follow: (String, String?) -> Void
 
     var body: some View {
         ReaderContent(session: selection.session(storage: library.storage),
-                      fragment: selection.fragment, cloudItem: selection.cloudItem, archiveDepth: archiveDepth, follow: follow)
+                      fragment: selection.fragment, cloudItem: selection.cloudItem, archiveDepth: archiveDepth, didOpen: didOpen, follow: follow)
             .id(selection.id)
+            .onChange(of: library.looseFiles.first { $0.folderID == selection.folder.id && $0.path == selection.path }?.clipState) { _, state in
+                if state == "saved" {
+                    let session = selection.session(storage: library.storage)
+                    Task { await session.revalidateObservedFile() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let clip = library.looseFiles.first(where: { $0.folderID == selection.folder.id && $0.path == selection.path }), clip.webURL != nil {
+                    if clip.clipState == "fetching" || clip.clipState == "pending" {
+                        HStack { ProgressView(); Text("Saving Web Content…") }.font(.footnote).padding().frame(maxWidth: .infinity).background(.bar)
+                    } else if let error = clip.clipError {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(error).font(.footnote).foregroundStyle(.secondary)
+                            Button("Retry Web Import") { library.retryClip(clip) }
+                        }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.bar)
+                    }
+                }
+            }
     }
 }
 
@@ -29,16 +48,18 @@ private struct ReaderContent: View {
     @State private var discardRecovered = false
     let cloudItem: CloudItem?
     let archiveDepth: Int
+    let didOpen: () -> Void
     let follow: (String, String?) -> Void
     private var sharedItem: CloudItem? { session.sharedItem }
 
     init(session: DocumentSession, fragment: String?, cloudItem: CloudItem?, archiveDepth: Int,
-         follow: @escaping (String, String?) -> Void) {
+         didOpen: @escaping () -> Void, follow: @escaping (String, String?) -> Void) {
         _session = State(initialValue: session)
         _heading = State(initialValue: fragment.map { HeadingTarget(fragment: $0) })
         self.follow = follow
         self.cloudItem = cloudItem
         self.archiveDepth = archiveDepth
+        self.didOpen = didOpen
     }
 
     var body: some View {
@@ -104,9 +125,13 @@ private struct ReaderContent: View {
                 }
                 Menu {
                     if let cloud, !session.readOnly {
-                        Section("Continue on Another Device") {
-                            Button("Send Document to iCloud", systemImage: "icloud.and.arrow.up") { send(folder: false) }
-                            Button("Send Folder with Assets", systemImage: "folder.badge.plus") { sendFolder = true }
+                        Section("Read on Other Devices") {
+                            if let opened = session.opened, FileManager.default.isUbiquitousItem(at: opened.access.root.appendingPathComponent(session.path)) {
+                                Button("Link iCloud Original", systemImage: "icloud") { send(folder: false) }
+                            } else {
+                                Button("Create Reading Copy", systemImage: "icloud.and.arrow.up") { send(folder: false) }
+                                Button("Add Folder with Assets", systemImage: "folder.badge.plus") { sendFolder = true }
+                            }
                         }.disabled(!cloud.available || cloud.sharing || session.opened == nil || session.hasChanges)
                     }
                     Button("Settings", systemImage: "gearshape") { settings = true }
@@ -131,8 +156,8 @@ private struct ReaderContent: View {
             Button("Discard Draft", role: .destructive) { Task { await session.discard() } }
             Button("Cancel", role: .cancel) { }
         } message: { Text("The saved reading copy will be kept.") }
-        .confirmationDialog("Send this folder to iCloud?", isPresented: $sendFolder, titleVisibility: .visible) {
-            Button("Send Folder with Assets") { send(folder: true) }
+        .confirmationDialog("Read this folder on your other devices?", isPresented: $sendFolder, titleVisibility: .visible) {
+            Button("Add Folder with Assets") { send(folder: true) }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("A reading copy of the selected folder and its visible files will be added to iCloud. The original folder will be kept.")
@@ -156,12 +181,16 @@ private struct ReaderContent: View {
             await session.resumeObservation()
             await session.loadIfNeeded()
             guard !Task.isCancelled else { return }
+            if session.opened != nil { didOpen() }
             if session.opened != nil, let item = sharedItem {
                 var position = session.readingPosition
                 position.path = session.path
                 cloud?.recordPosition(item.identity, position: position)
             }
             updateProtection()
+        }
+        .onChange(of: session.revision) { _, _ in
+            if session.opened != nil, !session.loading { didOpen() }
         }
         .onDisappear {
             session.stopObservation()

@@ -22,10 +22,10 @@ struct Folio: App {
         .defaultSize(width: 1130, height: 760)
         .commands {
             CommandMenu("iCloud") {
-                Button("Continue on Another Device") { model.sendActiveToCloud() }
+                Button("Read on Other Devices") { model.sendActiveToCloud() }
                     .disabled(!model.cloud.available || model.cloud.sharing || model.active == nil ||
                               model.active?.dirty == true || model.active?.cloudReadOnly == true)
-                Button("Send Folder with Assets…") { model.sendActiveToCloud(folder: true) }
+                Button("Add Folder with Assets…") { model.sendActiveToCloud(folder: true) }
                     .disabled(!model.cloud.available || model.cloud.sharing || model.active == nil ||
                               model.active?.dirty == true || model.active?.cloudReadOnly == true)
                 Divider()

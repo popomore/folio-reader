@@ -14,6 +14,9 @@ struct LibraryView: View {
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var wide = false
     @State private var received: LibraryStore.ReceivedFiles?
+    @State private var filter = LibraryFilter()
+    @State private var cloudTask: Task<Void, Never>?
+    @State private var openingCloudID: UUID?
 
     private var compactLayout: Bool { sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone }
 
@@ -28,6 +31,7 @@ struct LibraryView: View {
     @State private var pickerMode: PickerMode = .folder
     @State private var showingPicker = false
     @State private var settings = false
+    @State private var managingCopies = false
     @State private var connecting: CloudFolderRequest?
     @State private var bindingReview: BindingReview?
 
@@ -115,7 +119,7 @@ struct LibraryView: View {
                         show(folder)
                     } else if !urls.isEmpty {
                         let folder = try await library.importFiles(urls)
-                        show(folder)
+                        showImported(folder, count: urls.count)
                     }
                 }
             case .failure(let error):
@@ -126,6 +130,12 @@ struct LibraryView: View {
             }
         }
         .sheet(isPresented: $settings) { ReadingSettings() }
+        .sheet(isPresented: $managingCopies) {
+            NavigationStack {
+                CloudCopyManager(cloud: cloud)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { managingCopies = false } } }
+            }
+        }
         .alert("Use this document?", isPresented: Binding(get: { bindingReview != nil }, set: { if !$0 { bindingReview = nil } })) {
             Button("Use Selected Document") {
                 guard let review = bindingReview else { return }
@@ -148,7 +158,7 @@ struct LibraryView: View {
             guard url.isFileURL else { return }
             perform {
                 let folder = try await library.importFiles([url])
-                show(folder)
+                showImported(folder, count: 1)
             }
         }
         .onContinueUserActivity(CloudEnvironment.activityType) { activity in
@@ -212,20 +222,18 @@ struct LibraryView: View {
     private func libraryRoot(_ destination: LibraryDestination) -> some View {
         Group {
             switch destination {
-            case .folders: libraryList
+            case .files: libraryList
             case .recent: recentList
-            case .iCloud:
-                CloudLibraryPane(cloud: cloud) { item in
-                    if cloud.needsFolder(item) { pick(.folder, connecting: item) }
-                    else { perform { try await openCloud(item) } }
-                }
+
             }
         }
             .navigationTitle(destination == .recent ? "Recently Read" : destination.title)
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
                 case .folder(let location):
-                    FolderBrowser(folder: location.folder, path: location.path, open: { open($0, $1) })
+                    FolderBrowser(folder: location.folder, path: location.path, open: { folder, path in
+                        open(folder, path, cloudItem: location.cloudItem.flatMap { $0.tracks(path) ? $0 : nil }, readOnly: location.readOnly)
+                    }, cloudItem: location.cloudItem, readOnly: location.readOnly)
                 case .file(let selection): document(selection)
                 }
             }
@@ -249,7 +257,9 @@ struct LibraryView: View {
     }
 
     private func document(_ selection: FileSelection) -> some View {
-        DocumentReader(selection: selection, follow: { path, fragment in
+        DocumentReader(selection: selection, didOpen: {
+            library.record(selection.folder, path: selection.path, cloud: selection.historyItem, account: cloud.account)
+        }, follow: { path, fragment in
             let shared = selection.sharedItem
             let tracked = shared.flatMap { $0.tracks(path) ? $0 : nil }
             open(selection.folder, path, fragment: fragment, cloudItem: tracked, readOnly: selection.readOnly)
@@ -257,116 +267,198 @@ struct LibraryView: View {
     }
 
     private func show(_ folder: SavedFolder) {
-        tabs.destination = .folders
+        tabs.destination = .files
         navigation.routes = [.folder(FolderLocation(folder: folder, path: ""))]
+    }
+
+    private func showImported(_ folder: SavedFolder, count: Int) {
+        tabs.destination = .files
+        navigation.routes = []
+        if count == 1, let file = library.looseFiles.last(where: { $0.folderID == folder.id }) { open(folder, file.path) }
+    }
+
+    private var visibleFolders: [SavedFolder] {
+        library.listedFolders.filter { folder in
+            guard let root = try? FolderAccess.bookmarkLocation(folder) else { return filter.source == .all && !filter.downloadedOnly }
+            return filter.includes(LibraryLocation.source(root), downloaded: LibraryLocation.downloaded(root), name: folder.name)
+        }
+    }
+
+    private var visibleFiles: [LibraryLooseFile] {
+        library.looseFiles.filter { file in
+            filter.includes(file.webURL == nil ? .local : .webClip, downloaded: true, name: file.name)
+        }
+    }
+
+    private var visibleCloud: [CloudItem] {
+        cloud.continuing.filter { filter.includes($0.storage == .copy ? .readingCopy : .iCloud, downloaded: cloud.downloaded($0), name: $0.libraryName + " " + $0.name) }
     }
 
     private var libraryList: some View {
         List {
-            if library.folders.isEmpty {
-                Section {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Image("FolioIcon").resizable().frame(width: 72, height: 72).accessibilityHidden(true)
-                        Text("Your files, ready to read.").font(.title2.weight(.semibold))
-                        Text("Keep project notes, documents, and reference files together.")
-                            .foregroundStyle(.secondary)
-                        Button { pick(.folder) } label: {
-                            Label("Add Folder", systemImage: "folder.badge.plus").frame(maxWidth: .infinity, minHeight: 36)
-                        }.buttonStyle(.borderedProminent)
-                        Button { pick(.files) } label: {
-                            Label("Import Files", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity, minHeight: 36)
-                        }.buttonStyle(.bordered)
-                    }.padding(.vertical, 16)
+            ForEach(visibleFolders) { folder in
+                NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(folder.name).foregroundStyle(.primary).lineLimit(2)
+                            Text(folderDescription(folder)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: { Image(systemName: "folder").foregroundStyle(.tint) }
+                    .frame(minHeight: 44)
                 }
-            } else {
-                Section("Folders") {
-                    ForEach(library.folders) { folder in
-                        NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
-                            Label { Text(folder.name).lineLimit(2) } icon: { Image(systemName: "folder").foregroundStyle(.tint) }
-                                .frame(minHeight: 32)
-                        }
-                        .contextMenu {
-                            Button("Remove from Library", systemImage: "minus.circle", role: .destructive) {
-                                tabs.updateEach { stack in
-                                    if stack.selected?.folder.id == folder.id { stack.selected = nil }
-                                    stack.routes.removeAll { route in
-                                        switch route {
-                                        case .folder(let location): location.folder.id == folder.id
-                                        case .file(let file): file.folder.id == folder.id
-                                        }
-                                    }
-                                }
-                                library.remove(folder)
+                .contextMenu { Button("Remove Library Entry", systemImage: "minus.circle") { remove(folder) } }
+            }
+            ForEach(visibleFiles) { file in
+                if let folder = library.folders.first(where: { $0.id == file.folderID }) {
+                    Button { open(folder, file.path) } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(file.name).foregroundStyle(.primary).lineLimit(2)
+                                Text(file.webURL == nil ? "Imported Copy · On This Device" : "Web Clip · \(file.webURL?.host ?? "Saved Link")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if file.clipState == "fetching" { Text("Saving Web Content…").font(.caption).foregroundStyle(.secondary) }
+                                if let error = file.clipError { Text(error).font(.caption).foregroundStyle(.secondary) }
                             }
-                        }
+                        } icon: { Image(systemName: file.webURL == nil ? "doc" : "globe").foregroundStyle(.tint) }
+                        .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("library-file:\(file.path)")
+                    .contextMenu {
+                        if file.webURL != nil && file.clipState == "failed" { Button("Retry Web Import") { library.retryClip(file) } }
+                        Button("Remove Library Entry") { library.remove(file) }
                     }
                 }
+            }
+            ForEach(visibleCloud) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { beginCloudOpen(item) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.folderCopy ? "folder" : "doc.text").foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.libraryName).foregroundStyle(.primary).lineLimit(2)
+                                Text(cloud.description(item)).font(.caption).foregroundStyle(.secondary)
+                                if let status = cloud.status(item) { Text(status).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer(minLength: 0)
+                            if cloud.openingItems.contains(item.id) { ProgressView() }
+                        }.frame(minHeight: 44)
+                    }
+                    .disabled(cloud.uploading(item) || openingCloudID != nil)
+                    .accessibilityIdentifier("icloud-\(item.name)")
+                    if openingCloudID == item.id {
+                        Button("Cancel Download") { cloudTask?.cancel() }.font(.caption)
+                    }
+                }
+                .contextMenu {
+                    if item.storage == .linked { Button("Choose iCloud Folder") { pick(.folder, connecting: item) } }
+                    if item.storage == .copy {
+                        Button("Manage Reading Copies") { managingCopies = true }
+                    }
+                }
+            }
+            if visibleFolders.isEmpty && visibleFiles.isEmpty && visibleCloud.isEmpty {
+                if filter.active {
+                    ContentUnavailableView("No Matching Files", systemImage: "line.3.horizontal.decrease.circle",
+                        description: Text("Choose another source or clear the filters."))
+                    Button("Clear Filters") { filter = LibraryFilter() }
+                } else {
+                    ContentUnavailableView("Your Files, Ready to Read", systemImage: "folder",
+                        description: Text("Add a project folder or import files. Reading copies from your other devices also appear here."))
+                    Button("Add Folder", systemImage: "folder.badge.plus") { pick(.folder) }
+                    Button("Import Files", systemImage: "square.and.arrow.down") { pick(.files) }
+                }
+            }
+            if let error = cloud.error {
+                Section { Text(error).font(.footnote).foregroundStyle(.secondary) }
             }
             Section {
-                Button("Explore Sample Folder", systemImage: "sparkle.magnifyingglass") {
-                    perform {
-                        let folder = try await library.sample()
-                        show(folder)
-                    }
-                }
-                .disabled(library.busy)
-            } footer: {
-                Text("Add a folder from Files to read and edit in place. Import individual files to keep a copy in Folio.")
+                NavigationLink { CloudCopyManager(cloud: cloud) } label: {
+                    Label("Manage Reading Copies", systemImage: "externaldrive.badge.icloud")
+                }.accessibilityIdentifier("manage-reading-copies")
+            } footer: { Text("Removing a library entry keeps its files. Download and cloud-copy cleanup are separate actions.") }
+        }
+        .searchable(text: $filter.query, prompt: "Search Files")
+        .toolbar { ToolbarItem(placement: .primaryAction) { LibraryFilterMenu(filter: $filter) } }
+        .refreshable { await cloud.refresh() }
+    }
+
+    private func folderDescription(_ folder: SavedFolder) -> String {
+        guard let root = try? FolderAccess.bookmarkLocation(folder) else { return "Folder Access Required" }
+        return LibraryLocation.source(root) == .iCloud ? "iCloud Drive · Original Folder" : "On This Device · Original Folder"
+    }
+
+    private func remove(_ folder: SavedFolder) {
+        for destination in LibraryDestination.allCases {
+            let stack = tabs[destination]
+            let protected = stack.selected.map { $0.folder.id == folder.id && $0.hasProtectedDraft } == true || stack.routes.contains {
+                if case .file(let file) = $0 { return file.folder.id == folder.id && file.hasProtectedDraft }
+                return false
+            }
+            if protected {
+                library.error = "Save or discard this folder's recovery drafts before removing its library entry."
+                return
             }
         }
-        .disabled(library.busy)
-        .overlay { if library.busy { ProgressView("Opening…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
+        tabs.updateEach { stack in
+            if stack.selected?.folder.id == folder.id { stack.selected = nil }
+            stack.routes.removeAll { route in
+                switch route {
+                case .folder(let location): location.folder.id == folder.id
+                case .file(let file): file.folder.id == folder.id
+                }
+            }
+        }
+        library.remove(folder)
+    }
+
+    private var visibleRecent: [RecentFile] {
+        library.recent.filter { entry in
+            if let identity = entry.cloud {
+                return entry.account == cloud.account && cloud.item(identity.id)?.identity == identity && cloud.item(identity.id)?.state == .active
+            }
+            return library.folders.contains { $0.id == entry.folderID }
+        }
     }
 
     private var recentList: some View {
         List {
-            if !cloud.continuing.isEmpty {
-                Section("Continue Reading") {
-                    ForEach(cloud.continuing.prefix(20)) { item in
-                        Button {
-                            if cloud.needsFolder(item) { pick(.folder, connecting: item) }
-                            else { perform { try await openCloud(item) } }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(cloud.latestReading(item)?.position.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? item.name)
-                                    .foregroundStyle(.primary).lineLimit(2)
-                                Text("From \(cloud.latestReading(item)?.deviceName ?? item.sourceDevice)")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if cloud.uploading(item) { Text("Waiting for iCloud").font(.caption).foregroundStyle(.secondary) }
-                            }.frame(minHeight: 44)
+            ForEach(visibleRecent) { entry in
+                Button {
+                    if let identity = entry.cloud, let item = cloud.item(identity.id) {
+                        beginCloudOpen(item, position: cloud.position(item, path: entry.path))
+                    } else if let folder = library.folders.first(where: { $0.id == entry.folderID }) { open(folder, entry.path) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(library.looseFiles.first { $0.folderID == entry.folderID && $0.path == entry.path }?.name ?? entry.name).foregroundStyle(.primary).lineLimit(2)
+                        if let identity = entry.cloud, let item = cloud.item(identity.id) {
+                            Text(cloud.description(item)).font(.caption).foregroundStyle(.secondary)
+                            if let status = cloud.status(item) { Text(status).font(.caption).foregroundStyle(.secondary) }
+                        } else {
+                            Text(library.folders.first { $0.id == entry.folderID }?.name ?? "On This Device").font(.caption).foregroundStyle(.secondary)
                         }
-                        .disabled(cloud.uploading(item))
-                        .accessibilityIdentifier("continue-\(item.name)")
-                        .contextMenu {
-                            if item.storage == .linked {
-                                Button("Choose iCloud Folder") { pick(.folder, connecting: item) }
-                            }
-                        }
-                    }
+                        Text(entry.opened, style: .relative).font(.caption2).foregroundStyle(.secondary)
+                    }.frame(minHeight: 44)
                 }
+                .accessibilityIdentifier("recent-\(entry.name)")
+                .disabled(openingCloudID != nil)
             }
-            if !library.recent.isEmpty {
-                Section("Recently Read") {
-                    ForEach(library.recent) { recent in
-                        if let folder = library.folders.first(where: { $0.id == recent.folderID }) {
-                            Button { open(folder, recent.path) } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(recent.name).foregroundStyle(.primary).lineLimit(2)
-                                    Text(folder.name).font(.caption).foregroundStyle(.secondary)
-                                }.frame(minHeight: 36)
-                            }
-                        }
-                    }
-                }
-            }
-            if cloud.continuing.isEmpty && library.recent.isEmpty {
+            if visibleRecent.isEmpty {
                 ContentUnavailableView("Nothing Read Yet", systemImage: "clock",
-                    description: Text("Open a file from Folders or iCloud. It will be here when you return."))
-                Button("Browse Folders", systemImage: "folder") { tabs.destination = .folders }
-                Button("Explore Sample Folder", systemImage: "sparkle.magnifyingglass") {
-                    perform { show(try await library.sample()) }
-                }
+                    description: Text("Files opened on this device appear here, whatever their source."))
+                Button("Browse Files", systemImage: "folder") { tabs.destination = .files }
             }
+        }
+    }
+
+    private func beginCloudOpen(_ item: CloudItem, position: CloudPosition? = nil) {
+        guard openingCloudID == nil else { return }
+        if cloud.needsFolder(item) { pick(.folder, connecting: item, position: position); return }
+        openingCloudID = item.id
+        cloudTask = Task {
+            defer { openingCloudID = nil; cloudTask = nil }
+            do { try await openCloud(item, position: position) }
+            catch is CancellationError { }
+            catch { library.error = error.localizedDescription }
         }
     }
 
@@ -378,18 +470,20 @@ struct LibraryView: View {
                 if navigation.selected == nil { showReceived(files) }
                 else { received = files }
             }
+            await library.processWebClips()
         } catch { library.error = error.localizedDescription }
     }
 
     private func showReceived(_ files: LibraryStore.ReceivedFiles) {
         received = nil
-        tabs.destination = .folders
-        navigation.routes = [.folder(FolderLocation(folder: files.folder, path: files.path))]
+        tabs.destination = .files
+        if files.count == 1, let file = library.looseFiles.last(where: { $0.folderID == files.folder.id && $0.path.hasPrefix(files.path + "/") }) {
+            open(files.folder, file.path)
+        } else { navigation.routes = [] }
     }
 
     private func open(_ folder: SavedFolder, _ path: String, fragment: String? = nil, cloudItem: CloudItem? = nil, readOnly: Bool = false) {
         navigation.open(FileSelection(folder: folder, path: path, fragment: fragment, cloudItem: cloudItem, readOnly: readOnly), compact: compactLayout)
-        if !readOnly { library.record(folder, path: path) }
     }
 
     private func openCloud(_ item: CloudItem, position: CloudPosition? = nil, localReview: Bool = false) async throws {
@@ -406,9 +500,12 @@ struct LibraryView: View {
         if item.storage == .copy {
             let remembered = try await WorkspaceIO.remember(opened.access.root)
             folder = SavedFolder(id: item.id, name: item.folderName, bookmark: remembered.bookmark)
-        } else { folder = try await library.add(opened.access.root) }
+        } else { folder = try await library.add(opened.access.root, listed: false) }
         let position = position ?? opened.position
         let path = try CloudPaths.relative(position?.sanitized.path ?? item.path)
+        if item.folderCopy {
+            navigation.routes = [.folder(FolderLocation(folder: folder, path: "", cloudItem: item, readOnly: true))]
+        }
         navigation.open(FileSelection(folder: folder, path: path, cloudItem: item, position: position), compact: compactLayout)
     }
 
@@ -427,6 +524,8 @@ struct FolderBrowser: View {
     let folder: SavedFolder
     let path: String
     let open: (SavedFolder, String) -> Void
+    var cloudItem: CloudItem? = nil
+    var readOnly = false
     @State private var listing = FolderListing()
     @State private var query = ""
     private var filtered: [Entry] {
@@ -436,7 +535,7 @@ struct FolderBrowser: View {
     var body: some View {
         List(filtered) { entry in
             if entry.directory {
-                NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: entry.path))) { row(entry) }
+                NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: entry.path, cloudItem: cloudItem, readOnly: readOnly))) { row(entry) }
                 .accessibilityIdentifier("file:\(entry.path)")
             } else {
                 Button { open(folder, entry.path) } label: { row(entry) }

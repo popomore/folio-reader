@@ -23,7 +23,7 @@ struct CloudLibraryPane: View {
                         HStack(spacing: 12) {
                             Image(systemName: item.folderCopy ? "folder" : "doc.text").foregroundStyle(.tint)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name).foregroundStyle(.primary).lineLimit(2)
+                                Text(item.libraryName).foregroundStyle(.primary).lineLimit(2)
                                 Text(cloud.uploading(item) ? "Uploading to iCloud…" : "From \(item.sourceDevice)")
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let error = cloud.itemErrors[item.id] { Text(error).font(.caption).foregroundStyle(.secondary) }
@@ -212,7 +212,7 @@ struct CloudCopyManager: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     selectButton(item)
-                    Text(item.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(item.libraryName).font(.headline).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     actions(item)
                 }
@@ -223,7 +223,7 @@ struct CloudCopyManager: View {
             HStack(alignment: .top, spacing: 12) {
                 selectButton(item)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(item.libraryName).font(.headline).fixedSize(horizontal: false, vertical: true)
                     details(item)
                 }
                 Spacer(minLength: 4)

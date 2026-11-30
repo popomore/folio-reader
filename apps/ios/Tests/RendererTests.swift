@@ -10,7 +10,7 @@ final class RendererTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioRenderer-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let samples = try XCTUnwrap(Bundle.main.url(forResource: "Sample Project", withExtension: nil))
+        let samples = try TestProject.url
         let png = try Data(contentsOf: samples.appendingPathComponent("Images/folio.png"))
         try png.write(to: root.appendingPathComponent("local.png"))
         let source = """
@@ -254,7 +254,7 @@ final class RendererTests: XCTestCase {
     }
 
     func testEveryBundledModelFormatRendersOfflineInIOSWebKit() async throws {
-        let root = try XCTUnwrap(Bundle.main.url(forResource: "Sample Project", withExtension: nil)).appendingPathComponent("3D Models")
+        let root = try TestProject.url.appendingPathComponent("3D Models")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)

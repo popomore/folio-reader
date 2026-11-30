@@ -8,11 +8,11 @@ acceptance.
 ## Cross-device reading
 
 Support one person's devices using the same Apple account. A person reading on a
-Mac can open Folio on their iPhone or iPad, select a **Continue Reading** entry,
+Mac can open Folio on their iPhone or iPad, select the item in **Files**,
 and resume the corresponding document and reading location.
 
 Files already in an accessible iCloud Drive folder stay in that folder. Files
-outside iCloud use **Continue on Another Device** to create a reading copy in
+outside iCloud use **Read on Other Devices** to create a reading copy in
 Folio's iCloud library. Keep that copy explicitly distinct from its source file.
 For Markdown with relative assets and links, allow adding the document folder so
 the selected content retains its structure.
@@ -38,7 +38,7 @@ progress as a fallback for different screen sizes.
 
 Use **iCloud > Manage Reading Copies** directly from the library on all three
 platforms. iPhone uses bottom tabs, iPad an adaptive sidebar, and Mac its existing
-sidebar. Retain **Settings > iCloud > Manage Reading Copies** as another entry. On iOS,
+sidebar. Retain **Files > Manage Reading Copies** or **Settings > iCloud > Manage Reading Copies** as another entry. On iOS,
 use general settings, retaining its appearance and reading sections. On macOS, add an
 iCloud settings page alongside the existing settings pages.
 
@@ -96,7 +96,7 @@ Use a portable copy ID and generation for deletion. Reject a stale selection if
 the copy was replaced or changed, and request review of the current item. Keep
 a synchronized deletion record so stale clients, old reading sessions, and
 queued uploads cannot recreate a deleted generation. A later explicit
-**Continue on Another Device** action can create a new copy generation.
+**Read on Other Devices** action can create a new copy generation.
 Retired copies that arrive late from iCloud Drive are cleaned again after their
 ownership and content are verified. Account and CloudKit environment changes
 isolate cached files and queued work.

@@ -1,18 +1,16 @@
 enum LibraryDestination: String, CaseIterable, Identifiable, Sendable {
-    case recent, folders, iCloud
+    case recent, files
     var id: String { rawValue }
     var title: String {
         switch self {
         case .recent: "Recent"
-        case .folders: "Folders"
-        case .iCloud: "iCloud"
+        case .files: "Files"
         }
     }
     var icon: String {
         switch self {
         case .recent: "clock"
-        case .folders: "folder"
-        case .iCloud: "icloud"
+        case .files: "folder"
         }
     }
 }

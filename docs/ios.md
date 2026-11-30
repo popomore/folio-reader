@@ -44,18 +44,22 @@ no automatic iOS release/upload workflow.
 
 ## Reading and editing
 
-- iPhone has **Recent**, **Folders**, and **iCloud** tabs. Each retains its own
-  directory and reading state. iPad adapts these destinations to a sidebar with
-  a file browser and reading detail. The iCloud library exposes content,
-  uploading state, refresh, and **Manage Reading Copies** directly.
+- iPhone has **Recent** and **Files** tabs, retaining independent browsing and
+  reading state. iPad uses an adaptive sidebar, file browser, and reading detail.
+  Recent records successful opens on this device from every source. Files unifies
+  added project folders, imported files, web clips, linked iCloud originals, and
+  read-only reading copies from your devices. Source and Downloaded Only filters
+  compose with search and offer Clear Filters. Each row identifies its source
+  and original/copy relationship; downloads show item-level status and cancellation.
 - **Add Folder** uses the system Files picker and opens the selected directory
   in place. Saved folders survive restarts through security-scoped bookmarks.
 - **Import Files** copies only the selected files into Folio's Imported Files
   folder. Name collisions receive a numeric suffix. Editing the copy leaves the
   original unchanged. Opening an individual file directly in Folio uses this
   import flow. The system Share Extension uses the durable local inbox below.
-- **Explore Sample Folder** installs a separate, editable sample project inside
-  Folio. Reopening it preserves any edits; it does not reset the project.
+- The shipping app contains no built-in sample project. Automated fixture files
+  belong to the test bundle and simulator Debug UI automation only. Physical
+  acceptance uses the real Production iCloud test project.
 - Folder search filters the current directory. Pull to refresh or use
   **Refresh Folder** after external changes. **Reload Document** refreshes a
   document; unsaved recovery drafts remain available for review.
@@ -74,13 +78,13 @@ no automatic iOS release/upload workflow.
   locked, and restored on reopening the document. Review the recovered draft,
   save it if the revision still matches, or explicitly discard it.
 - **Settings** controls system/light/dark appearance, text size, and serif text,
-  and provides the iCloud library and reading-copy manager. Native controls and
+  and provides iCloud connection settings and the reading-copy manager. Native controls and
   document typography follow Dynamic Type.
-- In an iCloud-enabled build, **Continue on Another Device** sends a document;
-  **Send Folder with Assets** preserves its relative documents and images.
-  **Continue Reading** resumes a read-only copy at its heading, paragraph, or
+- In an iCloud-enabled build, **Read on Other Devices** creates a reading copy or links an iCloud original;
+  **Add Folder with Assets** preserves its relative documents and images.
+  Opening the item in **Files** resumes a read-only copy at its heading, paragraph, or
   PDF page. A separately linked iCloud document stays editable in its folder.
-- **Settings > iCloud > Manage Reading Copies** supports selection, cloud
+- **Files > Manage Reading Copies** and the same entry in Settings support selection, cloud
   deletion, pending-operation retry/cancellation, and **Remove Download**.
   Cleanup keeps the original files and excludes linked user-owned documents.
 
@@ -104,13 +108,20 @@ formats retain a system share action. Git remains a macOS feature.
 
 Choose **Folio** in the system share sheet, then **Save**. The Share Extension
 copies the selected files into an App Group inbox while the provider's temporary
-URLs remain valid. Open Folio to find the new batch under **Folders > Shared
-Files**. A batch is kept locally across relaunches and is acknowledged only after
+URLs remain valid. Open Folio to find the imported items in **Files**. A single
+received file opens directly. A batch is kept locally across relaunches and is acknowledged only after
 its library bookmark is saved. It is not automatically uploaded to iCloud.
 
 A share accepts up to 20 files, with a 128 MiB per-file and 512 MiB total limit.
 Duplicate filenames receive a numeric suffix. Text has a 1 MiB limit. Web links
-are saved as Markdown links without downloading the website. Sharing directories
+are saved durably as Markdown links first. The main app then fetches article
+HTML with an ephemeral, cookie-free session (4 MiB and 30-second limits), extracts
+title, source URL, headings, and paragraphs with bundled Mozilla Readability, and
+saves Markdown for offline reading. Page scripts and parser network requests are
+blocked; image references remain source links. Login-only, dynamic-only, failed,
+or unsupported pages retain their links and offer Retry Web Import. Edited files
+are preserved. Imported content stays local until explicitly offered to devices.
+Sharing directories
 is not supported; use **Add Folder** or share a ZIP instead. Original files stay
 unchanged.
 

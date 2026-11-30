@@ -430,7 +430,7 @@ final class CloudTests: XCTestCase {
         await remote.setOffline(false)
         await mac.refresh()
         XCTAssertFalse(mac.uploading(item))
-        XCTAssertEqual(mac.notice, "Available in Continue Reading on your other devices after iCloud finishes synchronizing.")
+        XCTAssertEqual(mac.notice, "Available in Files on your other devices after iCloud finishes synchronizing.")
     }
 
     func testFailedActiveCopyDeletionCanBeRetriedExplicitly() async throws {

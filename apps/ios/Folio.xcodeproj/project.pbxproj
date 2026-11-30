@@ -119,7 +119,6 @@
 			"buildActionMask" = "2147483647";
 			"files" = (
 				"716E9590E60B3AFA6E62BF18",
-				"CDC6B5FAA4F84C6C5808279A",
 				"A39309C4376B4D66A5739C05",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
@@ -140,12 +139,6 @@
 			"remoteGlobalIDString" = "7D1043473D55BFA90E8530D3";
 			"remoteInfo" = "Folio";
 			"proxyType" = "1";
-		};
-		"433CDFECFBC5711BE2EE148B" = {
-			"path" = "Resources/Sample Project";
-			"isa" = "PBXFileReference";
-			"lastKnownFileType" = "folder";
-			"sourceTree" = "<group>";
 		};
 		"ED8772ADEC3A6C25161BC957" = {
 			"isa" = "XCBuildConfiguration";
@@ -378,6 +371,7 @@
 			"isa" = "PBXResourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"4A015F7AEC4FC1CA4879E5B8",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
 		};
@@ -427,10 +421,6 @@
 				"00F209874A1F7309F6DCEAA7",
 			);
 		};
-		"CDC6B5FAA4F84C6C5808279A" = {
-			"isa" = "PBXBuildFile";
-			"fileRef" = "433CDFECFBC5711BE2EE148B";
-		};
 		"A39309C4376B4D66A5739C05" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "96ED5C5789B174A01557791C";
@@ -444,13 +434,13 @@
 				"94A0426E8D3203DA5468CCF0",
 				"DC151A5A2B81059B41F6EE78",
 				"3685E330EC5277A9DD5661C6",
-				"433CDFECFBC5711BE2EE148B",
 				"96ED5C5789B174A01557791C",
 				"A619C04D8A87AB070162A099",
 				"3AADC6CD486F4B71AC1C537B",
 				"FBDC4F23F93125BBEEAE800C",
 				"C3BA9D8DA0352931CC28088B",
 				"D212EBFD6B76E8D06DFACCFB",
+				"9AE4387A615E86C8ED6E33D7",
 			);
 		};
 		"D9F82689E8F760ECED47CA3E" = {
@@ -647,6 +637,16 @@
 		"6CDA1D7AD3942873880D896F" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "96ED5C5789B174A01557791C";
+		};
+		"9AE4387A615E86C8ED6E33D7" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "folder";
+			"path" = "TestFixtures/Reading Project";
+			"sourceTree" = "<group>";
+		};
+		"4A015F7AEC4FC1CA4879E5B8" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "9AE4387A615E86C8ED6E33D7";
 		};
 	};
 	"rootObject" = "98F54143AB4E86B28C3AFEE0";

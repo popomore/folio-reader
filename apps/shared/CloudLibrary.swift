@@ -85,6 +85,9 @@ final class CloudLibrary {
     private var stateVersion: UInt64 = 0
     private var itemVersions: [UUID: UInt64] = [:]
     private var readingVersions: [String: UInt64] = [:]
+    private var downloadRevision: UInt64 = 0
+    private(set) var downloadedCopies: Set<CloudIdentity> = []
+    private(set) var openingItems: Set<UUID> = []
     private(set) var account: String?
     private(set) var refreshing = false
     private(set) var sharing = false
@@ -165,6 +168,9 @@ final class CloudLibrary {
         documents = nil
         files = nil
         account = nil
+        downloadedCopies = []
+        downloadRevision &+= 1
+        openingItems = []
         cache = Cache()
         protectionOwners = [:]
         itemVersions = [:]
@@ -191,6 +197,9 @@ final class CloudLibrary {
             } else { next = resolved }
             try next.validate()
             if account != next.account {
+                downloadedCopies = []
+        downloadRevision &+= 1
+                openingItems = []
                 documents?.stop()
                 documents = nil
                 readingTasks.values.forEach { $0.cancel() }
@@ -226,6 +235,12 @@ final class CloudLibrary {
             await processPositions(next)
             await scheduleRetiredCopies(next)
             await processDeletions(next)
+            if let files {
+                let revision = downloadRevision
+                let downloaded = try await files.availableDownloads(continuing)
+                try validate(next)
+                if revision == downloadRevision { downloadedCopies = downloaded }
+            }
         } catch {
             guard version == sessionVersion else { return }
             self.error = error.localizedDescription
@@ -268,17 +283,35 @@ final class CloudLibrary {
         try validate(connection)
         recordPosition(item.identity, position: position)
         notice = uploading(item) ? "Waiting to publish the reading copy to iCloud." :
-            "Available in Continue Reading on your other devices after iCloud finishes synchronizing."
+            "Available in Files on your other devices after iCloud finishes synchronizing."
         return item
     }
 
     func open(_ requested: CloudItem) async throws -> CloudOpened {
+        let version = sessionVersion
+        itemErrors[requested.id] = nil
+        do { return try await openItem(requested) }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            if version == sessionVersion, item(requested.id)?.identity == requested.identity { itemErrors[requested.id] = error.localizedDescription }
+            throw error
+        }
+    }
+
+    private func openItem(_ requested: CloudItem) async throws -> CloudOpened {
         guard let connection, let files else { throw CloudFailure.unavailable }
         try validate(connection)
         guard let item = item(requested.id), item.identity == requested.identity, item.state == .active,
               pending(item) == nil, !uploading(item) else { throw CloudFailure.stale }
+        openingItems.insert(item.id)
+        defer { openingItems.remove(item.id) }
         let access: CloudAccess
-        if item.storage == .copy { access = try await files.open(item) }
+        if item.storage == .copy {
+            access = try await files.open(item)
+            try validate(connection)
+            downloadedCopies.insert(item.identity)
+            downloadRevision &+= 1
+        }
         else {
             guard let data = cache.bindings[item.id] else { throw CloudFailure.message("Choose this document's iCloud folder on this device to continue.") }
             var stale = false
@@ -291,6 +324,38 @@ final class CloudLibrary {
         guard let current = self.item(item.id), current.identity == item.identity, current.state == .active,
               pending(current) == nil, !uploading(current) else { throw CloudFailure.stale }
         return CloudOpened(item: current, access: access, position: latestReading(current)?.position)
+    }
+
+    func downloaded(_ item: CloudItem) -> Bool {
+        if item.storage == .copy { return downloadedCopies.contains(item.identity) }
+        guard let data = cache.bindings[item.id] else { return false }
+        var stale = false
+        guard let root = try? URL(resolvingBookmarkData: data, options: .withoutUI, relativeTo: nil, bookmarkDataIsStale: &stale), !stale,
+              let file = try? CloudPaths.contained(root.appendingPathComponent(item.path), in: root) else { return false }
+        return LibraryLocation.downloaded(file)
+    }
+
+    func position(_ item: CloudItem, path: String) -> CloudPosition {
+        if let saved = latestReading(item)?.position, saved.path == nil || saved.path == path {
+            var value = saved
+            value.path = path
+            return value
+        }
+        return CloudPosition(path: path)
+    }
+
+    func description(_ item: CloudItem) -> String {
+        let kind = item.storage == .copy ? "Reading Copy · Read Only" : "iCloud Original"
+        return "\(kind) · Added from \(item.sourceDevice)"
+    }
+
+    func status(_ item: CloudItem) -> String? {
+        if uploading(item) { return "Uploading from \(deviceName)…" }
+        if openingItems.contains(item.id) { return downloaded(item) ? "Opening…" : "Downloading…" }
+        if needsFolder(item) { return "Choose Folder to Grant Access" }
+        if let error = itemErrors[item.id] { return error }
+        if item.storage == .copy && !downloaded(item) { return "Not Downloaded" }
+        return nil
     }
 
     func requestLocalReview(_ item: CloudItem) {
@@ -442,6 +507,8 @@ final class CloudLibrary {
             try validate(connection)
             try await files.evict(item)
             try validate(connection)
+            downloadedCopies.remove(item.identity)
+            downloadRevision &+= 1
             itemErrors[item.id] = nil
             notice = "Local download removed. The iCloud reading copy is kept."
             eviction = CloudEviction(item: item.id)
@@ -465,7 +532,7 @@ final class CloudLibrary {
                 itemErrors[item.id] = nil
                 try persist()
                 if cache.uploads.isEmpty, notice == "Waiting to publish the reading copy to iCloud." {
-                    notice = "Available in Continue Reading on your other devices after iCloud finishes synchronizing."
+                    notice = "Available in Files on your other devices after iCloud finishes synchronizing."
                 }
             } catch {
                 if account == connection.account {
