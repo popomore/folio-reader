@@ -7,7 +7,7 @@ struct ArchiveReader: View {
     @State private var folder: SavedFolder?
     @State private var path = ""
     @State private var query = ""
-    @State private var selection: FileSelection?
+    @State private var selection: ZIPSelection?
     @State private var loading = true
     @State private var failure: String?
 
@@ -83,16 +83,20 @@ struct ArchiveReader: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: file) { await load() }
         .sheet(item: $selection) { selected in
-            ArchiveEntryReader(initial: selected, depth: depth + 1, allowed: Set(contents?.items.filter { !$0.directory && $0.unavailable == nil }.map(\.path) ?? []))
+            ArchiveEntryReader(initial: selected.file, depth: depth + 1, contents: selected.contents)
         }
     }
 
     private func select(_ path: String) {
-        guard let folder else { return }
-        selection = FileSelection(folder: folder, path: path, readOnly: true)
+        guard let folder, let contents else { return }
+        selection = ZIPSelection(file: FileSelection(folder: folder, path: path, readOnly: true), contents: contents)
     }
 
     private func load() async {
+        loading = true
+        failure = nil
+        path = ""
+        query = ""
         guard depth < 3 else {
             failure = "Nested archives can be previewed up to three levels deep."
             loading = false
@@ -110,17 +114,24 @@ struct ArchiveReader: View {
     }
 }
 
+struct ZIPSelection: Identifiable {
+    let file: FileSelection
+    let contents: ZIPContents
+    var id: UUID { file.id }
+}
+
 private struct ArchiveEntryReader: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection: FileSelection
     @State private var error: String?
     let depth: Int
-    let allowed: Set<String>
+    let contents: ZIPContents
+    private var allowed: Set<String> { Set(contents.items.filter { !$0.directory && $0.unavailable == nil }.map(\.path)) }
 
-    init(initial: FileSelection, depth: Int, allowed: Set<String>) {
+    init(initial: FileSelection, depth: Int, contents: ZIPContents) {
         _selection = State(initialValue: initial)
         self.depth = depth
-        self.allowed = allowed
+        self.contents = contents
     }
 
     var body: some View {

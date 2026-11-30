@@ -61,4 +61,19 @@ final class ZIPTests: XCTestCase {
         limits = ZIPContents.Limits(); limits.seconds = 0
         XCTAssertThrowsError(try ZIPContents.open(file, limits: limits))
     }
+
+    func testAnOpenEntryRetainsItsPayloadWhenTheParentArchiveReloads() async throws {
+        var contents: ZIPContents? = try ZIPContents.open(fixture("valid"))
+        let root = try XCTUnwrap(contents?.root)
+        let folder = try await WorkspaceIO.remember(root)
+        var selected: ZIPSelection? = ZIPSelection(file: FileSelection(folder: folder, path: "Read Me.md", readOnly: true),
+                                                   contents: try XCTUnwrap(contents))
+        contents = try ZIPContents.open(fixture("empty"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.path))
+        let file = try XCTUnwrap(selected?.file)
+        let opened = try await WorkspaceIO.open(file.folder, path: file.path)
+        XCTAssertEqual(opened.document.source, "# ZIP Welcome\n")
+        selected = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
 }
