@@ -17,6 +17,11 @@ Folio's iCloud library. Keep that copy explicitly distinct from its source file.
 For Markdown with relative assets and links, allow adding the document folder so
 the selected content retains its structure.
 
+A sender publishes a reading copy only after iCloud reports its manifest and
+payload files uploaded. Until then, it remains marked as uploading on that device.
+Receivers request a bounded window of files ahead of reading, while still
+checking each file's hash before publishing a complete local download.
+
 Reading copies are read-only snapshots. Sending a source again explicitly creates
 a new copy; later source edits do not silently replace an existing snapshot.
 Already-linked iCloud documents remain editable in their original folders.
@@ -31,7 +36,9 @@ progress as a fallback for different screen sizes.
 
 ## Entry point
 
-Use **Settings > iCloud > Manage Reading Copies** on all three platforms. On iOS,
+Use **iCloud > Manage Reading Copies** directly from the library on all three
+platforms. iPhone uses bottom tabs, iPad an adaptive sidebar, and Mac its existing
+sidebar. Retain **Settings > iCloud > Manage Reading Copies** as another entry. On iOS,
 use general settings, retaining its appearance and reading sections. On macOS, add an
 iCloud settings page alongside the existing settings pages.
 

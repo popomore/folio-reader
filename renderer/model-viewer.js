@@ -11,6 +11,10 @@ const canvas = document.querySelector("canvas");
 const status = document.querySelector("#status");
 const toolbar = document.querySelector("nav");
 const wireframe = document.querySelector("#wireframe");
+if (matchMedia("(pointer: coarse)").matches) {
+  document.querySelector("#help").textContent = "Drag to rotate · Pinch to zoom · Two fingers to pan";
+  canvas.setAttribute("aria-label", "3D model. Drag to rotate, pinch to zoom, and use two fingers to pan.");
+}
 
 function report(state, detail = {}) {
   window.folioModelState = { state, ...detail };

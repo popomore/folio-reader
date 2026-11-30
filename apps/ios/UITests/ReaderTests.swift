@@ -139,8 +139,17 @@ final class ReaderTests: XCTestCase {
 
     private func sample() {
         app.launch()
+        selectFolders()
         tap(app.buttons["Explore Sample Folder"])
         XCTAssertTrue(app.navigationBars["Sample Project"].waitForExistence(timeout: 10))
+    }
+
+    private func selectFolders() {
+        if app.tabBars.buttons["Folders"].exists { app.tabBars.buttons["Folders"].tap() }
+        else {
+            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+            if app.staticTexts["Folders"].firstMatch.exists { app.staticTexts["Folders"].firstMatch.tap() }
+        }
     }
 
     private func relaunchSample() { app.terminate(); sample() }

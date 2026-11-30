@@ -3,11 +3,13 @@ import SwiftUI
 struct DocumentReader: View {
     @Environment(LibraryStore.self) private var library
     let selection: FileSelection
+    var archiveDepth = 0
     let follow: (String, String?) -> Void
 
     var body: some View {
         ReaderContent(session: selection.session(storage: library.storage),
-                      fragment: selection.fragment, cloudItem: selection.cloudItem, follow: follow)
+                      fragment: selection.fragment, cloudItem: selection.cloudItem, archiveDepth: archiveDepth, follow: follow)
+            .id(selection.id)
     }
 }
 
@@ -26,15 +28,17 @@ private struct ReaderContent: View {
     @State private var sendFolder = false
     @State private var discardRecovered = false
     let cloudItem: CloudItem?
+    let archiveDepth: Int
     let follow: (String, String?) -> Void
     private var sharedItem: CloudItem? { session.sharedItem }
 
-    init(session: DocumentSession, fragment: String?, cloudItem: CloudItem?,
+    init(session: DocumentSession, fragment: String?, cloudItem: CloudItem?, archiveDepth: Int,
          follow: @escaping (String, String?) -> Void) {
         _session = State(initialValue: session)
         _heading = State(initialValue: fragment.map { HeadingTarget(fragment: $0) })
         self.follow = follow
         self.cloudItem = cloudItem
+        self.archiveDepth = archiveDepth
     }
 
     var body: some View {
@@ -62,6 +66,10 @@ private struct ReaderContent: View {
                               heading: heading, error: $session.error, follow: follow,
                               initialPosition: session.readingPosition,
                               revision: session.revision, positionChanged: updatePosition)
+                } else if opened.document.kind == .model, let file = Core.file(session.path, in: opened.access.root) {
+                    ModelReader(file: file)
+                } else if opened.document.kind == .archive, let file = opened.preview {
+                    ArchiveReader(file: file.url, depth: archiveDepth)
                 } else if let file = opened.preview {
                     NativeReader(file: file.url, kind: opened.document.kind,
                         initialPosition: session.readingPosition, positionChanged: updatePosition)
@@ -79,7 +87,7 @@ private struct ReaderContent: View {
             if let error = session.error, session.opened != nil {
                 Text(error).font(.footnote).foregroundStyle(.red).padding().frame(maxWidth: .infinity, alignment: .leading)
             }
-            if session.readOnly {
+            if session.readOnly, cloudItem?.storage == .copy {
                 Text("iCloud reading copy. Edit the original file to make changes.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
             }

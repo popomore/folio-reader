@@ -10,7 +10,17 @@ struct LibraryView: View {
     @Environment(CloudLibrary.self) private var cloud
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var navigation = LibraryNavigation()
+    @State private var tabs = LibraryTabs()
+    @State private var received: LibraryStore.ReceivedFiles?
+
+    private var navigation: LibraryNavigation {
+        get { tabs.active }
+        nonmutating set { tabs.active = newValue }
+    }
+
+    private func routes(for destination: LibraryDestination) -> Binding<[LibraryRoute]> {
+        Binding(get: { tabs[destination].routes }, set: { tabs[destination].routes = $0 })
+    }
     @State private var pickerMode: PickerMode = .folder
     @State private var showingPicker = false
     @State private var settings = false
@@ -26,10 +36,25 @@ struct LibraryView: View {
         @Bindable var library = library
         Group {
             if sizeClass == .compact {
-                NavigationStack(path: $navigation.routes) { libraryRoot }
+                TabView(selection: $tabs.destination) {
+                    ForEach(LibraryDestination.allCases) { destination in
+                        NavigationStack(path: routes(for: destination)) { libraryRoot(destination) }
+                            .tabItem { Label(destination.title, systemImage: destination.icon) }
+                            .tag(destination)
+                    }
+                }
             } else {
                 NavigationSplitView {
-                    NavigationStack(path: $navigation.routes) { libraryRoot }
+                    List(selection: Binding<LibraryDestination?>(get: { tabs.destination }, set: { if let value = $0 { tabs.destination = value } })) {
+                        ForEach(LibraryDestination.allCases) { destination in
+                            Label(destination.title, systemImage: destination.icon).tag(destination)
+                        }
+                    }
+                    .listStyle(.sidebar)
+                    .navigationTitle("Folio")
+                    .navigationSplitViewColumnWidth(min: 150, ideal: 180, max: 240)
+                } content: {
+                    NavigationStack(path: routes(for: tabs.destination)) { libraryRoot(tabs.destination) }
                 } detail: {
                     NavigationStack {
                         if let selected = navigation.selected {
@@ -41,6 +66,16 @@ struct LibraryView: View {
                     }
                 }
                 .navigationSplitViewStyle(.balanced)
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            if let received {
+                HStack {
+                    Text("\(received.count) shared \(received.count == 1 ? "file" : "files") saved")
+                    Spacer()
+                    Button("View") { showReceived(received) }
+                    Button("Dismiss", systemImage: "xmark") { self.received = nil }.labelStyle(.iconOnly)
+                }.font(.subheadline).padding().background(.bar)
             }
         }
         .fileImporter(isPresented: $showingPicker,
@@ -115,30 +150,36 @@ struct LibraryView: View {
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
+                await receiveShares()
                 while !Task.isCancelled {
                     await cloud.refresh()
                     do { try await Task.sleep(for: .seconds(30)) } catch { break }
                 }
             } else { await cloud.flushPositions() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await receiveShares() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)) { _ in
             cloud.accountChanged()
             Task { await cloud.refresh() }
         }
         .onChange(of: cloud.retired) { previous, retired in
-            navigation.retireCloudItems(retired.subtracting(previous), protecting: cloud.protectedCopies)
+            tabs.updateEach { $0.retireCloudItems(retired.subtracting(previous), protecting: cloud.protectedCopies) }
         }
         .onChange(of: cloud.account) { old, new in
             if old != nil, old != new {
-                navigation.retireCloudItems([], all: true, protecting: cloud.protectedCopies)
+                tabs.updateEach { $0.retireCloudItems([], all: true, protecting: cloud.protectedCopies) }
             }
         }
         .onChange(of: cloud.eviction) { _, event in
             guard let event else { return }
-            if let selected = navigation.selected, selected.readOnly, selected.sharedItem?.id == event.item, !selected.hasProtectedDraft {
-                navigation.selected = nil
+            tabs.updateEach { stack in
+                if let selected = stack.selected, selected.readOnly, selected.sharedItem?.id == event.item, !selected.hasProtectedDraft {
+                    stack.selected = nil
+                }
+                stack.routes.removeAll { if case .file(let file) = $0 { file.readOnly && file.sharedItem?.id == event.item && !file.hasProtectedDraft } else { false } }
             }
-            navigation.routes.removeAll { if case .file(let file) = $0 { file.readOnly && file.sharedItem?.id == event.item && !file.hasProtectedDraft } else { false } }
         }
         .onChange(of: cloud.review) { _, request in
             guard let request, let item = cloud.item(request.item) else { return }
@@ -146,16 +187,26 @@ struct LibraryView: View {
             perform { try await openCloud(item, localReview: true) }
         }
         .onChange(of: sizeClass) { _, next in
-            navigation.adapt(toCompact: next == .compact)
+            tabs.updateEach { $0.adapt(toCompact: next == .compact) }
         }
         .onChange(of: navigation.routes) { _, _ in
             if sizeClass == .compact { navigation.synchronizeCompactSelection() }
         }
     }
 
-    private var libraryRoot: some View {
-        libraryList
-            .navigationTitle("Folio")
+    private func libraryRoot(_ destination: LibraryDestination) -> some View {
+        Group {
+            switch destination {
+            case .folders: libraryList
+            case .recent: recentList
+            case .iCloud:
+                CloudLibraryPane(cloud: cloud) { item in
+                    if cloud.needsFolder(item) { pick(.folder, connecting: item) }
+                    else { perform { try await openCloud(item) } }
+                }
+            }
+        }
+            .navigationTitle(destination == .recent ? "Recently Read" : destination.title)
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
                 case .folder(let location):
@@ -191,10 +242,68 @@ struct LibraryView: View {
     }
 
     private func show(_ folder: SavedFolder) {
+        tabs.destination = .folders
         navigation.routes = [.folder(FolderLocation(folder: folder, path: ""))]
     }
 
     private var libraryList: some View {
+        List {
+            if library.folders.isEmpty {
+                Section {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Image("FolioIcon").resizable().frame(width: 72, height: 72).accessibilityHidden(true)
+                        Text("Your files, ready to read.").font(.title2.weight(.semibold))
+                        Text("Keep project notes, documents, and reference files together.")
+                            .foregroundStyle(.secondary)
+                        Button { pick(.folder) } label: {
+                            Label("Add Folder", systemImage: "folder.badge.plus").frame(maxWidth: .infinity, minHeight: 36)
+                        }.buttonStyle(.borderedProminent)
+                        Button { pick(.files) } label: {
+                            Label("Import Files", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity, minHeight: 36)
+                        }.buttonStyle(.bordered)
+                    }.padding(.vertical, 16)
+                }
+            } else {
+                Section("Folders") {
+                    ForEach(library.folders) { folder in
+                        NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
+                            Label { Text(folder.name).lineLimit(2) } icon: { Image(systemName: "folder").foregroundStyle(.tint) }
+                                .frame(minHeight: 32)
+                        }
+                        .contextMenu {
+                            Button("Remove from Library", systemImage: "minus.circle", role: .destructive) {
+                                tabs.updateEach { stack in
+                                    if stack.selected?.folder.id == folder.id { stack.selected = nil }
+                                    stack.routes.removeAll { route in
+                                        switch route {
+                                        case .folder(let location): location.folder.id == folder.id
+                                        case .file(let file): file.folder.id == folder.id
+                                        }
+                                    }
+                                }
+                                library.remove(folder)
+                            }
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("Explore Sample Folder", systemImage: "sparkle.magnifyingglass") {
+                    perform {
+                        let folder = try await library.sample()
+                        show(folder)
+                    }
+                }
+                .disabled(library.busy)
+            } footer: {
+                Text("Add a folder from Files to read and edit in place. Import individual files to keep a copy in Folio.")
+            }
+        }
+        .disabled(library.busy)
+        .overlay { if library.busy { ProgressView("Opening…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
+    }
+
+    private var recentList: some View {
         List {
             if !cloud.continuing.isEmpty {
                 Section("Continue Reading") {
@@ -221,37 +330,6 @@ struct LibraryView: View {
                     }
                 }
             }
-            if library.folders.isEmpty {
-                Section {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Image("FolioIcon").resizable().frame(width: 72, height: 72).accessibilityHidden(true)
-                        Text("Your files, ready to read.").font(.title2.weight(.semibold))
-                        Text("Keep project notes, documents, and reference files together.")
-                            .foregroundStyle(.secondary)
-                        Button { pick(.folder) } label: {
-                            Label("Add Folder", systemImage: "folder.badge.plus").frame(maxWidth: .infinity, minHeight: 36)
-                        }.buttonStyle(.borderedProminent)
-                        Button { pick(.files) } label: {
-                            Label("Import Files", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity, minHeight: 36)
-                        }.buttonStyle(.bordered)
-                    }.padding(.vertical, 16)
-                }
-            } else {
-                Section("Folders") {
-                    ForEach(library.folders) { folder in
-                        NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
-                            Label { Text(folder.name).lineLimit(2) } icon: { Image(systemName: "folder").foregroundStyle(.tint) }
-                                .frame(minHeight: 32)
-                        }
-                        .contextMenu {
-                            Button("Remove from Library", systemImage: "minus.circle", role: .destructive) {
-                                if navigation.selected?.folder.id == folder.id { navigation.selected = nil }
-                                library.remove(folder)
-                            }
-                        }
-                    }
-                }
-            }
             if !library.recent.isEmpty {
                 Section("Recently Read") {
                     ForEach(library.recent) { recent in
@@ -266,20 +344,32 @@ struct LibraryView: View {
                     }
                 }
             }
-            Section {
+            if cloud.continuing.isEmpty && library.recent.isEmpty {
+                ContentUnavailableView("Nothing Read Yet", systemImage: "clock",
+                    description: Text("Open a file from Folders or iCloud. It will be here when you return."))
+                Button("Browse Folders", systemImage: "folder") { tabs.destination = .folders }
                 Button("Explore Sample Folder", systemImage: "sparkle.magnifyingglass") {
-                    perform {
-                        let folder = try await library.sample()
-                        show(folder)
-                    }
+                    perform { show(try await library.sample()) }
                 }
-                .disabled(library.busy)
-            } footer: {
-                Text("Add a folder from Files to read and edit in place. Import individual files to keep a copy in Folio.")
             }
         }
-        .disabled(library.busy)
-        .overlay { if library.busy { ProgressView("Opening…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
+    }
+
+    private func receiveShares() async {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["FOLIO_UI_TEST_LIBRARY"] == nil || environment["FOLIO_UI_TEST_SHARED_INBOX"] == "1" else { return }
+        do {
+            if let files = try await library.receiveShares(in: ShareInbox()) {
+                if navigation.selected == nil { showReceived(files) }
+                else { received = files }
+            }
+        } catch { library.error = error.localizedDescription }
+    }
+
+    private func showReceived(_ files: LibraryStore.ReceivedFiles) {
+        received = nil
+        tabs.destination = .folders
+        navigation.routes = [.folder(FolderLocation(folder: files.folder, path: files.path))]
     }
 
     private func open(_ folder: SavedFolder, _ path: String, fragment: String? = nil, cloudItem: CloudItem? = nil, readOnly: Bool = false) {

@@ -25,6 +25,8 @@ xcrun simctl launch booted org.popomore.folio.ios.dev
 Alternatively, open `apps/ios/Folio.xcodeproj`, select **Folio**, and run on an
 iPhone or iPad simulator. The build phase compiles the Rust bridge without Git
 and bundles the offline renderer. No Xcode project generator is required.
+Simulator builds and tests use temporary ad hoc signatures to exercise App Group
+sharing without an Apple signing identity or provisioning profile.
 
 ```sh
 scripts/build-ios device
@@ -34,15 +36,24 @@ This command produces an unsigned device build for compilation checks. To instal
 on a physical device, select your development team in Xcode's Signing &
 Capabilities panel and run from Xcode. The development identifier is
 `org.popomore.folio.ios.dev`; it does not change the macOS bundle identities.
-There is no iOS release or TestFlight upload workflow in this change.
+The embedded `FolioShare` extension uses `org.popomore.folio.ios.dev.share`.
+Both targets need the same development team and the App Group
+`group.org.popomore.folio.ios.dev`. Only the containing app needs iCloud access.
+Internal TestFlight builds are archived and distributed through Xcode; there is
+no automatic iOS release/upload workflow.
 
 ## Reading and editing
 
+- iPhone has **Recent**, **Folders**, and **iCloud** tabs. Each retains its own
+  directory and reading state. iPad adapts these destinations to a sidebar with
+  a file browser and reading detail. The iCloud library exposes content,
+  uploading state, refresh, and **Manage Reading Copies** directly.
 - **Add Folder** uses the system Files picker and opens the selected directory
   in place. Saved folders survive restarts through security-scoped bookmarks.
 - **Import Files** copies only the selected files into Folio's Imported Files
   folder. Name collisions receive a numeric suffix. Editing the copy leaves the
-  original unchanged. Files shared to Folio use this same import flow.
+  original unchanged. Opening an individual file directly in Folio uses this
+  import flow. The system Share Extension uses the durable local inbox below.
 - **Explore Sample Folder** installs a separate, editable sample project inside
   Folio. Reopening it preserves any edits; it does not reset the project.
 - Folder search filters the current directory. Pull to refresh or use
@@ -76,8 +87,32 @@ There is no iOS release or TestFlight upload workflow in this change.
 The Rust core limits text previews and edits to 8 MiB and directory listings to
 5,000 entries. Imports, exports, and native snapshots are limited to 128 MiB per
 file, and inline images to 24 MiB. Hidden files and symbolic links are not listed.
-Unknown formats, archives, and 3D models have a share action but no iOS preview.
-Git, archive browsing, and interactive 3D viewing remain macOS features.
+STL, OBJ, PLY, glTF, GLB, and 3MF use the offline 3D renderer. Drag to rotate,
+pinch to zoom, or use two fingers to pan. A glTF model's local buffers and textures
+must remain beside it inside the selected folder, shared batch, or ZIP. Remote
+and out-of-folder model resources are blocked. Model resources are limited to
+128 MiB per file and 256 MiB total.
+
+ZIP archives list folders and preview entries read-only, including relative
+links, images, and 3D sidecars. Limits are 128 MiB compressed input, 128 MiB per
+entry, 256 MiB expanded content, 10,000 paths, 30 seconds, and three archive
+levels. Unsafe or conflicting paths, links, and Git metadata are not extracted.
+Encrypted, split, ZIP64, and non-ZIP archives are not previewed on iOS. Unknown
+formats retain a system share action. Git remains a macOS feature.
+
+## Receive from other apps
+
+Choose **Folio** in the system share sheet, then **Save**. The Share Extension
+copies the selected files into an App Group inbox while the provider's temporary
+URLs remain valid. Open Folio to find the new batch under **Folders > Shared
+Files**. A batch is kept locally across relaunches and is acknowledged only after
+its library bookmark is saved. It is not automatically uploaded to iCloud.
+
+A share accepts up to 20 files, with a 128 MiB per-file and 512 MiB total limit.
+Duplicate filenames receive a numeric suffix. Text has a 1 MiB limit. Web links
+are saved as Markdown links without downloading the website. Sharing directories
+is not supported; use **Add Folder** or share a ZIP instead. Original files stay
+unchanged.
 
 ## Validate
 

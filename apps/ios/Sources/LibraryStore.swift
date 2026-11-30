@@ -18,6 +18,7 @@ final class LibraryStore {
     }
 
     private var state = State()
+    private var receivingShares = false
     let documents: URL
     let storage: URL
     var error: String?
@@ -74,6 +75,27 @@ final class LibraryStore {
         return try await add(imports)
     }
 
+    struct ReceivedFiles {
+        let folder: SavedFolder
+        let path: String
+        let count: Int
+    }
+
+    func receiveShares(in inbox: ShareInbox) async throws -> ReceivedFiles? {
+        guard !receivingShares else { return nil }
+        receivingShares = true
+        defer { receivingShares = false }
+        let receipts = try inbox.pending()
+        guard let latest = receipts.last else { return nil }
+        let before = state
+        let folder = try await add(inbox.files)
+        do { try saveState() }
+        catch { state = before; throw error }
+        // The library bookmark is durable before a receipt is removed. Payloads stay in Shared Files.
+        for receipt in receipts { try inbox.acknowledge(receipt) }
+        return ReceivedFiles(folder: folder, path: latest.directory, count: receipts.reduce(0) { $0 + $1.names.count })
+    }
+
     func sample() async throws -> SavedFolder {
         let destination = documents.appendingPathComponent("Sample Project")
         if !FileManager.default.fileExists(atPath: destination.path) {
@@ -86,10 +108,13 @@ final class LibraryStore {
     }
 
     private func persist() {
-        do {
-            let data = try JSONEncoder().encode(state)
-            try data.write(to: storage.appendingPathComponent("library.json"), options: .atomic)
-        } catch { self.error = "The library could not be saved: \(error.localizedDescription)" }
+        do { try saveState() }
+        catch { self.error = "The library could not be saved: \(error.localizedDescription)" }
+    }
+
+    private func saveState() throws {
+        let data = try JSONEncoder().encode(state)
+        try data.write(to: storage.appendingPathComponent("library.json"), options: .atomic)
     }
 }
 

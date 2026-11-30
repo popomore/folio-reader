@@ -100,7 +100,7 @@ enum WorkspaceIO {
                 guard let document: Document = try Core.request("read", root: access.root, path: path) else {
                     throw CoreError(message: "This file could not be opened.")
                 }
-                let native = [.pdf, .image, .rtf, .audio, .video].contains(document.kind)
+                let native = [.pdf, .image, .rtf, .audio, .video, .archive].contains(document.kind)
                 let preview = native ? try snapshot(file(path, in: access)) : nil
                 return OpenedFile(access: access, document: document, preview: preview)
             }

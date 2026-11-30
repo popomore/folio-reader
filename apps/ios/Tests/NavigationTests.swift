@@ -33,4 +33,25 @@ final class NavigationTests: XCTestCase {
         navigation.adapt(toCompact: true)
         XCTAssertEqual(navigation.routes.count, 1)
     }
+
+    func testTabsKeepSeparateReadingSessionsAndAdaptEveryStackTogether() {
+        let folder = SavedFolder(id: UUID(), name: "Project", bookmark: Data())
+        let first = FileSelection(folder: folder, path: "first.md", fragment: "chapter")
+        let second = FileSelection(folder: folder, path: "second.md")
+        var tabs = LibraryTabs()
+        tabs.active.open(first, compact: true)
+        tabs.destination = .folders
+        tabs.active.routes = [.folder(FolderLocation(folder: folder, path: "Notes"))]
+        tabs.active.open(second, compact: true)
+        tabs.destination = .iCloud
+        XCTAssertNil(tabs.active.selected)
+        tabs.updateEach { $0.adapt(toCompact: false) }
+        XCTAssertEqual(tabs[.recent].selected, first)
+        XCTAssertEqual(tabs[.folders].selected, second)
+        XCTAssertEqual(tabs[.folders].routes, [.folder(FolderLocation(folder: folder, path: "Notes"))])
+        tabs.updateEach { $0.adapt(toCompact: true) }
+        tabs.destination = .recent
+        XCTAssertEqual(tabs.active.routes, [.file(first)])
+        XCTAssertEqual(tabs.active.selected?.fragment, "chapter")
+    }
 }

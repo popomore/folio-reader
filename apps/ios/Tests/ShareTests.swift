@@ -1,0 +1,108 @@
+import Foundation
+import UniformTypeIdentifiers
+import UIKit
+import XCTest
+@testable import Folio
+
+@MainActor
+final class ShareTests: XCTestCase {
+    private var base: URL!
+    override func setUpWithError() throws {
+        base = FileManager.default.temporaryDirectory.appendingPathComponent("ShareTests-\(UUID())")
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+
+    func testProviderFilesRemainReadableAfterTheSourceIsGoneAndReceiptAcknowledgementIsIdempotent() async throws {
+        let source = base.appendingPathComponent("Note.md")
+        try Data("# Shared Original\n".utf8).write(to: source)
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let provider = try XCTUnwrap(NSItemProvider(contentsOf: source))
+        try await ShareReceiver.receive(provider, into: stage)
+        try FileManager.default.removeItem(at: source)
+        try inbox.commit(stage)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(receipt.names, ["Note.md"])
+        let appRoot = base.appendingPathComponent("App")
+        let store = LibraryStore(base: appRoot)
+        let imported = try await store.receiveShares(in: inbox)
+        let received = try XCTUnwrap(imported)
+        XCTAssertEqual(received.count, 1)
+        XCTAssertTrue(try inbox.pending().isEmpty)
+        let next = try await store.receiveShares(in: inbox)
+        XCTAssertNil(next)
+        let restored = LibraryStore(base: appRoot)
+        let folder = try XCTUnwrap(restored.folders.first)
+        let opened = try await WorkspaceIO.open(folder, path: "\(receipt.directory)/Note.md")
+        XCTAssertEqual(opened.document.source, "# Shared Original\n")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: inbox.files.appendingPathComponent("\(receipt.directory)/Note.md").path))
+    }
+
+    func testDuplicateNamesDoNotOverwriteAndSymlinksAreRejected() throws {
+        let source = base.appendingPathComponent("note.md")
+        try Data("original".utf8).write(to: source)
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try stage.copy(source)
+        try stage.copy(source, suggestedName: "NOTE.md")
+        let link = base.appendingPathComponent("link.md")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: source)
+        XCTAssertThrowsError(try stage.copy(link))
+        try inbox.commit(stage)
+        XCTAssertEqual(Set(try XCTUnwrap(inbox.pending().first).names), ["note.md", "NOTE 2.md"])
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "original")
+        XCTAssertEqual(ShareInbox.name("../escape.txt"), ".._escape.txt")
+    }
+
+    func testFailedLibraryPersistenceKeepsTheReceiptAndPayloadForRetry() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try stage.text("Keep me", name: "note.txt")
+        try inbox.commit(stage)
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let state = store.storage.appendingPathComponent("library.json")
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        do { _ = try await store.receiveShares(in: inbox); XCTFail("A failed state write must not consume the share") }
+        catch {}
+        XCTAssertEqual(try inbox.pending().count, 1)
+        XCTAssertTrue(store.folders.isEmpty)
+        try FileManager.default.removeItem(at: state)
+        let retried = try await store.receiveShares(in: inbox)
+        XCTAssertNotNil(retried)
+        XCTAssertTrue(try inbox.pending().isEmpty)
+    }
+
+    func testForeignInboxAndExcessAttachmentCountAreRejected() throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let other = try ShareInbox(root: base.appendingPathComponent("Other"))
+        let stage = try inbox.stage()
+        defer { stage.discard() }
+        for index in 0..<20 { try stage.text("Text", name: "\(index).txt") }
+        XCTAssertThrowsError(try stage.text("Too many", name: "21.txt"))
+        XCTAssertThrowsError(try other.commit(stage))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: stage.directory.path).count, 20)
+    }
+
+    func testTextWebLinksAndImagesUseTheSameDurableInbox() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let text = NSItemProvider(object: "Shared text from another app" as NSString)
+        text.suggestedName = "Text.txt"
+        try await ShareReceiver.receive(text, into: stage)
+        let link = NSItemProvider(object: try XCTUnwrap(URL(string: "https://example.invalid/article")) as NSURL)
+        try await ShareReceiver.receive(link, into: stage)
+        let samples = try XCTUnwrap(Bundle.main.url(forResource: "Sample Project", withExtension: nil))
+        let image = try XCTUnwrap(UIImage(contentsOfFile: samples.appendingPathComponent("Images/folio.png").path))
+        let photo = NSItemProvider(object: image)
+        photo.suggestedName = "Photo"
+        try await ShareReceiver.receive(photo, into: stage)
+        try inbox.commit(stage)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        let root = inbox.files.appendingPathComponent(receipt.directory)
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("Text.txt"), encoding: .utf8), "Shared text from another app")
+        XCTAssertTrue(try String(contentsOf: root.appendingPathComponent("Shared Link.md"), encoding: .utf8).contains("<https://example.invalid/article>"))
+        let photoName = try XCTUnwrap(receipt.names.first(where: { $0.hasPrefix("Photo.") }))
+        XCTAssertNotNil(UIImage(contentsOfFile: root.appendingPathComponent(photoName).path))
+    }
+}

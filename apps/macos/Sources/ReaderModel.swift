@@ -14,7 +14,7 @@ enum ReaderMode: Hashable {
     case reading, source, split
 }
 
-struct FileLocation: Hashable, Sendable {
+struct FileLocation: Codable, Hashable, Sendable {
     let root: URL
     let path: String
 
@@ -261,6 +261,8 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var selectedRoot: URL?
     @Published var error: String?
     @Published var sidebar = true
+    @Published var libraryDestination: LibraryDestination = .recent
+    @Published private(set) var recent: [FileLocation] = []
     @Published var inspector = false
     @Published var showingGit = false
     @Published var appearance = Appearance() {
@@ -299,6 +301,8 @@ final class ReaderModel: ObservableObject {
             else { self.cloud = CloudLibrary(storage: storage, deviceName: Host.current().localizedName ?? "Mac") }
         }
         if !InstanceMode.isSeparate {
+            if let data = defaults.data(forKey: "recentReadingFiles"),
+               let saved = try? JSONDecoder().decode([FileLocation].self, from: data) { recent = Array(saved.prefix(20)) }
             folders = (defaults.stringArray(forKey: Self.foldersKey) ?? []).map {
                 Folder(url: URL(fileURLWithPath: $0, isDirectory: true))
             }
@@ -315,6 +319,7 @@ final class ReaderModel: ObservableObject {
 
     func focusFolderTree() {
         sidebar = true
+        libraryDestination = .folders
         folderTreeFocus = UUID()
     }
 
@@ -366,6 +371,7 @@ final class ReaderModel: ObservableObject {
         for source in Pane.allCases {
             guard let tab = groups[source]?.tabs.first(where: { $0.location == location || (url != nil && $0.location.url == url) }) else { continue }
             if inheritSharing { inheritCloud(tab) }
+            if inheritSharing, !tab.cloudReadOnly { recordRecent(location) }
             if pane != nil, source != target {
                 move(tab, from: source, to: target)
             } else {
@@ -379,12 +385,22 @@ final class ReaderModel: ObservableObject {
         }
         let tab = ReaderTab(location: location)
         if inheritSharing { inheritCloud(tab) }
+        if inheritSharing, !tab.cloudReadOnly { recordRecent(location) }
         tab.pendingFragment = fragment
         var group = groups[target] ?? Group()
         group.tabs.append(tab)
         groups[target] = group
         activate(tab, in: target)
         tab.load()
+    }
+
+    private func recordRecent(_ location: FileLocation) {
+        recent.removeAll { $0 == location }
+        recent.insert(location, at: 0)
+        recent = Array(recent.prefix(20))
+        if !InstanceMode.isSeparate, let data = try? JSONEncoder().encode(recent) {
+            defaults.set(data, forKey: "recentReadingFiles")
+        }
     }
 
     private func inheritCloud(_ tab: ReaderTab) {
@@ -603,6 +619,7 @@ final class ReaderModel: ObservableObject {
     }
 
     func openURLs(_ urls: [URL]) {
+        libraryDestination = .folders
         for url in urls where url.isFileURL {
             let canonical = url.resolvingSymlinksInPath().standardizedFileURL
             do {

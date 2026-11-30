@@ -24,10 +24,10 @@ struct ReaderWindow: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     if folders != nil {
-                        FolderSidebar(model: model, width: columns.folders)
+                        LibrarySidebar(model: model, width: columns.folders)
                             .frame(width: columns.folders, height: contentHeight)
                             .clipped()
-                        PaneDivider(label: "Resize Folder Tree", value: "\(Int(columns.folders.rounded())) points",
+                        PaneDivider(label: "Resize Sidebar", value: "\(Int(columns.folders.rounded())) points",
                                     offset: $foldersOffset) { movement in
                             foldersWidth = WorkspaceColumns.clamp(foldersWidth + movement, to: WorkspaceColumns.folderWidths)
                         } reset: { foldersWidth = WorkspaceColumns.defaultFolders }

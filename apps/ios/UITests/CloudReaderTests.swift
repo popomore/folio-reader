@@ -101,6 +101,11 @@ final class CloudReaderTests: XCTestCase {
 
     func testSendingALocalFolderKeepsTheOriginalEditableAndCreatesAReadingCopy() {
         app.launch()
+        if app.tabBars.buttons["Folders"].exists { app.tabBars.buttons["Folders"].tap() }
+        else {
+            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+            app.staticTexts["Folders"].firstMatch.tap()
+        }
         tapVisible(app.buttons["Explore Sample Folder"])
         let file = app.descendants(matching: .any)["file:Welcome.md"]
         XCTAssertTrue(file.waitForExistence(timeout: 10))

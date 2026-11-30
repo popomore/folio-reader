@@ -105,3 +105,26 @@ struct LibraryNavigation {
         if compact, let selected { routes.append(.file(selected)) }
     }
 }
+
+struct LibraryTabs {
+    var destination: LibraryDestination = .recent
+    private var stacks: [LibraryDestination: LibraryNavigation] = [:]
+
+    subscript(_ destination: LibraryDestination) -> LibraryNavigation {
+        get { stacks[destination] ?? LibraryNavigation() }
+        set { stacks[destination] = newValue }
+    }
+
+    var active: LibraryNavigation {
+        get { self[destination] }
+        set { self[destination] = newValue }
+    }
+
+    @MainActor mutating func updateEach(_ update: (inout LibraryNavigation) -> Void) {
+        for destination in LibraryDestination.allCases {
+            var stack = self[destination]
+            update(&stack)
+            self[destination] = stack
+        }
+    }
+}

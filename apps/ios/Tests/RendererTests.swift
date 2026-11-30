@@ -253,6 +253,30 @@ final class RendererTests: XCTestCase {
         XCTAssertEqual(probe.page, 2)
     }
 
+    func testEveryBundledModelFormatRendersOfflineInIOSWebKit() async throws {
+        let root = try XCTUnwrap(Bundle.main.url(forResource: "Sample Project", withExtension: nil)).appendingPathComponent("3D Models")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        for name in ["cube-ascii.stl", "cube.obj", "cube.ply", "cube.gltf", "cube.glb", "assembly.3mf"] {
+            let session = ModelPreviewSession(file: root.appendingPathComponent(name))
+            let web = session.makeView()
+            let controller = UIViewController()
+            controller.view = web
+            window.rootViewController = controller
+            window.makeKeyAndVisible()
+            let ready = try await waitForScript("window.folioModelState?.state === 'ready' || window.folioModelState?.state === 'error'", in: web)
+            XCTAssertTrue(ready, name)
+            let state = try await web.evaluateJavaScript("window.folioModelState || {}") as? [String: Any]
+            XCTAssertEqual(state?["state"] as? String, "ready", "\(name): \(state ?? [:])")
+            XCTAssertGreaterThan(state?["triangles"] as? Int ?? 0, 0, name)
+            let canvas = try await web.evaluateJavaScript("document.querySelector('canvas').width > 0 && document.querySelector('canvas').height > 0") as? Bool
+            XCTAssertEqual(canvas, true)
+            session.dispose(web)
+        }
+    }
+
     private func waitForScript(_ condition: String, in web: WKWebView) async throws -> Bool {
         let deadline = ContinuousClock.now.advanced(by: .seconds(60))
         repeat {

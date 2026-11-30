@@ -22,7 +22,7 @@ xcrun simctl bootstatus "$device" -b
 check=(xcodebuild -project apps/ios/Folio.xcodeproj -scheme Folio -configuration Debug \
   -derivedDataPath "$PWD/.build/ios" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
-  CODE_SIGNING_ALLOWED=NO test)
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- test)
 if [[ -n "${FOLIO_IOS_RESULT_BUNDLE:-}" ]]; then
   check+=(-resultBundlePath "$FOLIO_IOS_RESULT_BUNDLE")
 fi

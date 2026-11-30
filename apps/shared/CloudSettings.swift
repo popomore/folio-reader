@@ -1,5 +1,56 @@
 import SwiftUI
 
+struct CloudLibraryPane: View {
+    @Bindable var cloud: CloudLibrary
+    let open: (CloudItem) -> Void
+
+    var body: some View {
+        List {
+            Section {
+                Label(cloud.available ? "iCloud Connected" : "iCloud Unavailable", systemImage: cloud.available ? "checkmark.icloud" : "icloud.slash")
+                if let error = cloud.error { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                if let notice = cloud.notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+            } footer: {
+                Text("Read across your devices with the same Apple account. Your original files stay in their folders.")
+            }
+            Section("Reading Library") {
+                if cloud.continuing.isEmpty {
+                    Text("Send a file or folder to iCloud from its document actions to read it on another device.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(cloud.continuing) { item in
+                    Button { open(item) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.folderCopy ? "folder" : "doc.text").foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.name).foregroundStyle(.primary).lineLimit(2)
+                                Text(cloud.uploading(item) ? "Uploading to iCloud…" : "From \(item.sourceDevice)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if let error = cloud.itemErrors[item.id] { Text(error).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer(minLength: 0)
+                        }.frame(minHeight: 44)
+                    }
+                    .disabled(cloud.uploading(item))
+                    .accessibilityIdentifier("icloud-\(item.name)")
+                }
+            }
+            Section {
+                NavigationLink { CloudCopyManager(cloud: cloud) } label: {
+                    Label("Manage Reading Copies", systemImage: "externaldrive.badge.icloud")
+                }.accessibilityIdentifier("manage-reading-copies")
+            } footer: {
+                Text("Remove a download to free space on this device. Delete a reading copy only when you want it removed from iCloud and your other devices.")
+            }
+        }
+        .refreshable { await cloud.refresh() }
+        .toolbar {
+            Button("Refresh iCloud", systemImage: "arrow.clockwise") { Task { await cloud.refresh() } }
+                .disabled(cloud.refreshing)
+        }
+    }
+}
+
 struct CloudSettingsPane: View {
     @Bindable var cloud: CloudLibrary
 

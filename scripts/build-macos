@@ -120,7 +120,7 @@ xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-erro
   -application-extension -parse-as-library -module-name FolioQuickLook \
   -Xlinker -e -Xlinker _NSExtensionMain -Xlinker -dead_strip \
   -import-objc-header apps/macos/Bridge.h \
-  apps/macos/Sources/{Archive,Core,FolioTheme,ModelPreview}.swift apps/macos/QuickLook/*.swift \
+  apps/macos/Sources/{Archive,Core,FolioTheme}.swift apps/shared/ModelPreview.swift apps/macos/QuickLook/*.swift \
   "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$quicklook/Contents/MacOS/FolioQuickLook"

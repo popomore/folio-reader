@@ -9,7 +9,7 @@ fixtures="${2:-$stage/fixtures}"
 python3 scripts/generate-archive-fixtures.py "$fixtures"
 xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 -warnings-as-errors \
   -import-objc-header apps/macos/Bridge.h \
-  apps/macos/Sources/{Archive,Core,FolioTheme,ModelPreview}.swift apps/macos/QuickLook/*.swift \
+  apps/macos/Sources/{Archive,Core,FolioTheme}.swift apps/shared/ModelPreview.swift apps/macos/QuickLook/*.swift \
   apps/macos/ArchiveTests/ArchiveCheck.swift \
   target/aarch64-apple-darwin/release/libfolio_bridge.a \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
