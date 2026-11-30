@@ -344,7 +344,10 @@ actor CloudFiles {
             try connection.validate()
             do { try FileManager.default.startDownloadingUbiquitousItem(at: url) }
             catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { }
-            let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isRegularFileKey, .isDirectoryKey])
+            // A retained URL can keep the initial status after iCloud finishes downloading.
+            var currentURL = url
+            currentURL.removeAllCachedResourceValues()
+            let values = try? currentURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isRegularFileKey, .isDirectoryKey])
             if values?.ubiquitousItemDownloadingStatus == .current ||
                 (!requireCurrent && values?.ubiquitousItemDownloadingStatus == .downloaded) { return }
             try await Task.sleep(for: .milliseconds(250))

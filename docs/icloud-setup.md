@@ -103,6 +103,29 @@ Provider synchronization, actual server deletion, background arrival, signing,
 and Handoff are physical-device acceptance items. A local file path or successful
 fixture result alone does not prove another device can retrieve the content.
 
+### Download regression check
+
+On a Mac signed into iCloud Drive, use a separate managed test reading copy to
+exercise the real download polling path:
+
+```sh
+scripts/check-cloud-download \
+  "$HOME/Library/Mobile Documents/iCloud~org~popomore~folio" \
+  '/absolute/path/to/Reading Copies/Production/ITEM_UUID/GENERATION_UUID' --evict
+```
+
+`--evict` removes only this managed generation's local iCloud download after
+checking that every file has uploaded. It keeps the cloud copy and originals.
+The check uses a fresh private cache, opens through `CloudFiles.open`, verifies
+all manifest hashes, and fails if opening takes more than 60 seconds. Omit
+`--evict` to retain existing iCloud downloads.
+
+This catches download-status values retained by a URL after the provider has
+finished downloading. Each poll must read fresh resource values. Ordinary
+filesystem fixtures bypass the iCloud provider and cannot reproduce this state;
+this check needs a real iCloud account and is not part of unattended CI. A Mac
+result still requires a separate receiving-device check on iPhone or iPad.
+
 ## Isolated local UI checks
 
 The XCTest cloud tests use filesystem metadata and explicit temporary roots.
@@ -121,6 +144,7 @@ screens and local file protection without claiming a connection to iCloud.
 ## Platform references
 
 - [Synchronizing documents in the iCloud environment](https://developer.apple.com/documentation/uikit/synchronizing-documents-in-the-icloud-environment)
+- [Refreshing cached URL resource values](https://developer.apple.com/documentation/foundation/url/removeallcachedresourcevalues%28%29)
 - [Implementing Handoff in Your App](https://developer.apple.com/documentation/foundation/implementing-handoff-in-your-app)
 - [CloudKit containers and environments](https://developer.apple.com/documentation/cloudkit/ckcontainer)
 - [Supported capabilities on macOS](https://developer.apple.com/help/account/reference/supported-capabilities-macos/)
