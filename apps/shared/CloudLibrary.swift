@@ -464,6 +464,9 @@ final class CloudLibrary {
                 mark(item: item.id)
                 itemErrors[item.id] = nil
                 try persist()
+                if cache.uploads.isEmpty, notice == "Waiting to publish the reading copy to iCloud." {
+                    notice = "Available in Continue Reading on your other devices after iCloud finishes synchronizing."
+                }
             } catch {
                 if account == connection.account {
                     itemErrors[item.id] = error.localizedDescription

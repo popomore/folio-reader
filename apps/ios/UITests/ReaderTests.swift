@@ -32,6 +32,14 @@ final class ReaderTests: XCTestCase {
         if UIDevice.current.userInterfaceIdiom == .phone {
             app.navigationBars.buttons["BackButton"].firstMatch.tap()
             XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
+        } else {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            defer { XCUIDevice.shared.orientation = .portrait }
+            let folders = app.staticTexts["Folders"].firstMatch
+            XCTAssertTrue(folders.waitForExistence(timeout: 5))
+            XCTAssertTrue(folders.isHittable)
+            XCTAssertTrue(app.webViews.staticTexts["Field Notes"].exists)
+            screenshot("iPad wide sidebar preserves the reading page")
         }
     }
 
@@ -147,7 +155,10 @@ final class ReaderTests: XCTestCase {
     private func selectFolders() {
         if app.tabBars.buttons["Folders"].exists { app.tabBars.buttons["Folders"].tap() }
         else {
-            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+            let folders = app.staticTexts["Folders"].firstMatch
+            if !folders.exists || !folders.isHittable {
+                if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+            }
             if app.staticTexts["Folders"].firstMatch.exists { app.staticTexts["Folders"].firstMatch.tap() }
         }
     }

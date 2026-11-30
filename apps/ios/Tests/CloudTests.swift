@@ -422,6 +422,17 @@ final class CloudTests: XCTestCase {
         XCTAssertEqual(snapshot.items.first?.state, .active)
     }
 
+    func testCompletedBackgroundPublicationReplacesTheWaitingNotice() async throws {
+        await remote.setOffline(true)
+        let item = try await mac.send(root: source, path: "Notes.md", folder: false)
+        XCTAssertTrue(mac.uploading(item))
+        XCTAssertEqual(mac.notice, "Waiting to publish the reading copy to iCloud.")
+        await remote.setOffline(false)
+        await mac.refresh()
+        XCTAssertFalse(mac.uploading(item))
+        XCTAssertEqual(mac.notice, "Available in Continue Reading on your other devices after iCloud finishes synchronizing.")
+    }
+
     func testFailedActiveCopyDeletionCanBeRetriedExplicitly() async throws {
         let item = try await mac.send(root: source, path: "Notes.md", folder: false)
         await remote.failDeletion(item.id)

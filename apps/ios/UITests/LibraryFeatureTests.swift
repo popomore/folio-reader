@@ -28,6 +28,11 @@ final class LibraryFeatureTests: XCTestCase {
         screenshot("iPhone tabs preserve the reading page")
         back()
         XCTAssertTrue(app.navigationBars["Sample Project"].exists)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(app.tabBars.buttons["Folders"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Recent"].exists)
+        XCTAssertTrue(app.tabBars.buttons["iCloud"].exists)
     }
 
     func testAllSixModelFormatsRenderAndExposeTouchControls() {

@@ -11,7 +11,11 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var tabs = LibraryTabs()
+    @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var wide = false
     @State private var received: LibraryStore.ReceivedFiles?
+
+    private var compactLayout: Bool { sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone }
 
     private var navigation: LibraryNavigation {
         get { tabs.active }
@@ -35,7 +39,7 @@ struct LibraryView: View {
     var body: some View {
         @Bindable var library = library
         Group {
-            if sizeClass == .compact {
+            if compactLayout {
                 TabView(selection: $tabs.destination) {
                     ForEach(LibraryDestination.allCases) { destination in
                         NavigationStack(path: routes(for: destination)) { libraryRoot(destination) }
@@ -44,10 +48,17 @@ struct LibraryView: View {
                     }
                 }
             } else {
-                NavigationSplitView {
-                    List(selection: Binding<LibraryDestination?>(get: { tabs.destination }, set: { if let value = $0 { tabs.destination = value } })) {
+                NavigationSplitView(columnVisibility: $columns) {
+                    List(selection: Binding<LibraryDestination?>(get: { tabs.destination }, set: { value in
+                        if let value {
+                            tabs.destination = value
+                            if !wide { columns = .doubleColumn }
+                        }
+                    })) {
                         ForEach(LibraryDestination.allCases) { destination in
-                            Label(destination.title, systemImage: destination.icon).tag(destination)
+                            NavigationLink(value: destination) {
+                                Label(destination.title, systemImage: destination.icon)
+                            }
                         }
                     }
                     .listStyle(.sidebar)
@@ -67,6 +78,10 @@ struct LibraryView: View {
                 }
                 .navigationSplitViewStyle(.balanced)
             }
+        }
+        .onGeometryChange(for: Bool.self, of: { $0.size.width >= 1_100 }) { wide in
+            self.wide = wide
+            columns = wide ? .all : .doubleColumn
         }
         .safeAreaInset(edge: .top) {
             if let received {
@@ -186,11 +201,11 @@ struct LibraryView: View {
             settings = false
             perform { try await openCloud(item, localReview: true) }
         }
-        .onChange(of: sizeClass) { _, next in
-            tabs.updateEach { $0.adapt(toCompact: next == .compact) }
+        .onChange(of: compactLayout) { _, next in
+            tabs.updateEach { $0.adapt(toCompact: next) }
         }
         .onChange(of: navigation.routes) { _, _ in
-            if sizeClass == .compact { navigation.synchronizeCompactSelection() }
+            if compactLayout { navigation.synchronizeCompactSelection() }
         }
     }
 
@@ -373,7 +388,7 @@ struct LibraryView: View {
     }
 
     private func open(_ folder: SavedFolder, _ path: String, fragment: String? = nil, cloudItem: CloudItem? = nil, readOnly: Bool = false) {
-        navigation.open(FileSelection(folder: folder, path: path, fragment: fragment, cloudItem: cloudItem, readOnly: readOnly), compact: sizeClass == .compact)
+        navigation.open(FileSelection(folder: folder, path: path, fragment: fragment, cloudItem: cloudItem, readOnly: readOnly), compact: compactLayout)
         if !readOnly { library.record(folder, path: path) }
     }
 
@@ -394,7 +409,7 @@ struct LibraryView: View {
         } else { folder = try await library.add(opened.access.root) }
         let position = position ?? opened.position
         let path = try CloudPaths.relative(position?.sanitized.path ?? item.path)
-        navigation.open(FileSelection(folder: folder, path: path, cloudItem: item, position: position), compact: sizeClass == .compact)
+        navigation.open(FileSelection(folder: folder, path: path, cloudItem: item, position: position), compact: compactLayout)
     }
 
     private func perform(_ operation: @escaping @MainActor () async throws -> Void) {
