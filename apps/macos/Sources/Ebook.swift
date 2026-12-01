@@ -226,9 +226,12 @@ private final class BookElement {
         self.name = name; self.namespace = namespace; self.attributes = attributes
     }
     var label: String {
+        String(rawText.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(512))
+    }
+    private var rawText: String {
         var text = chunks[0]
-        for (index, child) in children.enumerated() { text += child.label + chunks[index + 1] }
-        return String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(512))
+        for (index, child) in children.enumerated() { text += child.rawText + chunks[index + 1] }
+        return text
     }
     var markup: String {
         if namespace == "http://www.w3.org/2000/svg", name == "image" {
