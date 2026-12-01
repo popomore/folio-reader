@@ -257,4 +257,39 @@ final class LibraryRevisionTests: XCTestCase {
             XCTFail("An oversized rendered page must not cross the capture boundary")
         } catch { XCTAssertTrue(error.localizedDescription.contains("4 MiB"), error.localizedDescription) }
     }
+
+    func testWebImportPreservesIndentationBlankLinesAndBackticksInCode() async throws {
+        let code = "if ready:\n    run()\n\n\n    finish()\n\tprint(\"```\")\n"
+        let prose = String(repeating: "This article explains how to read and preserve code examples in an offline project document. ", count: 4)
+        let html = "<title>Code Article</title><article><h1>Code Article</h1><p>\(prose)</p><pre><code>\(code)</code></pre><p>End of the example.</p></article>"
+        let markdown = try await WebArticleImporter.extract(html: html, source: URL(string: "https://example.invalid/code")!)
+        XCTAssertTrue(markdown.contains(code), markdown)
+        XCTAssertTrue(markdown.contains("````\n"), "A fence must remain longer than backticks inside the example")
+    }
+
+    func testRetryQueuedDuringAnotherImportIsDrainedWithoutAppReactivation() async throws {
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let first = try inbox.stage()
+        try first.text("# Shared Link\n\n<https://example.invalid/a>\n", name: "Shared Link.md")
+        try inbox.commit(first)
+        _ = try await store.receiveShares(in: inbox)
+        await store.processWebClips { _ in throw URLError(.notConnectedToInternet) }
+        let failed = try XCTUnwrap(store.looseFiles.first)
+        let second = try inbox.stage()
+        try second.text("# Shared Link\n\n<https://example.invalid/b>\n", name: "Shared Link.md")
+        try inbox.commit(second)
+        _ = try await store.receiveShares(in: inbox)
+        var requests: [String] = []
+        await store.processWebClips { url in
+            requests.append(url.lastPathComponent)
+            if url.lastPathComponent == "b" {
+                store.retryClip(failed)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return "# Article \(url.lastPathComponent)\n\nSaved article body.\n"
+        }
+        XCTAssertEqual(requests, ["b", "a"])
+        XCTAssertTrue(store.looseFiles.allSatisfy { $0.clipState == "saved" })
+    }
 }

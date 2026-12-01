@@ -165,7 +165,8 @@ final class LibraryStore {
     }
 
     func retryClip(_ file: LibraryLooseFile) {
-        guard let index = state.loose?.firstIndex(where: { $0.id == file.id }) else { return }
+        guard let index = state.loose?.firstIndex(where: { $0.id == file.id }),
+              ["failed", "verification"].contains(state.loose?[index].clipState ?? "") else { return }
         state.loose?[index].clipState = "pending"
         state.loose?[index].clipError = nil
         persist()
@@ -176,9 +177,14 @@ final class LibraryStore {
         guard !clipping else { return }
         clipping = true
         defer { clipping = false }
-        for file in looseFiles where file.webURL != nil && ["pending", "fetching"].contains(file.clipState ?? "") {
-            guard let index = state.loose?.firstIndex(where: { $0.id == file.id }),
-                  let folder = folders.first(where: { $0.id == file.folderID }), let url = file.webURL else { continue }
+        while !Task.isCancelled, let file = looseFiles.first(where: { $0.webURL != nil && ["pending", "fetching"].contains($0.clipState ?? "") }) {
+            guard let index = state.loose?.firstIndex(where: { $0.id == file.id }) else { return }
+            guard let folder = folders.first(where: { $0.id == file.folderID }), let url = file.webURL else {
+                state.loose?[index].clipState = "failed"
+                state.loose?[index].clipError = "This saved link is no longer available. Import it again to continue."
+                persist()
+                continue
+            }
             state.loose?[index].clipState = "fetching"
             do {
                 let access = try FolderAccess(folder: folder)
@@ -189,12 +195,7 @@ final class LibraryStore {
                     throw CoreError(message: "This saved file was edited. Import the link again to keep both versions.")
                 }
                 let content = try await fetch(url)
-                guard let current = state.loose?.firstIndex(where: { $0.id == file.id }) else { continue }
-                guard try Data(contentsOf: target) == before else { throw CoreError(message: "This saved link was edited. The edited file was kept.") }
-                try Data(content.utf8).write(to: target, options: [.atomic, .completeFileProtectionUnlessOpen])
-                state.loose?[current].title = content.components(separatedBy: "\n").first.map { String($0.drop(while: { $0 == "#" || $0 == " " })) }
-                state.loose?[current].clipState = "saved"
-                state.loose?[current].clipError = nil
+                try saveWebArticle(content, for: file, original: before)
             } catch {
                 if let current = state.loose?.firstIndex(where: { $0.id == file.id }) {
                     state.loose?[current].clipState = (error as? WebArticleImporter.Failure) == .verificationRequired ? "verification" : "failed"
