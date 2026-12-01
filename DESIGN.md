@@ -109,7 +109,8 @@ so the person can complete verification. Only **Save Article** captures the visi
 page. Keep Close and the title in the top bar, and put Save Article in a separate
 bottom action area with 16-point side margins and a large native button. Keep the
 website viewport above the actions, including on iPad and in phone landscape.
-Capture a detached copy without scripts, styles, embeds, or comments before
+Check inline verification markers before pruning page controls. Capture a
+detached copy without scripts, styles, embeds, or comments before
 applying the 4 MiB bound; never change the live page. Explicit manual saves allow
 short news items while automatic extraction retains its stricter content guard.
 Pass the captured HTML through the same inert, network-blocked parser and preserve

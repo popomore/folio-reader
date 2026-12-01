@@ -38,6 +38,7 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
         try WebArticleImporter.validatePage(documentURL)
         let capture: (String, String?) = try await withCheckedThrowingContinuation { continuation in
             let script = """
+                if (isWeChat && document.getElementById('js_verify') && !document.getElementById('js_content')) return {verificationRequired: true};
                 const copy = document.cloneNode(true);
                 copy.querySelectorAll('script,style,link,iframe,object,embed,form,input,button,noscript,template').forEach(node => node.remove());
                 const comments = copy.createTreeWalker(copy, NodeFilter.SHOW_COMMENT);
@@ -48,11 +49,13 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
                 if (html.length > limit || new TextEncoder().encode(html).byteLength > limit) return {tooLarge: true};
                 return {html, base: document.baseURI};
                 """
-            web.callAsyncJavaScript(script, arguments: ["limit": WebArticleImporter.maximumBytes], in: nil, in: .defaultClient) { result in
+            web.callAsyncJavaScript(script, arguments: ["limit": WebArticleImporter.maximumBytes,
+                                                       "isWeChat": documentURL.host?.lowercased() == "mp.weixin.qq.com"], in: nil, in: .defaultClient) { result in
                 switch result {
                 case .success(let value):
                     let result = value as? [String: Any]
-                    if result?["tooLarge"] as? Bool == true { continuation.resume(throwing: CoreError(message: "This article exceeds the 4 MiB import limit.")) }
+                    if result?["verificationRequired"] as? Bool == true { continuation.resume(throwing: WebArticleImporter.Failure.verificationRequired) }
+                    else if result?["tooLarge"] as? Bool == true { continuation.resume(throwing: CoreError(message: "This article exceeds the 4 MiB import limit.")) }
                     else if let html = result?["html"] as? String { continuation.resume(returning: (html, result?["base"] as? String)) }
                     else { continuation.resume(throwing: CoreError(message: "This page could not be read. Reload it and try again.")) }
                 case .failure(let error): continuation.resume(throwing: error)

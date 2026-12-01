@@ -288,7 +288,7 @@ final class LibraryRevisionTests: XCTestCase {
         let source = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/short-fixture"))
         let page = WebImportPage(source: source)
         let text = "今日，日韩股市开盘涨跌不一。韩国KOSPI指数开盘上涨1.04%；日经225指数开盘低开0.04%。"
-        page.web.loadHTMLString("<title>韩国股市，高开</title><div class='rich_media'><h1 id='activity-name'>韩国股市，高开</h1><div id='js_content' class='rich_media_content'><p>\(text)</p></div></div>", baseURL: source)
+        page.web.loadHTMLString("<title>韩国股市，高开</title><div class='rich_media'><h1 id='activity-name'>韩国股市，高开</h1><div id='js_content' class='rich_media_content'><p>\(text)</p></div><button id='js_verify' hidden>去验证</button></div>", baseURL: source)
         let deadline = Date().addingTimeInterval(30)
         while !page.hasPage, page.error == nil, Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
@@ -301,6 +301,28 @@ final class LibraryRevisionTests: XCTestCase {
             XCTAssertTrue(markdown.contains("Source: <\(source.absoluteString)>"))
         } catch {
             XCTFail("A user-selected short article must be saved: \(error.localizedDescription)")
+        }
+    }
+
+    func testManualCaptureRejectsVerificationMarkersBeforePruning() async throws {
+        let source = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/verification-fixture"))
+        for marker in ["<button id='js_verify'>去验证</button>", "<form><a id='js_verify'>去验证</a></form>"] {
+            let page = WebImportPage(source: source)
+            page.web.loadHTMLString("<title>环境异常</title><article><h1>环境异常</h1><p>当前环境异常，完成验证后即可继续访问。请点击下方按钮完成验证，然后重新加载文章。</p>\(marker)</article>", baseURL: source)
+            let deadline = Date().addingTimeInterval(30)
+            while !page.hasPage, page.error == nil, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard page.hasPage else {
+                XCTFail(page.error ?? "The verification fixture must finish loading.")
+                return
+            }
+            do {
+                _ = try await page.article()
+                XCTFail("Pruning must not hide an inline verification requirement.")
+            } catch {
+                XCTAssertEqual(error as? WebArticleImporter.Failure, .verificationRequired)
+            }
         }
     }
 
