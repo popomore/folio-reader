@@ -14,9 +14,9 @@ fn rich_preview_is_readable_and_escapes_author_html() {
     assert!(preview.html.contains("image.png"));
     assert!(!preview.html.contains("<iframe"));
     let html = sanitize_html(
-        "<p onclick='doBad()'>text</p><script>bad()</script><a href='javascript:bad()'>link</a>",
+        "<head><title>Metadata title</title></head><p onclick='doBad()'>text</p><script>bad()</script><a href='javascript:bad()'>link</a>",
     );
-    for removed in ["onclick", "script", "bad()"] {
+    for removed in ["onclick", "script", "bad()", "Metadata title"] {
         assert!(!html.contains(removed));
     }
 }
@@ -178,6 +178,33 @@ fn archives_are_read_only_and_models_keep_their_preview_kind() -> Result<(), Err
         FileKind::from_path(Path::new("project.gcode.3mf")),
         FileKind::Model
     );
+    Ok(())
+}
+
+#[test]
+fn ebooks_are_read_only_and_xhtml_is_sanitized() -> Result<(), Error> {
+    let root = tempdir()?;
+    fs::write(root.path().join("book.EPUB"), b"EPUB fixture\0")?;
+    fs::write(
+        root.path().join("chapter.xhtml"),
+        "<h1 id=\"chapter\">Chapter</h1><script>evil()</script>",
+    )?;
+    let workspace = Workspace::open(root.path())?;
+    let book = workspace.read("book.EPUB")?;
+    assert_eq!(book.kind, FileKind::Ebook);
+    assert!(!book.kind.editable());
+    assert!(book.source.is_none() && book.revision.is_none() && book.preview.is_none());
+    assert!(
+        workspace
+            .list("")?
+            .iter()
+            .any(|entry| entry.kind == Some(FileKind::Ebook))
+    );
+    let chapter = workspace.read("chapter.xhtml")?;
+    assert_eq!(chapter.kind, FileKind::Html);
+    let html = chapter.preview.unwrap().html;
+    assert!(html.contains("Chapter") && html.contains("chapter"));
+    assert!(!html.contains("script") && !html.contains("evil"));
     Ok(())
 }
 

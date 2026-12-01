@@ -39,6 +39,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var loadError: String?
     @Published var error: String?
     @Published var finding = false
+    @Published var bookChapter: ReaderTab?
     @Published var query = ""
 
     weak var web: ReaderWeb.Coordinator?
@@ -57,7 +58,8 @@ final class ReaderTab: ObservableObject, Identifiable {
     var editing: Bool { mode != .reading }
     var dirty: Bool { editing && document?.source != draft }
     var title: String { location.name }
-    var canFind: Bool { mode != .source && preview != nil && previewError == nil }
+    var findTarget: ReaderTab { bookChapter ?? self }
+    var canFind: Bool { bookChapter?.canFind ?? (mode != .source && preview != nil && previewError == nil) }
     var canEdit: Bool { !readOnly && document?.revision != nil && document?.source != nil }
     var preview: Document.Preview? {
         if case .success(let preview) = draftPreview { return preview }
@@ -70,6 +72,7 @@ final class ReaderTab: ObservableObject, Identifiable {
 
     func load() {
         readTask?.cancel()
+        bookChapter = nil
         let location = location
         mode = .reading
         clearDraftPreview()
@@ -109,6 +112,13 @@ final class ReaderTab: ObservableObject, Identifiable {
             finding = false
             clearDraftPreview()
         }
+    }
+
+    func showBookDocument(_ document: Document) {
+        readTask?.cancel()
+        self.document = document
+        loading = false
+        loadError = nil
     }
 
     private func renderDraft() {
