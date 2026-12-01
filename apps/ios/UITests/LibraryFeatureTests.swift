@@ -94,6 +94,8 @@ final class LibraryFeatureTests: XCTestCase {
         folio.tap()
         let save = app.buttons["save-to-folio"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["On This iPhone"].exists || app.staticTexts["On This iPad"].exists)
+        XCTAssertFalse(app.staticTexts["Saved on this device in Shared Files. Open Folio to read them."].exists)
         screenshot("Folio system share extension")
         save.tap()
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
@@ -102,6 +104,42 @@ final class LibraryFeatureTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
         screenshot("Shared file received after relaunch")
+    }
+
+    func testSystemShareExtensionPreviewsAnUnnamedWebLinkAndOffersPageImport() {
+        app.launchEnvironment["FOLIO_UI_TEST_SHARED_INBOX"] = "1"
+        app.launchEnvironment["FOLIO_UI_TEST_SHARE_URL"] = "https://example.invalid/article"
+        sample()
+        tapFile("Welcome.md")
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        app.buttons["Document Actions"].tap()
+        app.buttons["Share File"].tap()
+        let folio = app.cells["Folio"]
+        if !folio.waitForExistence(timeout: 5) {
+            let more = app.cells.matching(NSPredicate(format: "label IN %@", ["More", "更多"])).firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 10))
+            more.tap()
+        }
+        XCTAssertTrue(folio.waitForExistence(timeout: 10))
+        folio.tap()
+        let save = app.buttons["save-to-folio"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["https://example.invalid/article"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Shared item 1"].exists)
+        screenshot("Web link share preview and on-device destination")
+        save.tap()
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 30), .completed)
+        app.terminate()
+        app.launch()
+        let openPage = app.buttons["Open Page to Import"]
+        XCTAssertTrue(openPage.waitForExistence(timeout: 40))
+        openPage.tap()
+        XCTAssertTrue(app.navigationBars["Import Article"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Save Article"].exists)
+        screenshot("User-operated page import")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.webViews.links["https://example.invalid/article"].exists)
     }
 
     private func sample() {

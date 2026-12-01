@@ -324,7 +324,7 @@ struct LibraryView: View {
                     }
                     .accessibilityIdentifier("library-file:\(file.path)")
                     .contextMenu {
-                        if file.webURL != nil && file.clipState == "failed" { Button("Retry Web Import") { library.retryClip(file) } }
+                        if file.webURL != nil && ["failed", "verification"].contains(file.clipState ?? "") { Button("Retry Web Import") { library.retryClip(file) } }
                         Button("Remove Library Entry") { library.remove(file) }
                     }
                 }

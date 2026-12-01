@@ -5,6 +5,25 @@ import WebKit
 enum WebArticleImporter {
     static let maximumBytes = 4 * 1_024 * 1_024
 
+    enum Failure: LocalizedError, Equatable {
+        case verificationRequired
+        var errorDescription: String? {
+            "This site requires verification. Open the page, complete verification, then save the article."
+        }
+    }
+
+    static func validatePage(_ url: URL, html: String? = nil) throws {
+        guard url.host?.lowercased() == "mp.weixin.qq.com" else { return }
+        let verificationRoute = url.path.lowercased().hasPrefix("/mp/") && url.path.lowercased().contains("captcha")
+        let verificationBody = html.map {
+            $0.range(of: #"id\s*=\s*["']js_verify["']"#, options: .regularExpression) != nil &&
+            $0.range(of: #"id\s*=\s*["']js_content["']"#, options: .regularExpression) == nil
+        } ?? false
+        if verificationRoute || verificationBody {
+            throw Failure.verificationRequired
+        }
+    }
+
     static func sharedURL(at file: URL) -> URL? {
         guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
               values.isRegularFile == true, (values.fileSize ?? Int.max) < 8_192,
@@ -32,6 +51,7 @@ enum WebArticleImporter {
               ["text/html", "application/xhtml+xml"].contains(http.mimeType?.lowercased() ?? "") else {
             throw CoreError(message: "The page did not return a readable article. Open the original link to view it.")
         }
+        try validatePage(finalURL)
         guard response.expectedContentLength <= maximumBytes else { throw CoreError(message: "This page exceeds the 4 MiB web-import limit.") }
         var data = Data()
         let deadline = Date().addingTimeInterval(30)
@@ -51,14 +71,15 @@ enum WebArticleImporter {
         guard let html = String(data: data, encoding: encoding) ?? String(data: data, encoding: .utf8) else {
             throw CoreError(message: "This page's text encoding could not be read.")
         }
-        return try await extract(html: html, source: finalURL)
+        return try await extract(html: html, source: finalURL, citation: url)
     }
 
-    static func extract(html: String, source: URL) async throws -> String {
+    static func extract(html: String, source: URL, citation: URL? = nil) async throws -> String {
         guard html.utf8.count <= maximumBytes,
               let scriptURL = Bundle.main.url(forResource: "web-import", withExtension: "js") else {
             throw CoreError(message: "The web importer is unavailable or the page is too large.")
         }
+        try validatePage(source, html: html)
         let rules = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "FolioWebImportOffline",
             encodedContentRuleList: "[{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}}]")
         let configuration = WKWebViewConfiguration()
@@ -70,8 +91,8 @@ enum WebArticleImporter {
         try Task.checkCancellation()
         let script = try String(contentsOf: scriptURL, encoding: .utf8)
         let markdown: String = try await withCheckedThrowingContinuation { continuation in
-            parser.web.callAsyncJavaScript(script + "; return globalThis.FolioWebImport(html, source);",
-                arguments: ["html": html, "source": source.absoluteString], in: nil, in: .defaultClient) { result in
+            parser.web.callAsyncJavaScript(script + "; return globalThis.FolioWebImport(html, source, citation);",
+                arguments: ["html": html, "source": source.absoluteString, "citation": (citation ?? source).absoluteString], in: nil, in: .defaultClient) { result in
                 switch result {
                 case .success(let value):
                     if let markdown = value as? String, markdown.utf8.count <= maximumBytes { continuation.resume(returning: markdown) }

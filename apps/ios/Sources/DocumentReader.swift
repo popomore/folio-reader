@@ -6,12 +6,24 @@ struct DocumentReader: View {
     var archiveDepth = 0
     var didOpen: () -> Void = {}
     let follow: (String, String?) -> Void
+    @State private var webImport: WebImportRequest?
+    @State private var webImportError: String?
+
+    private struct WebImportRequest: Identifiable {
+        let file: LibraryLooseFile
+        let source: URL
+        let original: Data
+        var id: String { file.id }
+    }
 
     var body: some View {
         ReaderContent(session: selection.session(storage: library.storage),
-                      fragment: selection.fragment, cloudItem: selection.cloudItem, archiveDepth: archiveDepth, didOpen: didOpen, follow: follow)
+                      fragment: selection.fragment, cloudItem: selection.cloudItem, archiveDepth: archiveDepth,
+                      title: library.looseFiles.first { $0.folderID == selection.folder.id && $0.path == selection.path }?.title,
+                      didOpen: didOpen, follow: follow)
             .id(selection.id)
             .onChange(of: library.looseFiles.first { $0.folderID == selection.folder.id && $0.path == selection.path }?.clipState) { _, state in
+                webImportError = nil
                 if state == "saved" {
                     let session = selection.session(storage: library.storage)
                     Task { await session.revalidateObservedFile() }
@@ -23,12 +35,35 @@ struct DocumentReader: View {
                         HStack { ProgressView(); Text("Saving Web Content…") }.font(.footnote).padding().frame(maxWidth: .infinity).background(.bar)
                     } else if let error = clip.clipError {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(error).font(.footnote).foregroundStyle(.secondary)
-                            Button("Retry Web Import") { library.retryClip(clip) }
+                            Text(webImportError ?? error).font(.footnote).foregroundStyle(.secondary)
+                            HStack {
+                                Button("Open Page to Import") { openPage(clip) }
+                                if clip.clipState != "verification" { Button("Retry") { library.retryClip(clip) } }
+                            }
                         }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.bar)
                     }
                 }
             }
+            .sheet(item: $webImport) { request in
+                WebArticleImportView(source: request.source) { content in
+                    let session = selection.session(storage: library.storage)
+                    guard !session.hasChanges, !session.recovered, !session.editing, !session.saving else {
+                        throw CoreError(message: "Save or discard your draft before importing the article.")
+                    }
+                    try library.saveWebArticle(content, for: request.file, original: request.original)
+                }
+            }
+    }
+
+    private func openPage(_ clip: LibraryLooseFile) {
+        do {
+            let session = selection.session(storage: library.storage)
+            guard !session.hasChanges, !session.recovered, !session.editing, !session.saving, let source = clip.webURL else {
+                throw CoreError(message: "Save or discard your draft before importing the article.")
+            }
+            webImportError = nil
+            webImport = WebImportRequest(file: clip, source: source, original: try library.webImportOriginal(clip))
+        } catch { webImportError = error.localizedDescription }
     }
 }
 
@@ -50,9 +85,10 @@ private struct ReaderContent: View {
     let archiveDepth: Int
     let didOpen: () -> Void
     let follow: (String, String?) -> Void
+    let title: String?
     private var sharedItem: CloudItem? { session.sharedItem }
 
-    init(session: DocumentSession, fragment: String?, cloudItem: CloudItem?, archiveDepth: Int,
+    init(session: DocumentSession, fragment: String?, cloudItem: CloudItem?, archiveDepth: Int, title: String?,
          didOpen: @escaping () -> Void, follow: @escaping (String, String?) -> Void) {
         _session = State(initialValue: session)
         _heading = State(initialValue: fragment.map { HeadingTarget(fragment: $0) })
@@ -60,6 +96,7 @@ private struct ReaderContent: View {
         self.cloudItem = cloudItem
         self.archiveDepth = archiveDepth
         self.didOpen = didOpen
+        self.title = title
     }
 
     var body: some View {
@@ -116,7 +153,7 @@ private struct ReaderContent: View {
                 Text(notice).font(.footnote).foregroundStyle(.secondary).padding()
             }
         }
-        .navigationTitle(session.name)
+        .navigationTitle(title ?? session.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -303,7 +340,13 @@ extension PreviewFile: Identifiable {
 private struct ShareSheet: UIViewControllerRepresentable {
     let file: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        #if DEBUG && targetEnvironment(simulator)
+        if let value = ProcessInfo.processInfo.environment["FOLIO_UI_TEST_SHARE_URL"],
+           let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            return UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        }
+        #endif
+        return UIActivityViewController(activityItems: [file], applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

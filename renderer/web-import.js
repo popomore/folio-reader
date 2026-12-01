@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 
 // Only detached, inert documents are parsed. Page scripts and remote assets are never loaded.
-globalThis.FolioWebImport = (html, source) => {
+globalThis.FolioWebImport = (html, source, citation = source) => {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const base = doc.createElement("base");
   base.href = source;
@@ -40,5 +40,5 @@ globalThis.FolioWebImport = (html, source) => {
   };
   const title = (article.title || "Saved Article").replace(/[\r\n]+/g, " ").trim();
   const body = render(article.content).replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  return `# ${escape(title)}\n\nSource: <${source}>\n\n${article.byline ? escape(article.byline) + "\n\n" : ""}${body}\n`;
+  return `# ${escape(title)}\n\nSource: <${citation}>\n\n${article.byline ? escape(article.byline) + "\n\n" : ""}${body}\n`;
 };

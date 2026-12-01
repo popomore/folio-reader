@@ -197,11 +197,57 @@ final class LibraryStore {
                 state.loose?[current].clipError = nil
             } catch {
                 if let current = state.loose?.firstIndex(where: { $0.id == file.id }) {
-                    state.loose?[current].clipState = "failed"
+                    state.loose?[current].clipState = (error as? WebArticleImporter.Failure) == .verificationRequired ? "verification" : "failed"
                     state.loose?[current].clipError = "The link is saved. \(error.localizedDescription)"
                 }
             }
             persist()
+        }
+    }
+
+    func webImportOriginal(_ file: LibraryLooseFile) throws -> Data {
+        guard let current = looseFiles.first(where: { $0.id == file.id }), let url = current.webURL,
+              let folder = folders.first(where: { $0.id == current.folderID }) else { throw CloudFailure.stale }
+        let access = try FolderAccess(folder: folder)
+        defer { withExtendedLifetime(access) {} }
+        let target = try CloudPaths.contained(access.root.appendingPathComponent(current.path), in: access.root)
+        let original = try Data(contentsOf: target)
+        guard original == Data("# Shared Link\n\n<\(url.absoluteString)>\n".utf8) else {
+            throw CoreError(message: "This saved file was edited. Import the link again to keep both versions.")
+        }
+        return original
+    }
+
+    func saveWebArticle(_ content: String, for file: LibraryLooseFile, original: Data) throws {
+        guard content.utf8.count <= WebArticleImporter.maximumBytes,
+              let index = state.loose?.firstIndex(where: { $0.id == file.id }),
+              let folder = folders.first(where: { $0.id == file.folderID }) else { throw CloudFailure.stale }
+        guard try webImportOriginal(file) == original else {
+            throw CoreError(message: "This saved link was edited. The edited file was kept.")
+        }
+        let access = try FolderAccess(folder: folder)
+        defer { withExtendedLifetime(access) {} }
+        let target = try CloudPaths.contained(access.root.appendingPathComponent(file.path), in: access.root)
+        let before = state
+        let data = Data(content.utf8)
+        try WorkspaceIO.coordinated(at: target, writing: true) { coordinated in
+            let actual = try CloudPaths.contained(coordinated, in: access.root)
+            guard try Data(contentsOf: actual) == original else {
+                throw CoreError(message: "This saved link was edited. The edited file was kept.")
+            }
+            try data.write(to: actual, options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
+        state.loose?[index].title = content.components(separatedBy: "\n").first.map { String($0.drop(while: { $0 == "#" || $0 == " " })) }
+        state.loose?[index].clipState = "saved"
+        state.loose?[index].clipError = nil
+        do { try saveState() }
+        catch {
+            state = before
+            try? WorkspaceIO.coordinated(at: target, writing: true) { coordinated in
+                let actual = try CloudPaths.contained(coordinated, in: access.root)
+                if (try? Data(contentsOf: actual)) == data { try original.write(to: actual, options: .atomic) }
+            }
+            throw error
         }
     }
 

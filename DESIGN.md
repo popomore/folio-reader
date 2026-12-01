@@ -79,8 +79,11 @@ acceptance. Local fixtures do not establish live cloud synchronization.
 
 ## Receiving system shares
 
-Use a native Share Extension with a short Save to Folio confirmation. Save files,
-text, and web links into durable on-device Shared Files, then dismiss the host's
+Use a native Share Extension with a short Save to Folio confirmation. Show native
+grouped item previews with a supplied title or filename, a web URL or file type,
+and an explicit Files destination on this iPhone or iPad. Show future-tense copy
+before Save, progress during copying, and a recoverable inline failure. Save files,
+text, and web links durably into Files on this device, then dismiss the host's
 share sheet. Read the saved files after opening Folio; do not use private APIs to
 force a foreground launch. Retain source files, resolve naming collisions, and
 publish each batch only after all selected items have copied successfully. Share
@@ -95,3 +98,12 @@ offline reading. Preserve the source URL and never execute page scripts. Images
 remain source links in this text-first import. Failed, login-only, unsupported,
 and dynamic-only pages retain the original link and offer Retry Web Import.
 Never overwrite a saved link edited while extraction was in progress.
+
+Recognize a site's verification page as requiring user action. Offer **Open Page
+to Import** for saved links that could not be extracted automatically. This
+user-opened browser uses a nonpersistent website store and normal page behavior,
+so the person can complete verification. Only **Save Article** captures the visible
+page. Pass that HTML through the same inert, network-blocked parser and preserve
+the original shared source URL. Never solve or bypass verification automatically,
+and never replace an edited saved link or an unsaved draft. Closing the browser
+keeps the saved link and discards the browser session.

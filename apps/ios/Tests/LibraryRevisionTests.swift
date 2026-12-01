@@ -158,4 +158,103 @@ final class LibraryRevisionTests: XCTestCase {
             XCTFail("A login-only page must not become an article")
         } catch { }
     }
+
+    func testWeChatVerificationRequiresUserActionInsteadOfReportingNoArticle() async throws {
+        let html = "<html><body><h2>环境异常</h2><p>当前环境异常，完成验证后即可继续访问。</p><a id='js_verify'>去验证</a></body></html>"
+        for value in ["https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha", "https://mp.weixin.qq.com/s/example"] {
+            let source = try XCTUnwrap(URL(string: value))
+            do {
+                _ = try await WebArticleImporter.extract(html: html, source: source)
+                XCTFail("A verification page must not be saved as the article")
+            } catch {
+                XCTAssertEqual(error as? WebArticleImporter.Failure, .verificationRequired)
+            }
+        }
+    }
+
+    func testManualWebImportPreservesEditsThenPersistsTheArticleWhenRetried() async throws {
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let placeholder = "# Shared Link\n\n<https://mp.weixin.qq.com/s/example>\n"
+        try stage.text(placeholder, name: "Shared Link.md")
+        try inbox.commit(stage)
+        _ = try await store.receiveShares(in: inbox)
+        await store.processWebClips { _ in throw WebArticleImporter.Failure.verificationRequired }
+        let entry = try XCTUnwrap(store.looseFiles.first)
+        XCTAssertEqual(entry.clipState, "verification")
+        let original = try store.webImportOriginal(entry)
+        let folder = try XCTUnwrap(store.folders.first)
+        let target = try FolderAccess(folder: folder).root.appendingPathComponent(entry.path)
+        try Data("My notes while the page was open.".utf8).write(to: target)
+        let article = "# Visible Article\n\nSource: <https://mp.weixin.qq.com/s/example>\n\nSaved article body.\n"
+        XCTAssertThrowsError(try store.saveWebArticle(article, for: entry, original: original))
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "My notes while the page was open.")
+        try Data(placeholder.utf8).write(to: target)
+        try store.saveWebArticle(article, for: entry, original: store.webImportOriginal(entry))
+        let restored = LibraryStore(base: base.appendingPathComponent("App"))
+        XCTAssertEqual(restored.looseFiles.first?.clipState, "saved")
+        XCTAssertEqual(restored.looseFiles.first?.name, "Visible Article")
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), article)
+    }
+
+    func testUserOpenedPageExportsRenderedContentThroughTheInertParser() async throws {
+        let source = try XCTUnwrap(URL(string: "https://example.invalid/article"))
+        let documentURL = try XCTUnwrap(URL(string: "https://example.invalid/redirected/index.html"))
+        let page = WebImportPage(source: source)
+        let paragraphs = (1...8).map { "<p>Paragraph \($0). A reader can save the visible article after opening the source page and completing any requested verification.</p>" }.joined() + "<p><a href='related'>Related</a></p>"
+        page.web.loadHTMLString("<title>Visible Article</title><article><h1>Visible Article</h1><div id='content'></div></article><script>document.getElementById('content').innerHTML=\(String(reflecting: paragraphs));</script>", baseURL: documentURL)
+        for _ in 0..<250 where !page.hasPage { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(page.hasPage)
+        XCTAssertTrue(page.web.configuration.websiteDataStore.isPersistent == false)
+        let markdown = try await page.article()
+        XCTAssertTrue(markdown.contains("Visible Article"))
+        XCTAssertTrue(markdown.contains("Paragraph 8"))
+        XCTAssertTrue(markdown.contains("Source: <https://example.invalid/article>"))
+        XCTAssertTrue(markdown.contains("https://example.invalid/redirected/related"))
+        XCTAssertFalse(markdown.contains("<script"))
+    }
+
+    func testManualImportWaitsForACoordinatedEditAndReportsAConflict() async throws {
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try stage.text("# Shared Link\n\n<https://example.invalid/article>\n", name: "Shared Link.md")
+        try inbox.commit(stage)
+        _ = try await store.receiveShares(in: inbox)
+        let entry = try XCTUnwrap(store.looseFiles.first)
+        let original = try store.webImportOriginal(entry)
+        let folder = try XCTUnwrap(store.folders.first)
+        let target = try FolderAccess(folder: folder).root.appendingPathComponent(entry.path)
+        let entered = expectation(description: "Other editor owns the write coordination")
+        let editor = Task.detached {
+            let coordinator = NSFileCoordinator()
+            var coordinationError: NSError?
+            var writeError: (any Error)?
+            coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &coordinationError) { url in
+                entered.fulfill()
+                Thread.sleep(forTimeInterval: 0.5)
+                do { try Data("Coordinated user edit.".utf8).write(to: url, options: .atomic) }
+                catch { writeError = error }
+            }
+            if let error = writeError ?? coordinationError { throw error }
+        }
+        await fulfillment(of: [entered], timeout: 3)
+        XCTAssertThrowsError(try store.saveWebArticle("# Downloaded Article\n", for: entry, original: original))
+        try await editor.value
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "Coordinated user edit.")
+        XCTAssertNotEqual(store.looseFiles.first?.clipState, "saved")
+    }
+
+    func testRenderedPageRejectsOversizedUTF8BeforeReturningHTMLToTheApp() async throws {
+        let source = try XCTUnwrap(URL(string: "https://example.invalid/article"))
+        let page = WebImportPage(source: source)
+        page.web.loadHTMLString("<title>Large Article</title><body><script>document.body.textContent='文'.repeat(2 * 1024 * 1024);</script></body>", baseURL: source)
+        for _ in 0..<250 where !page.hasPage { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(page.hasPage)
+        do {
+            _ = try await page.article()
+            XCTFail("An oversized rendered page must not cross the capture boundary")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("4 MiB"), error.localizedDescription) }
+    }
 }

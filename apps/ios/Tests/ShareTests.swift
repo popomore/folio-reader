@@ -118,6 +118,22 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(receipt.directory).appendingPathComponent("Shared Link.md")), url)
     }
 
+    func testSharePreviewReadsTheURLAndHostTitleWithoutLoadingAnAlternativeFile() async throws {
+        let url = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/example"))
+        let provider = NSItemProvider(object: url as NSURL)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.data.identifier, visibility: .all) { completion in
+            XCTFail("The preview must not load an alternative file representation")
+            completion(nil, nil)
+            return nil
+        }
+        let unnamed = await SharePreview.load(provider)
+        XCTAssertEqual(unnamed.title, "Web Link")
+        XCTAssertEqual(unnamed.detail, url.absoluteString)
+        let named = await SharePreview.load(provider, title: "公众号文章：阅读与同步 📖")
+        XCTAssertEqual(named.title, "公众号文章：阅读与同步 📖")
+        XCTAssertEqual(named.detail, url.absoluteString)
+    }
+
     func testTextWebLinksAndImagesUseTheSameDurableInbox() async throws {
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let stage = try inbox.stage()
