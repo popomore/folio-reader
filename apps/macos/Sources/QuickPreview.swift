@@ -50,6 +50,7 @@ struct QuickPreview: View {
                 TabDocument(tab: tab, appearance: model.appearance, setMediaActivity: model.setMediaActivity,
                             follow: { follow($0, from: tab) })
                     .id(tab.id)
+                    .focusedSceneObject(tab)
             } else {
                 ContentUnavailableView {
                     Label(error == nil ? "Open a file to preview" : "Preview unavailable",

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app="${1:?Usage: scripts/check-ebook-preview <app> [fixture-output]}"
+app="$(cd "$app" && pwd)"
+stage="$(mktemp -d "$PWD/.build/ebook-check.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+fixtures="${2:-$stage/fixtures}"
+python3 scripts/generate-ebook-fixtures.py "$fixtures"
+check="$stage/EbookCheck.app/Contents"
+mkdir -p "$check/MacOS"
+python3 - "$check/Info.plist" <<'PLIST'
+import plistlib
+import sys
+with open(sys.argv[1], "wb") as file:
+    plistlib.dump({"CFBundleIdentifier": "org.popomore.folio.ebook-check",
+                  "CFBundleExecutable": "EbookCheck", "CFBundleName": "Folio EPUB Check",
+                  "CFBundlePackageType": "APPL", "NSHighResolutionCapable": True,
+                  "LSUIElement": True}, file)
+PLIST
+ln -s "$app/Contents/Resources" "$check/Resources"
+sources=()
+for source in apps/macos/Sources/*.swift; do
+  [[ "$source" == */Folio.swift ]] || sources+=("$source")
+done
+xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 -warnings-as-errors \
+  -import-objc-header apps/macos/Bridge.h -F "$app/Contents/Frameworks" -framework Sparkle \
+  -Xlinker -rpath -Xlinker "$app/Contents/Frameworks" \
+  "${sources[@]}" apps/macos/EbookTests/EbookCheck.swift \
+  target/aarch64-apple-darwin/release/libfolio_bridge.a \
+  -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
+  -o "$check/MacOS/EbookCheck"
+"$check/MacOS/EbookCheck" "$app" "$fixtures"

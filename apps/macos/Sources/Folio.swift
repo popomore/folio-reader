@@ -12,8 +12,10 @@ struct Folio: App {
     @StateObject private var updates = FolioUpdates()
     @StateObject private var settings = SettingsNavigation()
     @FocusedValue(\.quickPreviewActive) private var quickPreviewActive
+    @FocusedObject private var previewTab: ReaderTab?
 
     private var workspaceFocused: Bool { quickPreviewActive != true }
+    private var findTab: ReaderTab? { workspaceFocused ? model.active : previewTab }
 
     var body: some Scene {
         Window("Folio", id: "workspace") {
@@ -43,8 +45,8 @@ struct Folio: App {
                 Button("Reload from Disk", action: model.reload).keyboardShortcut("r").disabled(!workspaceFocused || model.gitLocation == nil)
             }
             CommandGroup(after: .textEditing) {
-                Button("Find in Document") { model.active?.finding = true }
-                    .keyboardShortcut("f").disabled(!workspaceFocused || model.active?.canFind != true || model.showingGit)
+                Button("Find in Document") { findTab?.findTarget.finding = true }
+                    .keyboardShortcut("f").disabled(findTab?.canFind != true || (workspaceFocused && model.showingGit))
                 Button(model.active?.editing == true ? "Return to Reading" : "Edit Source") {
                     if let active = model.active { active.setMode(active.editing ? .reading : .source) }
                 }
