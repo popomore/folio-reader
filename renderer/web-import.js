@@ -1,14 +1,15 @@
 import { Readability } from "@mozilla/readability";
 
 // Only detached, inert documents are parsed. Page scripts and remote assets are never loaded.
-globalThis.FolioWebImport = (html, source, citation = source) => {
+globalThis.FolioWebImport = (html, source, citation = source, allowShortArticle = false) => {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const base = doc.createElement("base");
   base.href = source;
   doc.head.prepend(base);
   doc.querySelectorAll("script,style,iframe,object,embed,form,input,button").forEach(node => node.remove());
-  const article = new Readability(doc, { maxElemsToParse: 30000, charThreshold: 80, serializer: el => el }).parse();
-  if (!article || article.textContent.trim().length < 80) throw new Error("No readable article was found. Open the original link instead.");
+  const minimumLength = allowShortArticle === true ? 20 : 80;
+  const article = new Readability(doc, { maxElemsToParse: 30000, charThreshold: minimumLength, serializer: el => el }).parse();
+  if (!article || article.textContent.trim().length < minimumLength) throw new Error("No readable article was found. Open the original link instead.");
   const escape = value => value.replace(/([\\`*_\[\]<>])/g, "\\$1");
   const codeBlocks = [];
   const render = node => {

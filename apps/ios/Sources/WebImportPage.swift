@@ -17,6 +17,7 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         web = WKWebView(frame: .zero, configuration: configuration)
+        web.accessibilityIdentifier = "web-import-page"
         super.init()
         web.navigationDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -37,7 +38,13 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
         try WebArticleImporter.validatePage(documentURL)
         let capture: (String, String?) = try await withCheckedThrowingContinuation { continuation in
             let script = """
-                const html = document.documentElement.outerHTML;
+                const copy = document.cloneNode(true);
+                copy.querySelectorAll('script,style,link,iframe,object,embed,form,input,button,noscript,template').forEach(node => node.remove());
+                const comments = copy.createTreeWalker(copy, NodeFilter.SHOW_COMMENT);
+                const discard = [];
+                while (comments.nextNode()) discard.push(comments.currentNode);
+                discard.forEach(node => node.remove());
+                const html = copy.documentElement.outerHTML;
                 if (html.length > limit || new TextEncoder().encode(html).byteLength > limit) return {tooLarge: true};
                 return {html, base: document.baseURI};
                 """
@@ -45,7 +52,7 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
                 switch result {
                 case .success(let value):
                     let result = value as? [String: Any]
-                    if result?["tooLarge"] as? Bool == true { continuation.resume(throwing: CoreError(message: "This page exceeds the 4 MiB web-import limit.")) }
+                    if result?["tooLarge"] as? Bool == true { continuation.resume(throwing: CoreError(message: "This article exceeds the 4 MiB import limit.")) }
                     else if let html = result?["html"] as? String { continuation.resume(returning: (html, result?["base"] as? String)) }
                     else { continuation.resume(throwing: CoreError(message: "This page could not be read. Reload it and try again.")) }
                 case .failure(let error): continuation.resume(throwing: error)
@@ -58,7 +65,7 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
         }
         let base = capture.1.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil } ?? documentURL
         try WebArticleImporter.validatePage(documentURL, html: capture.0)
-        return try await WebArticleImporter.extract(html: capture.0, source: base, citation: source)
+        return try await WebArticleImporter.extract(html: capture.0, source: base, citation: source, allowShortArticle: true)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -109,38 +116,51 @@ struct WebArticleImportView: View {
                     Spacer(minLength: 8)
                     Button("Reload Page", systemImage: "arrow.clockwise") { page.load() }
                         .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).disabled(page.loading || saving)
-                }.padding(.leading, 16).padding(.trailing, 8).background(.bar)
+                }.padding(.horizontal, 16).background(.bar)
                 if page.loading { ProgressView().frame(maxWidth: .infinity).padding(8) }
                 PageView(web: page.web)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(page.error ?? "Once the article is visible, choose Save Article.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if saving { HStack { ProgressView(); Text("Saving Article…") }.font(.footnote) }
-                }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.bar)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(page.error ?? "Once the article is visible, choose Save Article.")
+                            .font(.footnote).foregroundStyle(page.error == nil ? Color.secondary : Color.red)
+                        if saving { HStack { ProgressView(); Text("Saving Article…") }.font(.footnote) }
+                        Button(action: saveArticle) {
+                            Text("Save Article").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .accessibilityIdentifier("save-web-article")
+                        .disabled(page.loading || !page.hasPage || saving)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }.background(.bar)
             }
             .navigationTitle("Import Article")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItemGroup(placement: .confirmationAction) {
-                    Button("Save Article") {
-                        saving = true
-                        page.error = nil
-                        task = Task {
-                            defer { saving = false }
-                            do {
-                                let markdown = try await page.article()
-                                try Task.checkCancellation()
-                                try save(markdown)
-                                dismiss()
-                            } catch is CancellationError { }
-                            catch { page.error = error.localizedDescription }
-                        }
-                    }.disabled(page.loading || !page.hasPage || saving)
-                }
             }
             .task { page.load() }
             .onDisappear { task?.cancel(); page.web.stopLoading() }
+        }
+    }
+
+    private func saveArticle() {
+        saving = true
+        page.error = nil
+        task = Task {
+            defer { saving = false }
+            do {
+                let markdown = try await page.article()
+                try Task.checkCancellation()
+                try save(markdown)
+                dismiss()
+            } catch is CancellationError { }
+            catch { page.error = error.localizedDescription }
         }
     }
 }

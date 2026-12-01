@@ -74,7 +74,7 @@ enum WebArticleImporter {
         return try await extract(html: html, source: finalURL, citation: url)
     }
 
-    static func extract(html: String, source: URL, citation: URL? = nil) async throws -> String {
+    static func extract(html: String, source: URL, citation: URL? = nil, allowShortArticle: Bool = false) async throws -> String {
         guard html.utf8.count <= maximumBytes,
               let scriptURL = Bundle.main.url(forResource: "web-import", withExtension: "js") else {
             throw CoreError(message: "The web importer is unavailable or the page is too large.")
@@ -91,8 +91,9 @@ enum WebArticleImporter {
         try Task.checkCancellation()
         let script = try String(contentsOf: scriptURL, encoding: .utf8)
         let markdown: String = try await withCheckedThrowingContinuation { continuation in
-            parser.web.callAsyncJavaScript(script + "; return globalThis.FolioWebImport(html, source, citation);",
-                arguments: ["html": html, "source": source.absoluteString, "citation": (citation ?? source).absoluteString], in: nil, in: .defaultClient) { result in
+            parser.web.callAsyncJavaScript(script + "; return globalThis.FolioWebImport(html, source, citation, allowShortArticle);",
+                arguments: ["html": html, "source": source.absoluteString, "citation": (citation ?? source).absoluteString,
+                            "allowShortArticle": allowShortArticle], in: nil, in: .defaultClient) { result in
                 switch result {
                 case .success(let value):
                     if let markdown = value as? String, markdown.utf8.count <= maximumBytes { continuation.resume(returning: markdown) }

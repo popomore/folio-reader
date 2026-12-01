@@ -264,6 +264,57 @@ final class LibraryRevisionTests: XCTestCase {
         } catch { XCTAssertTrue(error.localizedDescription.contains("4 MiB"), error.localizedDescription) }
     }
 
+    func testRenderedPageDropsLargeScriptsBeforeCapturingArticleHTML() async throws {
+        let source = try XCTUnwrap(URL(string: "https://example.invalid/article"))
+        let page = WebImportPage(source: source)
+        let text = String(repeating: "A small readable article remains useful even when its website includes large client scripts. ", count: 5)
+        page.web.loadHTMLString("<title>Small Article</title><article><h1>Small Article</h1><p>\(text)</p></article><script>const noise=document.createElement('script');noise.id='page-data';noise.type='application/json';noise.textContent='x'.repeat(5 * 1024 * 1024);document.head.appendChild(noise);</script>", baseURL: source)
+        let deadline = Date().addingTimeInterval(30)
+        while !page.hasPage, page.error == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(page.hasPage, page.error ?? "The fixture page must finish loading.")
+        do {
+            let markdown = try await page.article()
+            XCTAssertTrue(markdown.contains(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        } catch {
+            XCTFail("A small article must survive large page scripts: \(error.localizedDescription)")
+        }
+        let retained = try await page.web.evaluateJavaScript("document.getElementById('page-data').textContent.length") as? Int
+        XCTAssertEqual(retained, 5 * 1024 * 1024, "Capturing must not modify the live page.")
+    }
+
+    func testUserOpenedPageCanSaveAShortChineseArticle() async throws {
+        let source = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/short-fixture"))
+        let page = WebImportPage(source: source)
+        let text = "今日，日韩股市开盘涨跌不一。韩国KOSPI指数开盘上涨1.04%；日经225指数开盘低开0.04%。"
+        page.web.loadHTMLString("<title>韩国股市，高开</title><div class='rich_media'><h1 id='activity-name'>韩国股市，高开</h1><div id='js_content' class='rich_media_content'><p>\(text)</p></div></div>", baseURL: source)
+        let deadline = Date().addingTimeInterval(30)
+        while !page.hasPage, page.error == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(page.hasPage, page.error ?? "The fixture page must finish loading.")
+        do {
+            let markdown = try await page.article()
+            XCTAssertTrue(markdown.contains(text))
+            XCTAssertTrue(markdown.contains("# 韩国股市，高开"))
+            XCTAssertTrue(markdown.contains("Source: <\(source.absoluteString)>"))
+        } catch {
+            XCTFail("A user-selected short article must be saved: \(error.localizedDescription)")
+        }
+    }
+
+    func testAutomaticImportStillRejectsVeryShortPages() async throws {
+        let source = try XCTUnwrap(URL(string: "https://example.invalid/article"))
+        let html = "<title>Sign In</title><article><p>Sign in to read this page.</p></article>"
+        do {
+            _ = try await WebArticleImporter.extract(html: html, source: source)
+            XCTFail("Automatic imports must retain their original minimum-content guard.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("No readable article"))
+        }
+    }
+
     func testWebImportPreservesIndentationBlankLinesAndBackticksInCode() async throws {
         let code = "if ready:\n    run()\n\n\n    finish()\n\tprint(\"```\")\n"
         let prose = String(repeating: "This article explains how to read and preserve code examples in an offline project document. ", count: 4)

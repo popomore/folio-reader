@@ -129,8 +129,15 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(openPage.waitForExistence(timeout: 40))
         openPage.tap()
         XCTAssertTrue(app.navigationBars["Import Article"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Save Article"].exists)
+        assertArticleControlsFit()
         screenshot("User-operated page import")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+            assertArticleControlsFit()
+            screenshot("Article import actions in phone landscape")
+            XCUIDevice.shared.orientation = .portrait
+        }
         app.buttons["Close"].tap()
         XCTAssertTrue(app.webViews.links["https://example.invalid/article"].exists)
     }
@@ -156,6 +163,28 @@ final class LibraryFeatureTests: XCTestCase {
         surface.buttons["Cancel"].tap()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+    }
+
+    private func assertArticleControlsFit() {
+        let page = app.webViews["web-import-page"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        let save = app.buttons["Save Article"]
+        XCTAssertTrue(save.exists)
+        XCTAssertGreaterThanOrEqual(save.frame.minY - page.frame.maxY, 12,
+                                    "Saving an article needs a separate action area below the page.")
+        XCTAssertGreaterThanOrEqual(save.frame.minX - page.frame.minX, 16)
+        XCTAssertGreaterThanOrEqual(page.frame.maxX - save.frame.maxX, 16)
+        XCTAssertGreaterThanOrEqual(save.frame.height, 44)
+        let navigation = app.navigationBars["Import Article"]
+        let title = navigation.staticTexts["Import Article"]
+        let close = navigation.buttons["Close"]
+        XCTAssertTrue(title.exists)
+        XCTAssertTrue(close.exists)
+        XCTAssertFalse(title.frame.intersects(close.frame))
+        let geometry = XCTAttachment(string: "Page: \(page.frame)\nSave: \(save.frame)\nClose: \(close.frame)\nTitle: \(title.frame)")
+        geometry.name = "Article import action geometry"
+        geometry.lifetime = .keepAlways
+        add(geometry)
     }
 
     private func assertShareHeaderFits() {
@@ -234,7 +263,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTFail("The requested control must be visible.")
     }
     private func screenshot(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

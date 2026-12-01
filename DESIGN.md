@@ -106,7 +106,13 @@ Recognize a site's verification page as requiring user action. Offer **Open Page
 to Import** for saved links that could not be extracted automatically. This
 user-opened browser uses a nonpersistent website store and normal page behavior,
 so the person can complete verification. Only **Save Article** captures the visible
-page. Pass that HTML through the same inert, network-blocked parser and preserve
+page. Keep Close and the title in the top bar, and put Save Article in a separate
+bottom action area with 16-point side margins and a large native button. Keep the
+website viewport above the actions, including on iPad and in phone landscape.
+Capture a detached copy without scripts, styles, embeds, or comments before
+applying the 4 MiB bound; never change the live page. Explicit manual saves allow
+short news items while automatic extraction retains its stricter content guard.
+Pass the captured HTML through the same inert, network-blocked parser and preserve
 the original shared source URL. Never solve or bypass verification automatically,
 and never replace an edited saved link or an unsaved draft. Closing the browser
 keeps the saved link and discards the browser session.
