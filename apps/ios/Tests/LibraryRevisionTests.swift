@@ -204,14 +204,8 @@ final class LibraryRevisionTests: XCTestCase {
         let page = WebImportPage(source: source)
         let paragraphs = (1...8).map { "<p>Paragraph \($0). A reader can save the visible article after opening the source page and completing any requested verification.</p>" }.joined() + "<p><a href='related'>Related</a></p>"
         page.web.loadHTMLString("<title>Visible Article</title><article><h1>Visible Article</h1><div id='content'></div></article><script>document.getElementById('content').innerHTML=\(String(reflecting: paragraphs));</script>", baseURL: documentURL)
-        let deadline = Date().addingTimeInterval(30)
-        while !page.hasPage, page.error == nil, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        guard page.hasPage else {
-            XCTFail(page.error ?? "The rendered page did not finish loading before the test deadline.")
-            return
-        }
+        for _ in 0..<250 where !page.hasPage { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(page.hasPage)
         XCTAssertTrue(page.web.configuration.websiteDataStore.isPersistent == false)
         let markdown = try await page.article()
         XCTAssertTrue(markdown.contains("Visible Article"))
@@ -256,8 +250,14 @@ final class LibraryRevisionTests: XCTestCase {
         let source = try XCTUnwrap(URL(string: "https://example.invalid/article"))
         let page = WebImportPage(source: source)
         page.web.loadHTMLString("<title>Large Article</title><body><script>document.body.textContent='文'.repeat(2 * 1024 * 1024);</script></body>", baseURL: source)
-        for _ in 0..<250 where !page.hasPage { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertTrue(page.hasPage)
+        let deadline = Date().addingTimeInterval(30)
+        while !page.hasPage, page.error == nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard page.hasPage else {
+            XCTFail(page.error ?? "The rendered page did not finish loading before the test deadline.")
+            return
+        }
         do {
             _ = try await page.article()
             XCTFail("An oversized rendered page must not cross the capture boundary")
