@@ -26,4 +26,5 @@ check=(xcodebuild -project apps/ios/Folio.xcodeproj -scheme Folio -configuration
 if [[ -n "${FOLIO_IOS_RESULT_BUNDLE:-}" ]]; then
   check+=(-resultBundlePath "$FOLIO_IOS_RESULT_BUNDLE")
 fi
+check+=("$@")
 "${check[@]}"

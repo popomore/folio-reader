@@ -84,14 +84,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
         app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
-        let folio = app.cells["Folio"]
-        if !folio.waitForExistence(timeout: 5) {
-            let more = app.cells.matching(NSPredicate(format: "label IN %@", ["More", "更多"])).firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: 10))
-            more.tap()
-        }
-        XCTAssertTrue(folio.waitForExistence(timeout: 10))
-        folio.tap()
+        chooseFolioShareActivity()
         let save = app.buttons["save-to-folio"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["On This iPhone"].exists || app.staticTexts["On This iPad"].exists)
@@ -114,14 +107,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
         app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
-        let folio = app.cells["Folio"]
-        if !folio.waitForExistence(timeout: 5) {
-            let more = app.cells.matching(NSPredicate(format: "label IN %@", ["More", "更多"])).firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: 10))
-            more.tap()
-        }
-        XCTAssertTrue(folio.waitForExistence(timeout: 10))
-        folio.tap()
+        chooseFolioShareActivity()
         let save = app.buttons["save-to-folio"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["https://example.invalid/article"].waitForExistence(timeout: 10))
@@ -140,6 +126,28 @@ final class LibraryFeatureTests: XCTestCase {
         screenshot("User-operated page import")
         app.buttons["Close"].tap()
         XCTAssertTrue(app.webViews.links["https://example.invalid/article"].exists)
+    }
+
+    private func chooseFolioShareActivity() {
+        let folio = NSPredicate(format: "label == %@", "Folio")
+        let more = NSPredicate(format: "label IN %@", ["More", "更多"])
+        func activity(_ predicate: NSPredicate) -> XCUIElement? {
+            let candidates = app.cells.matching(predicate).allElementsBoundByIndex
+                + app.buttons.matching(predicate).allElementsBoundByIndex
+            return candidates.first { $0.isHittable }
+        }
+        let initialDeadline = Date().addingTimeInterval(15)
+        while Date() < initialDeadline {
+            if let item = activity(folio) { item.tap(); return }
+            if let item = activity(more) { item.tap(); break }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        let expandedDeadline = Date().addingTimeInterval(15)
+        while Date() < expandedDeadline {
+            if let item = activity(folio) { item.tap(); return }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        XCTFail("A visible Folio activity was not available in the system share sheet.")
     }
 
     private func sample() {
