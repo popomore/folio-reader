@@ -82,7 +82,10 @@ acceptance. Local fixtures do not establish live cloud synchronization.
 Use a native Share Extension with a short Save to Folio confirmation. Show native
 grouped item previews with a supplied title or filename, a web URL or file type,
 and an explicit Files destination on this iPhone or iPad. Show future-tense copy
-before Save, progress during copying, and a recoverable inline failure. Save files,
+before Save. Inset the confirmation header 16 points below the host's safe area
+so its actions clear the rounded sheet edge. Keep both actions inside the sheet
+and separate from its title on iPhone, in landscape, and on iPad. Show
+progress during copying and a recoverable inline failure. Save files,
 text, and web links durably into Files on this device, then dismiss the host's
 share sheet. Read the saved files after opening Folio; do not use private APIs to
 force a foreground launch. Retain source files, resolve naming collisions, and

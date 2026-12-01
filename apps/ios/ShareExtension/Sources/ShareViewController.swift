@@ -21,6 +21,7 @@ final class ShareViewController: UIViewController, UITableViewDataSource, UITabl
         providers = inputs.map(\.0)
         previews = inputs.map { SharePreview.placeholder($0.0, title: $0.1) }
         view.backgroundColor = .systemGroupedBackground
+        view.accessibilityIdentifier = "share-import-surface"
         view.tintColor = .systemBlue
         navigation.translatesAutoresizingMaskIntoConstraints = false
         navigationItemView.leftBarButtonItem = UIBarButtonItem(title: "Cancel", primaryAction: UIAction { [weak self] _ in self?.cancel() })
@@ -46,7 +47,7 @@ final class ShareViewController: UIViewController, UITableViewDataSource, UITabl
         view.addSubview(navigation)
         view.addSubview(table)
         NSLayoutConstraint.activate([
-            navigation.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            navigation.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
             navigation.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             navigation.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             table.topAnchor.constraint(equalTo: navigation.bottomAnchor),

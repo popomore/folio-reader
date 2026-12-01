@@ -11,6 +11,11 @@ final class LibraryFeatureTests: XCTestCase {
         app.launchEnvironment["FOLIO_CLOUD_TEST_LIBRARY"] = "1"
     }
 
+    override func tearDown() {
+        XCUIDevice.shared.orientation = .portrait
+        super.tearDown()
+    }
+
     func testTabsKeepTheirReadingStateAndExposeCleanupWithoutAThirdDestination() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses bottom tabs.")
         sample()
@@ -89,6 +94,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["On This iPhone"].exists || app.staticTexts["On This iPad"].exists)
         XCTAssertFalse(app.staticTexts["Saved on this device in Shared Files. Open Folio to read them."].exists)
+        assertShareHeaderFits()
         screenshot("Folio system share extension")
         save.tap()
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
@@ -112,6 +118,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["https://example.invalid/article"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Shared item 1"].exists)
+        assertShareHeaderFits()
         screenshot("Web link share preview and on-device destination")
         save.tap()
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
@@ -126,6 +133,50 @@ final class LibraryFeatureTests: XCTestCase {
         screenshot("User-operated page import")
         app.buttons["Close"].tap()
         XCTAssertTrue(app.webViews.links["https://example.invalid/article"].exists)
+    }
+
+    func testWebClipShareHeaderFitsPhoneLandscape() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses the compact landscape sheet.")
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launchEnvironment["FOLIO_UI_TEST_SHARED_INBOX"] = "1"
+        app.launchEnvironment["FOLIO_UI_TEST_SHARE_URL"] = "https://example.invalid/article"
+        sample()
+        tapFile("Welcome.md")
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        app.buttons["Document Actions"].tap()
+        app.buttons["Share File"].tap()
+        chooseFolioShareActivity()
+        XCTAssertTrue(app.buttons["save-to-folio"].waitForExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        assertShareHeaderFits()
+        screenshot("Web clip share header in phone landscape")
+        let surface = app.otherElements["share-import-surface"]
+        surface.buttons["Cancel"].tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: surface)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
+    }
+
+    private func assertShareHeaderFits() {
+        let surface = app.otherElements["share-import-surface"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 5))
+        let title = surface.staticTexts["Save to Folio"]
+        let save = surface.buttons["save-to-folio"]
+        let cancel = surface.buttons["Cancel"]
+        XCTAssertTrue(title.exists)
+        XCTAssertTrue(cancel.exists)
+        for action in [save, cancel] {
+            XCTAssertGreaterThanOrEqual(action.frame.minY - surface.frame.minY, 12,
+                                        "Share actions need space below the sheet's top edge.")
+            XCTAssertGreaterThanOrEqual(action.frame.minX - surface.frame.minX, 12)
+            XCTAssertGreaterThanOrEqual(surface.frame.maxX - action.frame.maxX, 12)
+            XCTAssertFalse(action.frame.intersects(title.frame), "Actions must not overlap the sheet title.")
+        }
+        let geometry = XCTAttachment(string: "Surface: \(surface.frame)\nSave: \(save.frame)\nCancel: \(cancel.frame)\nTitle: \(title.frame)")
+        geometry.name = "Web clip share header geometry"
+        geometry.lifetime = .keepAlways
+        add(geometry)
     }
 
     private func chooseFolioShareActivity() {
