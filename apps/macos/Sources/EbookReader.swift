@@ -8,7 +8,6 @@ struct EbookReader: View {
     let setMediaActivity: (UUID, Bool) -> Void
     @State private var contents: EbookContents?
     @State private var tab: ReaderTab?
-    @State private var positions: [String: Double] = [:]
     @State private var selected: String?
     @State private var failure: String?
     @State private var chapterFailure: String?
@@ -43,6 +42,7 @@ struct EbookReader: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: file) { await load() }
         .onDisappear {
+            if let tab { parent.bookPositions[tab.location.path] = tab.scrollOffset }
             chapterTask?.cancel()
             request = UUID()
             parent.bookChapter = nil
@@ -109,7 +109,6 @@ struct EbookReader: View {
         request = UUID()
         loading = true
         contents = nil
-        positions = [:]
         parent.bookChapter = nil
         tab = nil
         selected = nil
@@ -127,7 +126,8 @@ struct EbookReader: View {
             try Task.checkCancellation()
             contents = opened
             loading = false
-            show(EbookLink(path: opened.chapters[0].path, fragment: nil))
+            let path = parent.bookPath.flatMap { opened.documents[$0] == nil ? nil : $0 } ?? opened.chapters[0].path
+            show(EbookLink(path: path, fragment: nil))
         } catch is CancellationError {
             return
         } catch {
@@ -141,8 +141,9 @@ struct EbookReader: View {
         chapterTask?.cancel()
         let token = UUID()
         request = token
-        if let tab { positions[tab.location.path] = tab.scrollOffset }
+        if let tab { parent.bookPositions[tab.location.path] = tab.scrollOffset }
         selected = link.path
+        parent.bookPath = link.path
         chapterFailure = nil
         if let existing = tab, existing.location.path == link.path {
             openingChapter = false
@@ -165,7 +166,7 @@ struct EbookReader: View {
                 guard request == token else { return }
                 let opened = ReaderTab(location: FileLocation(root: contents.root, path: link.path), readOnly: true, archiveDepth: depth + 1)
                 opened.pendingFragment = link.fragment
-                opened.scrollOffset = positions[link.path] ?? 0
+                opened.scrollOffset = parent.bookPositions[link.path] ?? 0
                 opened.showBookDocument(document)
                 tab = opened
                 parent.bookChapter = opened

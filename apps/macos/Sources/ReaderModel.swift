@@ -40,6 +40,8 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var error: String?
     @Published var finding = false
     @Published var bookChapter: ReaderTab?
+    var bookPath: String?
+    var bookPositions: [String: Double] = [:]
     @Published var query = ""
 
     weak var web: ReaderWeb.Coordinator?

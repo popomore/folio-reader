@@ -103,8 +103,16 @@ struct EbookCheck {
         window.isReleasedWhenClosed = false
         window.title = "Folio EPUB Check"
         let parent = ReaderTab(location: FileLocation(root: root, path: "epub3.epub"))
-        let host = NSHostingView(rootView: EbookReader(parent: parent, file: root.appendingPathComponent("epub3.epub"), depth: 0,
-                                                       appearance: Appearance(), setMediaActivity: { _, _ in }))
+        func reader() -> AnyView {
+            AnyView(EbookReader(parent: parent, file: root.appendingPathComponent("epub3.epub"), depth: 0,
+                               appearance: Appearance(), setMediaActivity: { _, _ in }))
+        }
+        let host = NSHostingView(rootView: reader())
+        func remount() async throws {
+            host.rootView = AnyView(EmptyView())
+            try await Task.sleep(for: .milliseconds(150))
+            host.rootView = reader()
+        }
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.contentView = nil; window.close() }
@@ -132,9 +140,25 @@ struct EbookCheck {
         _ = try await first.callAsyncJavaScript("document.querySelector('#next-chapter').click()", contentWorld: .page)
         _ = try await webView(in: host, containing: "中文电子书内容")
         try require(parent.canFind && parent.findTarget !== parent, "Find in Document did not target the EPUB chapter.")
+        // Workspace tab changes destroy the reading view while retaining its ReaderTab.
+        try await remount()
         let secondView = try await webView(in: host, containing: "中文电子书内容")
         _ = try await secondView.callAsyncJavaScript("document.querySelector('a').click()", contentWorld: .page)
         _ = try await webView(in: host, containing: "First chapter")
+        let scrolling = try await webView(in: host, containing: "First chapter")
+        // Hidden CI web views suspend animation frames, so flush the page's scroll notification.
+        _ = try await scrolling.callAsyncJavaScript("window.scrollTo(0, 550); window.webkit.messageHandlers.folioScroll.postMessage(window.scrollY)", contentWorld: .page)
+        for _ in 0..<40 {
+            if (parent.bookChapter?.scrollOffset ?? 0) > 400 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let scrolled = try await scrolling.callAsyncJavaScript("return window.scrollY", contentWorld: .page)
+        try require((parent.bookChapter?.scrollOffset ?? 0) > 400,
+                    "The native reader did not record scrolling: WebKit=\(String(describing: scrolled)), native=\(String(describing: parent.bookChapter?.scrollOffset))")
+        try await remount()
+        let restored = try await webView(in: host, containing: "First chapter")
+        let y = try await restored.callAsyncJavaScript("return window.scrollY", contentWorld: .page)
+        try require((y as? Double ?? 0) > 400, "Switching workspace tabs lost the EPUB scroll position.")
         window.setContentSize(NSSize(width: 380, height: 500))
         _ = try await webView(in: host, containing: "First chapter")
     }
@@ -144,7 +168,7 @@ struct EbookCheck {
         func views(_ view: NSView) -> [WKWebView] { (view as? WKWebView).map { [$0] } ?? view.subviews.flatMap(views) }
         for _ in 0..<300 {
             for view in views(root) {
-                if let ready = try? await view.callAsyncJavaScript("return document.body?.innerText.includes(text) && [...document.images].every(i => i.complete)", arguments: ["text": text], contentWorld: .page), ready as? Bool == true {
+                if !view.isLoading, let ready = try? await view.callAsyncJavaScript("return document.body?.innerText.includes(text) && [...document.images].every(i => i.complete)", arguments: ["text": text], contentWorld: .page), ready as? Bool == true {
                     return view
                 }
             }
