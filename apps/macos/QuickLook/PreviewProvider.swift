@@ -42,6 +42,8 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
             return .model(file)
         case .archive:
             return try archiveContent(at: file, resources: resources)
+        case .ebook:
+            throw CoreError(message: "Open this EPUB book in Folio to read its chapters.")
         case .markdown, .text, .html, .table, .mermaid, .vega:
             return try textContent(at: file, resources: resources)
         case .other:

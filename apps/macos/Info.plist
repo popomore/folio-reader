@@ -25,6 +25,15 @@
     <key>UTImportedTypeDeclarations</key>
     <array>
         <dict>
+            <key>UTTypeIdentifier</key><string>org.idpf.epub-container</string>
+            <key>UTTypeDescription</key><string>EPUB Book</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key><dict>
+                <key>public.filename-extension</key><array><string>epub</string></array>
+                <key>public.mime-type</key><string>application/epub+zip</string>
+            </dict>
+        </dict>
+        <dict>
             <key>UTTypeIdentifier</key><string>public.zip-archive</string>
             <key>UTTypeDescription</key><string>ZIP Archive</string>
             <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
@@ -279,6 +288,7 @@
                 <string>org.tukaani.tar-xz-archive</string>
                 <string>org.7-zip.7-zip-archive</string>
                 <string>com.rarlab.rar-archive</string>
+                <string>org.idpf.epub-container</string>
                 <string>public.html</string>
                 <string>public.rtf</string>
                 <string>com.adobe.pdf</string>

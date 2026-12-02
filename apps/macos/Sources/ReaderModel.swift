@@ -46,6 +46,9 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var loadError: String?
     @Published var error: String?
     @Published var finding = false
+    @Published var bookChapter: ReaderTab?
+    var bookPath: String?
+    var bookPositions: [String: Double] = [:]
     @Published var query = ""
 
     weak var web: ReaderWeb.Coordinator?
@@ -72,7 +75,8 @@ final class ReaderTab: ObservableObject, Identifiable {
     var editing: Bool { mode != .reading }
     var dirty: Bool { editing && document?.source != draft }
     var title: String { location.name }
-    var canFind: Bool { mode != .source && preview != nil && previewError == nil }
+    var findTarget: ReaderTab { bookChapter ?? self }
+    var canFind: Bool { bookChapter?.canFind ?? (mode != .source && preview != nil && previewError == nil) }
     var canEdit: Bool { !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
     var preview: Document.Preview? {
         if case .success(let preview) = draftPreview { return preview }
@@ -87,6 +91,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         documentObserver?.stop()
         documentObserver = nil
         readTask?.cancel()
+        bookChapter = nil
         let location = location
         if FileManager.default.isUbiquitousItem(at: location.root.appendingPathComponent(location.path)) {
             documentObserver = CloudFileObservation(url: location.root.appendingPathComponent(location.path)) { [weak self] moved in
@@ -152,6 +157,13 @@ final class ReaderTab: ObservableObject, Identifiable {
         value.revision = document?.revision
         readingPosition = value
         if let cloudItem { cloud?.recordPosition(cloudItem.identity, position: value) }
+    }
+
+    func showBookDocument(_ document: Document) {
+        readTask?.cancel()
+        self.document = document
+        loading = false
+        loadError = nil
     }
 
     private func renderDraft() {

@@ -17,6 +17,7 @@ pub enum FileKind {
     Video,
     Model,
     Archive,
+    Ebook,
     Table,
     Mermaid,
     Vega,
@@ -41,7 +42,8 @@ impl FileKind {
             .as_str()
         {
             "md" | "markdown" | "mdown" | "mkd" => Self::Markdown,
-            "html" | "htm" => Self::Html,
+            "html" | "htm" | "xhtml" | "xht" => Self::Html,
+            "epub" => Self::Ebook,
             "rtf" => Self::Rtf,
             "pdf" => Self::Pdf,
             "png" | "jpeg" | "jpg" | "gif" | "webp" | "heic" | "tif" | "tiff" | "bmp" | "avif"
@@ -301,6 +303,7 @@ fn heading_id(title: &str, used: &mut HashSet<String>) -> String {
 /// restrict navigation, resource loads and scripting in its rendering surface.
 pub fn sanitize_html(source: &str) -> String {
     ammonia::Builder::default()
+        .add_clean_content_tags(["title"])
         .add_generic_attributes(["id", "class", "title", "lang", "dir"])
         .add_tag_attributes("span", ["aria-hidden"])
         .add_tags(["input", "details", "summary"])

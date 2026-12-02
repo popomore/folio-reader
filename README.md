@@ -8,7 +8,7 @@ Folio is an open-source reader for local project files. Browse saved folders, re
 
 ## Highlights
 
-- **Read local files.** Preview Markdown, text, static HTML, RTF, PDF, images, audio, video, and 3D models. Browse archives, view CSV and TSV as tables, and render Mermaid or Vega-Lite diagrams.
+- **Read local files.** Preview Markdown, text, static HTML, RTF, PDF, EPUB books, images, audio, video, and 3D models. Browse archives, view CSV and TSV as tables, and render Mermaid or Vega-Lite diagrams.
 - **Keep related files together.** Save multiple folders, open tabs and split panes, jump to Markdown headings, and inspect Git history and diffs.
 - **Customize reading.** Choose a light or dark appearance and edit the JSON palettes in **Settings → Appearance → Themes**.
 - **Edit in place.** Switch between reading, source, and source with live preview. Use Command-S to save.
@@ -51,6 +51,23 @@ references are blocked. OBJ previews show geometry and vertex colors without
 external MTL materials. glTF extensions that need separate compression decoders
 are not supported. Preview limits are 128 MiB per file, 256 MiB of local resources
 or unpacked 3MF model XML, and two million displayed triangles.
+
+## EPUB books
+
+Open DRM-free **EPUB 2 and EPUB 3** books in a workspace or floating preview.
+Use **Contents** to jump to a section, the arrow buttons to move through the
+book's reading order, and **Find in Chapter** to search the current chapter.
+Folio displays the book title, author, local images, and chapter links. It keeps
+chapter scroll positions while the book is open and uses your reading font,
+width, colors, and appearance settings.
+
+Books are read only and unpack into a private temporary folder that is removed
+when the reader closes. Scripts and remote resources are blocked. Publisher CSS,
+embedded fonts, interactive content, media overlays, and fixed-layout pagination
+are not reproduced. DRM-protected books are not supported. The archive limits
+below also apply; package and navigation XML are limited to 4 MiB each, and
+chapters to 8 MiB each. EPUB reading is available in Folio; Finder Quick Look
+registration is unchanged.
 
 ## Archives
 
@@ -107,6 +124,7 @@ scripts/check-consumer
 scripts/check-quicklook "$app"
 scripts/check-model-preview "$app"
 scripts/check-archive-preview "$app"
+scripts/check-ebook-preview "$app"
 ```
 
 ## Build iOS from source
@@ -158,3 +176,7 @@ Open an [issue](https://github.com/popomore/folio-reader/issues) for a bug or fe
 ## License
 
 Folio is released under the [MIT License](LICENSE). Third-party dependencies and bundled assets retain their respective licenses.
+
+## Product website
+
+The bilingual public website is maintained in [site/](site/README.md), including its build, checks and Cloudflare release workflow.

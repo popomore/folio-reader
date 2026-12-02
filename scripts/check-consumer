@@ -32,6 +32,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(document.preview.unwrap().headings[0].title, "Notes");
     assert_eq!(FileKind::from_path(Path::new("files.zip")), FileKind::Archive);
     assert!(!FileKind::Archive.editable());
+    assert_eq!(FileKind::from_path(Path::new("book.EPUB")), FileKind::Ebook);
+    assert!(!FileKind::Ebook.editable());
     #[cfg(feature = "default")]
     assert!(workspace.git_file("note.md")?.is_none());
     Ok(())

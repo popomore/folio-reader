@@ -1,0 +1,207 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+// Native checks use private fixtures and never persist a user's workspace.
+enum InstanceMode { static let isSeparate = true }
+
+@main
+struct EbookCheck {
+    static func require(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
+        guard try condition() else { throw CoreError(message: message) }
+    }
+
+    @MainActor
+    static func main() async throws {
+        guard CommandLine.arguments.count == 3, let app = Bundle(path: CommandLine.arguments[1]) else {
+            throw CoreError(message: "Usage: check-ebook-preview <app> <fixtures>")
+        }
+        let root = URL(fileURLWithPath: CommandLine.arguments[2])
+        let original = try Data(contentsOf: root.appendingPathComponent("epub3.epub"))
+        let temporary = try temporaryFolders()
+        for name in ["epub3.epub", "svg-cover.epub", "epub2.epub", "fallback.epub", "utf16.epub", "obfuscated-font.epub", "no-toc.epub"] {
+            try verifyBook(root.appendingPathComponent(name))
+        }
+        let invalid: [(String, String)] = [
+            ("bad-mime.epub", "mimetype"), ("bad-package.epub", "XML"),
+            ("missing-chapter.epub", "missing"), ("missing-spine.epub", "missing"),
+            ("repeated-spine.epub", "repeats"), ("large-chapter.epub", "limit"),
+            ("cycle.epub", "cyclic"), ("remote-spine.epub", "remote"),
+            ("container-escape.epub", "package"), ("unsafe-path.epub", "unsafe"),
+            ("entities.epub", "entit"), ("external-entity.epub", "entit"),
+            ("deep-xml.epub", "complex"), ("large-xml.epub", "limit"),
+            ("drm.epub", "DRM"), ("damaged.epub", "archive"),
+        ]
+        for (name, message) in invalid { try reject(root.appendingPathComponent(name), containing: message) }
+        try require(try temporaryFolders() == temporary, "EPUB reads or failures leaked extracted files.")
+        try require(EbookLink.resolve("../Text/章节%20一.xhtml#中文%25", from: "OEBPS/nav/toc.xhtml") ==
+                    EbookLink(path: "OEBPS/Text/章节 一.xhtml", fragment: "中文%"), "Relative Unicode EPUB links did not resolve.")
+        for href in ["../../../outside", "%2e%2e/%2e%2e/outside", "/etc/passwd", "file:///etc/passwd", "https://example.invalid/chapter", "..%5Coutside"] {
+            try require(EbookLink.resolve(href, from: "OEBPS/book.opf") == nil, "Unsafe EPUB URL was accepted: \(href)")
+        }
+        let declarations = app.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]] ?? []
+        try require(declarations.contains { ($0["LSItemContentTypes"] as? [String] ?? []).contains("org.idpf.epub-container") }, "Missing EPUB Open With registration.")
+        try require(app.bundleIdentifier == "org.popomore.folio.preview", "The development app identity changed.")
+        if let samples = ProcessInfo.processInfo.environment["FOLIO_EPUB_SAMPLES"] {
+            let folder = URL(fileURLWithPath: samples)
+            for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.pathExtension == "epub" {
+                let book = try EbookContents.open(file)
+                for chapter in book.chapters {
+                    try require(try book.document(at: chapter.path).preview != nil, "An upstream chapter failed to render.")
+                }
+                print("Verified upstream \(file.lastPathComponent): \(book.chapters.count) chapters, \(book.navigation.count) contents entries")
+            }
+        }
+        try await verifyNativeReader(root: root)
+        for _ in 0..<40 {
+            if try temporaryFolders() == temporary { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try require(try temporaryFolders() == temporary, "Closing the native EPUB reader leaked extracted files.")
+        try require(try Data(contentsOf: root.appendingPathComponent("epub3.epub")) == original, "Native reading changed the EPUB source.")
+        print("Verified EPUB 2/3, Unicode, reading order, TOC, fallback, UTF-16, read-only behavior, safety limits, cleanup, and native WebKit chapter navigation/images.")
+    }
+
+    static func temporaryFolders() throws -> Set<String> {
+        Set(try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("folio-archive-") })
+    }
+
+    static func verifyBook(_ file: URL) throws {
+        let book = try EbookContents.open(file)
+        try require(book.title == "Folio 电子书" && book.author == "Folio QA", "EPUB metadata was lost.")
+        try require(book.chapters.map(\.path) == ["OEBPS/Text/chapter10.xhtml", "OEBPS/Text/chapter2.xhtml"], "The EPUB spine order was replaced by filename order or included a non-linear appendix.")
+        if file.lastPathComponent != "no-toc.epub" {
+            try require(book.navigation[0].title == "First chapter" && book.navigation[1].title == "中文目录", "EPUB navigation text or inline markup was lost.")
+            try require(book.navigation[1].level == 1 && book.navigation[1].link.fragment == "中文%", "Nested EPUB navigation or percent fragments were lost for \(file.lastPathComponent): \(book.navigation[1])")
+        }
+        let first = try book.document(at: book.chapters[0].path)
+        try require(first.preview?.html.contains("First chapter") == true, "The first EPUB chapter did not render.")
+        try require(first.source == nil && first.revision == nil, "An EPUB chapter became editable.")
+        try require(first.preview?.html.contains("<script") == false && first.preview?.html.contains("onclick") == false && first.preview?.html.contains("<iframe") == false, "Executable EPUB markup survived sanitization.")
+        if file.lastPathComponent == "svg-cover.epub" {
+            try require(first.preview?.html.contains("alt=\"Book illustration\"") == true, "Inline SVG cover images were lost.")
+        }
+        let second = try book.document(at: book.chapters[1].path)
+        try require(second.preview?.html.contains("中文电子书内容") == true, "UTF-8/UTF-16 chapter content was lost.")
+    }
+
+    static func reject(_ file: URL, containing text: String) throws {
+        do { _ = try EbookContents.open(file) }
+        catch {
+            try require(error.localizedDescription.localizedCaseInsensitiveContains(text), "Unexpected error for \(file.lastPathComponent): \(error.localizedDescription)")
+            return
+        }
+        throw CoreError(message: "Expected rejection of \(file.lastPathComponent)")
+    }
+
+    @MainActor
+    static func verifyNativeReader(root: URL) async throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        try await verifyReaderPermissions(root: root)
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 860, height: 680),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.title = "Folio EPUB Check"
+        let parent = ReaderTab(location: FileLocation(root: root, path: "epub3.epub"))
+        func reader() -> AnyView {
+            AnyView(EbookReader(parent: parent, file: root.appendingPathComponent("epub3.epub"), depth: 0,
+                               appearance: Appearance(), setMediaActivity: { _, _ in }))
+        }
+        let host = NSHostingView(rootView: reader())
+        func remount() async throws {
+            host.rootView = AnyView(EmptyView())
+            try await Task.sleep(for: .milliseconds(150))
+            host.rootView = reader()
+        }
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+        let first = try await webView(in: host, containing: "First chapter")
+        let state = try await first.callAsyncJavaScript("""
+            return {local: document.querySelector('#local-image')?.naturalWidth,
+                    remote: document.querySelector('#remote-image')?.naturalWidth,
+                    script: window.epubExecuted === true,
+                    visible: getComputedStyle(document.body).display !== 'none',
+                    scheme: location.protocol};
+            """, contentWorld: .page) as? [String: Any]
+        try require(state?["local"] as? Int == 220 && state?["remote"] as? Int == 0,
+                    "Native WebKit must display local images and block remote images: \(state ?? [:])")
+        try require(state?["script"] as? Bool == false && state?["visible"] as? Bool == true && state?["scheme"] as? String == "folio:", "EPUB content escaped the native reader policy.")
+        let book = try EbookContents.open(root.appendingPathComponent("epub3.epub"))
+        let tab = ReaderTab(location: FileLocation(root: book.root, path: book.chapters[0].path), readOnly: true)
+        tab.showBookDocument(try book.document(at: book.chapters[0].path))
+        tab.setMode(.source)
+        try require(!tab.canEdit && !tab.editing && !tab.save(), "Native EPUB chapters must reject edits and saves.")
+        let configuration = WKSnapshotConfiguration()
+        let snapshot = try await first.takeSnapshot(configuration: configuration)
+        if let png = snapshot.tiffRepresentation.flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) {
+            try png.write(to: root.appendingPathComponent("epub-native-first.png"))
+        }
+        _ = try await first.callAsyncJavaScript("document.querySelector('#next-chapter').click()", contentWorld: .page)
+        _ = try await webView(in: host, containing: "中文电子书内容")
+        try require(parent.canFind && parent.findTarget !== parent, "Find in Document did not target the EPUB chapter.")
+        // Workspace tab changes destroy the reading view while retaining its ReaderTab.
+        try await remount()
+        let secondView = try await webView(in: host, containing: "中文电子书内容")
+        _ = try await secondView.callAsyncJavaScript("document.querySelector('a').click()", contentWorld: .page)
+        _ = try await webView(in: host, containing: "First chapter")
+        let scrolling = try await webView(in: host, containing: "First chapter")
+        // Hidden CI web views suspend animation frames, so flush the page's scroll notification.
+        _ = try await scrolling.callAsyncJavaScript("window.scrollTo(0, 550); window.webkit.messageHandlers.folioScroll.postMessage(window.scrollY)", contentWorld: .page)
+        for _ in 0..<40 {
+            if (parent.bookChapter?.scrollOffset ?? 0) > 400 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let scrolled = try await scrolling.callAsyncJavaScript("return window.scrollY", contentWorld: .page)
+        try require((parent.bookChapter?.scrollOffset ?? 0) > 400,
+                    "The native reader did not record scrolling: WebKit=\(String(describing: scrolled)), native=\(String(describing: parent.bookChapter?.scrollOffset))")
+        try await remount()
+        let restored = try await webView(in: host, containing: "First chapter")
+        let y = try await restored.callAsyncJavaScript("return window.scrollY", contentWorld: .page)
+        try require((y as? Double ?? 0) > 400, "Switching workspace tabs lost the EPUB scroll position.")
+        window.setContentSize(NSSize(width: 380, height: 500))
+        _ = try await webView(in: host, containing: "First chapter")
+    }
+
+    @MainActor
+    static func verifyReaderPermissions(root: URL) async throws {
+        for (name, protected) in [("reading-copy.md", true), ("editable-original.md", false)] {
+            let file = root.appendingPathComponent(name)
+            let original = Data("# Original fixture\n".utf8)
+            let changed = "# Changed fixture\n"
+            try original.write(to: file)
+            let tab = ReaderTab(location: FileLocation(root: root, path: name))
+            tab.cloudReadOnly = protected
+            tab.load()
+            let deadline = Date().addingTimeInterval(10)
+            while tab.loading, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            try require(!tab.loading && tab.document?.source == String(decoding: original, as: UTF8.self),
+                        "The native reader could not load its isolated Markdown fixture.")
+            tab.setMode(.source)
+            tab.draft = changed
+            if protected {
+                try require(!tab.canEdit && !tab.editing && !tab.save(), "Reading copies must reject edits and saves.")
+                try require(try Data(contentsOf: file) == original, "Reading a protected copy changed its file.")
+            } else {
+                try require(tab.canEdit && tab.editing && tab.save(), "An editable original must remain editable.")
+                try require(try String(contentsOf: file, encoding: .utf8) == changed, "The native reader did not save the editable fixture.")
+            }
+        }
+    }
+
+    @MainActor
+    static func webView(in root: NSView, containing text: String) async throws -> WKWebView {
+        func views(_ view: NSView) -> [WKWebView] { (view as? WKWebView).map { [$0] } ?? view.subviews.flatMap(views) }
+        for _ in 0..<300 {
+            for view in views(root) {
+                if !view.isLoading, let ready = try? await view.callAsyncJavaScript("return document.body?.innerText.includes(text) && [...document.images].every(i => i.complete)", arguments: ["text": text], contentWorld: .page), ready as? Bool == true {
+                    return view
+                }
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw CoreError(message: "Native EPUB reader did not display: \(text)")
+    }
+
+}
