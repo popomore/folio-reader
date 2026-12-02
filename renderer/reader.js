@@ -6,16 +6,25 @@ import { chartSpec, mermaidSource } from "./spec.js";
 
 const article = document.querySelector("article");
 const dark = () => document.documentElement.dataset.colorScheme === "dark";
-const original = [...article.querySelectorAll("pre > code.language-mermaid, pre > code.language-vega-lite")]
-  .map((code) => ({ pre: code.parentElement, source: code.textContent, mermaid: code.classList.contains("language-mermaid") }));
+const original = [
+  ...article.querySelectorAll("pre > code.language-mermaid, pre > code.language-vega-lite"),
+].map((code) => ({
+  pre: code.parentElement,
+  source: code.textContent,
+  mermaid: code.classList.contains("language-mermaid"),
+}));
 let draw = Promise.resolve();
 let generation = 0;
 const views = new Map();
 
 async function diagrams(current) {
   mermaid.initialize({
-    startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true,
-    theme: dark() ? "dark" : "neutral", maxTextSize: 64_000, maxEdges: 250,
+    startOnLoad: false,
+    securityLevel: "strict",
+    suppressErrorRendering: true,
+    theme: dark() ? "dark" : "neutral",
+    maxTextSize: 64_000,
+    maxEdges: 250,
     flowchart: { htmlLabels: false },
   });
   for (const [index, chart] of original.entries()) {
@@ -31,7 +40,10 @@ async function diagrams(current) {
     chart.pre.hidden = true;
     try {
       if (chart.mermaid) {
-        const { svg } = await mermaid.render(`diagram-${current}-${index}`, mermaidSource(chart.source));
+        const { svg } = await mermaid.render(
+          `diagram-${current}-${index}`,
+          mermaidSource(chart.source),
+        );
         figure.innerHTML = svg;
       } else {
         const spec = chartSpec(chart.source);
@@ -40,7 +52,13 @@ async function diagrams(current) {
         const line = style.getPropertyValue("--line").trim();
         const config = {
           background: "transparent",
-          axis: { labelColor: ink, titleColor: ink, gridColor: line, domainColor: line, tickColor: line },
+          axis: {
+            labelColor: ink,
+            titleColor: ink,
+            gridColor: line,
+            domainColor: line,
+            tickColor: line,
+          },
           title: { color: ink },
           legend: { labelColor: ink, titleColor: ink },
           header: { labelColor: ink, titleColor: ink },
@@ -48,17 +66,28 @@ async function diagrams(current) {
         };
         const runtime = parse(compile(spec, { config }).spec, null, { ast: true });
         const loader = {
-          async load() { throw new Error("External chart data is disabled."); },
-          async sanitize() { throw new Error("External chart resources are disabled."); },
+          async load() {
+            throw new Error("External chart data is disabled.");
+          },
+          async sanitize() {
+            throw new Error("External chart resources are disabled.");
+          },
         };
-        const view = new View(runtime, { expr: expressionInterpreter, container: figure, renderer: "svg", loader, hover: true });
+        const view = new View(runtime, {
+          expr: expressionInterpreter,
+          container: figure,
+          renderer: "svg",
+          loader,
+          hover: true,
+        });
         views.set(index, view);
         await view.runAsync();
       }
     } catch (error) {
       figure.replaceChildren();
       figure.classList.add("diagram-error");
-      figure.textContent = error instanceof Error ? error.message.split("\n")[0] : "The chart could not be rendered.";
+      figure.textContent =
+        error instanceof Error ? error.message.split("\n")[0] : "The chart could not be rendered.";
       chart.pre.hidden = false;
     }
   }

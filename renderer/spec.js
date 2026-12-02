@@ -1,6 +1,19 @@
 const allowedMarks = new Set([
-  "arc", "area", "bar", "boxplot", "circle", "errorband", "errorbar",
-  "line", "point", "rect", "rule", "square", "text", "tick", "trail",
+  "arc",
+  "area",
+  "bar",
+  "boxplot",
+  "circle",
+  "errorband",
+  "errorbar",
+  "line",
+  "point",
+  "rect",
+  "rule",
+  "square",
+  "text",
+  "tick",
+  "trail",
 ]);
 
 // Diagrams run from a bundled renderer. Diagram-level configuration would
