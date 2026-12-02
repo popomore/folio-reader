@@ -6,7 +6,8 @@ stage="$(mktemp -d "$PWD/.build/model-check.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 fixtures="${2:-$stage/fixtures}"
 node scripts/generate-model-fixtures.mjs "$fixtures"
-renderer/node_modules/.bin/esbuild renderer/model-checks.js --bundle --target=safari17 --outfile="$stage/parser-check.js" --log-level=warning
+npm run --prefix renderer pack >&2
+cp renderer/dist/model-checks/model-checks.js "$stage/parser-check.js"
 xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 -warnings-as-errors \
   -import-objc-header apps/macos/Bridge.h \
   apps/macos/Sources/{Archive,Core,FolioTheme}.swift apps/shared/ModelPreview.swift apps/macos/QuickLook/*.swift \

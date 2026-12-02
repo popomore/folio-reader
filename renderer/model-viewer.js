@@ -1,6 +1,13 @@
 import {
-  Box3, Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene,
-  Sphere, Vector3, WebGLRenderer,
+  Box3,
+  Color,
+  DirectionalLight,
+  HemisphereLight,
+  PerspectiveCamera,
+  Scene,
+  Sphere,
+  Vector3,
+  WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { MAX_MODEL_BYTES, parseModel } from "./model-loader.js";
@@ -12,8 +19,12 @@ const status = document.querySelector("#status");
 const toolbar = document.querySelector("nav");
 const wireframe = document.querySelector("#wireframe");
 if (matchMedia("(pointer: coarse)").matches) {
-  document.querySelector("#help").textContent = "Drag to rotate · Pinch to zoom · Two fingers to pan";
-  canvas.setAttribute("aria-label", "3D model. Drag to rotate, pinch to zoom, and use two fingers to pan.");
+  document.querySelector("#help").textContent =
+    "Drag to rotate · Pinch to zoom · Two fingers to pan";
+  canvas.setAttribute(
+    "aria-label",
+    "3D model. Drag to rotate, pinch to zoom, and use two fingers to pan.",
+  );
 }
 
 function report(state, detail = {}) {
@@ -43,8 +54,9 @@ function resize() {
 function reset() {
   if (!bounds || disposed) return;
   const { radius } = bounds.getBoundingSphere(new Sphere());
-  const halfFov = camera.fov * Math.PI / 360;
-  const distance = radius / Math.sin(Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect))) * 1.15;
+  const halfFov = (camera.fov * Math.PI) / 360;
+  const distance =
+    (radius / Math.sin(Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect)))) * 1.15;
   camera.near = Math.max(distance / 10_000, 0.00001);
   camera.far = distance * 100;
   camera.position.copy(new Vector3(1, 0.75, 1).normalize().multiplyScalar(distance));
@@ -68,9 +80,12 @@ function setWireframe(enabled) {
 
 window.folioModelAppearance = (scheme, colors = {}) => {
   document.documentElement.dataset.colorScheme = scheme;
-  for (const [key, value] of Object.entries(colors)) document.documentElement.style.setProperty(key, value);
+  for (const [key, value] of Object.entries(colors))
+    document.documentElement.style.setProperty(key, value);
   if (scene) {
-    scene.background = new Color(getComputedStyle(document.documentElement).getPropertyValue("--paper").trim());
+    scene.background = new Color(
+      getComputedStyle(document.documentElement).getPropertyValue("--paper").trim(),
+    );
     invalidate();
   }
 };
@@ -80,7 +95,8 @@ window.folioLoadModel = async (url, name, scheme, colors, snapshot = false) => {
     report("loading");
     const response = await fetch(url);
     if (!response.ok) throw new Error("The model file could not be read.");
-    if (Number(response.headers.get("Content-Length")) > MAX_MODEL_BYTES) throw new Error("This model exceeds the 128 MiB preview limit.");
+    if (Number(response.headers.get("Content-Length")) > MAX_MODEL_BYTES)
+      throw new Error("This model exceeds the 128 MiB preview limit.");
     const parsed = await parseModel(await response.arrayBuffer(), name, new URL(".", url).href);
     if (disposed) return;
     model = parsed.object;
@@ -114,7 +130,8 @@ window.folioLoadModel = async (url, name, scheme, colors, snapshot = false) => {
     reset();
     window.folioModelAppearance(scheme, colors);
     const dimensions = [size.x, size.y, size.z].map((v) => Number(v.toPrecision(4))).join(" × ");
-    const countLabel = (count, label) => `${count.toLocaleString()} ${label}${count === 1 ? "" : "s"}`;
+    const countLabel = (count, label) =>
+      `${count.toLocaleString()} ${label}${count === 1 ? "" : "s"}`;
     status.textContent = `${countLabel(parsed.meshes, "part")} · ${countLabel(parsed.triangles, "triangle")} · ${dimensions} ${parsed.unit}`;
     document.querySelector("#note").textContent = parsed.note;
     toolbar.hidden = false;
@@ -126,11 +143,20 @@ window.folioLoadModel = async (url, name, scheme, colors, snapshot = false) => {
       render();
     }
     if (!disposed && window.folioModelState.state !== "error") {
-      report("ready", { meshes: parsed.meshes, triangles: parsed.triangles, dimensions, unit: parsed.unit });
+      report("ready", {
+        meshes: parsed.meshes,
+        triangles: parsed.triangles,
+        dimensions,
+        unit: parsed.unit,
+      });
     }
   } catch (error) {
-    const message = error instanceof RangeError ? "This model is invalid or too large to preview."
-      : error instanceof Error ? error.message : "This model could not be opened.";
+    const message =
+      error instanceof RangeError
+        ? "This model is invalid or too large to preview."
+        : error instanceof Error
+          ? error.message
+          : "This model could not be opened.";
     status.textContent = message;
     report("error", { message });
   }
@@ -140,14 +166,16 @@ window.folioModelSnapshot = () => {
   if (disposed) throw new Error("This 3D preview has closed.");
   render();
   const gl = renderer.getContext();
-  const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+  const width = gl.drawingBufferWidth,
+    height = gl.drawingBufferHeight;
   if (gl.isContextLost() || !width || !height || width * height > 4_194_304) {
     throw new Error("The 3D preview could not be captured.");
   }
   // Read the rendered framebuffer directly; native code owns PNG encoding.
   const pixels = new Uint8Array(width * height * 4);
   gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("The 3D preview could not be captured.");
+  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR)
+    throw new Error("The 3D preview could not be captured.");
   let binary = "";
   for (let offset = 0; offset < pixels.length; offset += 0x8000) {
     binary += String.fromCharCode(...pixels.subarray(offset, offset + 0x8000));
@@ -156,8 +184,12 @@ window.folioModelSnapshot = () => {
 };
 window.folioModelReset = reset;
 window.folioModelViewState = () => ({
-  position: camera.position.toArray(), target: controls.target.toArray(),
-  aspect: camera.aspect, near: camera.near, far: camera.far, disposed,
+  position: camera.position.toArray(),
+  target: controls.target.toArray(),
+  aspect: camera.aspect,
+  near: camera.near,
+  far: camera.far,
+  disposed,
 });
 window.folioModelDispose = () => {
   // The native host owns the renderer's lifetime, including hidden previews.
@@ -166,7 +198,9 @@ window.folioModelDispose = () => {
   resizeObserver.disconnect();
   if (frame !== undefined) cancelAnimationFrame(frame);
   controls?.dispose();
-  const geometries = new Set(), materials = new Set(), textures = new Set();
+  const geometries = new Set(),
+    materials = new Set(),
+    textures = new Set();
   model?.traverse((node) => {
     if (node.geometry) geometries.add(node.geometry);
     for (const material of node.material ? [node.material].flat() : []) {
@@ -179,20 +213,30 @@ window.folioModelDispose = () => {
 };
 
 document.querySelector("#reset").addEventListener("click", reset);
-wireframe.addEventListener("click", () => setWireframe(wireframe.getAttribute("aria-pressed") !== "true"));
+wireframe.addEventListener("click", () =>
+  setWireframe(wireframe.getAttribute("aria-pressed") !== "true"),
+);
 canvas.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key.toLowerCase() === "r") reset();
-  else if (event.key.toLowerCase() === "w") setWireframe(wireframe.getAttribute("aria-pressed") !== "true");
+  else if (event.key.toLowerCase() === "w")
+    setWireframe(wireframe.getAttribute("aria-pressed") !== "true");
   else if (["+", "=", "-"].includes(event.key)) {
-    if (camera && controls) camera.position.sub(controls.target)
-      .multiplyScalar(event.key === "-" ? 1.15 : 1 / 1.15).add(controls.target);
+    if (camera && controls)
+      camera.position
+        .sub(controls.target)
+        .multiplyScalar(event.key === "-" ? 1.15 : 1 / 1.15)
+        .add(controls.target);
     controls?.update();
   } else return;
   event.preventDefault();
 });
 canvas.addEventListener("webglcontextlost", (event) => {
-  if (!disposed) report("error", { message: "The 3D renderer stopped. Reload the file to try again.", contextReason: event.statusMessage });
+  if (!disposed)
+    report("error", {
+      message: "The 3D renderer stopped. Reload the file to try again.",
+      contextReason: event.statusMessage,
+    });
 });
 const resizeObserver = new ResizeObserver(resize);
 resizeObserver.observe(canvas);

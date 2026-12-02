@@ -119,6 +119,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 cargo test --locked -p folio-core --no-default-features
+npm run check --prefix renderer
 npm test --prefix renderer
 scripts/check-consumer
 scripts/check-quicklook "$app"
@@ -127,14 +128,25 @@ scripts/check-archive-preview "$app"
 scripts/check-ebook-preview "$app"
 ```
 
+The renderer uses npm 11.20.0 and Vite Plus 1.8.0. Its format, lint, type-aware
+checks, Safari 17 packing and task cache are configured in
+`renderer/vite.config.ts`. `npm run --prefix renderer build -- <resources>`
+restores portable bundles to `renderer/dist/`, then copies them into each native
+build's resources directory. The build includes all dependencies and inline
+legal notices; the WebKit host needs no module loader or network downloads.
+The parser fixture used by `check-model-preview` uses the same pack configuration.
+Source, lockfile, configuration and `NODE_ENV` changes invalidate the cache.
+Tests and the per-build resource copy always run. The task cache is local;
+CI does not currently persist it between jobs.
+
 ## Build iOS from source
 
 The iOS app supports iPhone and iPad on iOS 17 or later. Add a folder from Files
 to read and edit in place, or import individual files to keep a copy in Folio.
 It includes Markdown, source text, HTML, tables, Mermaid and Vega-Lite previews,
-native PDF, image and media readers, and revision-checked Markdown/text editing
-with recovery drafts. Git, archive browsing, and interactive 3D previews remain
-macOS features.
+native PDF, image and media readers, ZIP browsing, interactive 3D previews, and
+revision-checked Markdown/text editing with recovery drafts. Git history remains
+a macOS feature.
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
