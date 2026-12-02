@@ -34,6 +34,48 @@ final class AsyncStateTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
 
+    func testFailedObservedInitializationRetriesAndRecoversTheDraft() async throws {
+        let file = base.appendingPathComponent("note.md")
+        try Data("# Original".utf8).write(to: file)
+        let folder = try await WorkspaceIO.remember(base)
+        let opened = try await WorkspaceIO.open(folder, path: "note.md")
+        let revision = try XCTUnwrap(opened.document.revision)
+        let storage = base.appendingPathComponent("State")
+        let drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
+        try await drafts.write(DraftRecord(source: "# Recovered draft", revision: revision), key: "\(folder.id)/note.md")
+        let reads = ControlledRead<OpenedFile>()
+        let session = DocumentSession(folder: folder, path: "note.md", storage: storage,
+                                      readFile: { _, _ in try await reads.read() }, shouldObserveFile: { _ in true })
+        await session.resumeObservation()
+        let initial = Task { await session.loadIfNeeded() }
+        try await reads.waitForRequests(1)
+        await reads.finish(0, with: .success(opened))
+        try await reads.waitForRequests(2)
+        await reads.finish(1, with: .failure(CoreError(message: "The observed read failed.")))
+        await initial.value
+        XCTAssertNil(session.opened, "A failed initialization must not publish a completed document.")
+        XCTAssertFalse(session.canEdit)
+        XCTAssertEqual(session.error, "The observed read failed.")
+        let retry = Task { await session.loadIfNeeded() }
+        do {
+            try await reads.waitForRequests(3)
+        } catch {
+            await retry.value
+            return XCTFail("A failed observed initialization must retry through loadIfNeeded().")
+        }
+        await reads.finish(2, with: .success(opened))
+        try await reads.waitForRequests(4)
+        await reads.finish(3, with: .success(opened))
+        await retry.value
+        XCTAssertTrue(session.canEdit)
+        XCTAssertTrue(session.recovered)
+        XCTAssertEqual(session.draft, "# Recovered draft")
+        XCTAssertEqual(session.revision, revision)
+        XCTAssertNil(session.error)
+        session.stopObservation()
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "# Original")
+    }
+
     func testReloadBlocksEditorEntryAndStillAppliesAnUneditedResult() async throws {
         let file = base.appendingPathComponent("note.md")
         try Data("# Original".utf8).write(to: file)

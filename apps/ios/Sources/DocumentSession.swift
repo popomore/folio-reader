@@ -12,6 +12,7 @@ final class DocumentSession {
     private let drafts: DraftStore
     private let draftOwner = UUID()
     private let readFile: @Sendable (SavedFolder, String) async throws -> OpenedFile
+    private let shouldObserveFile: @Sendable (URL) -> Bool
     private var draftTask: Task<Void, Never>?
     private var loadInFlight = false
     @ObservationIgnored private var documentObserver: CloudFileObservation?
@@ -38,11 +39,14 @@ final class DocumentSession {
     init(folder: SavedFolder, path: String, storage: URL, readOnly: Bool = false,
          readFile: @escaping @Sendable (SavedFolder, String) async throws -> OpenedFile = {
              try await WorkspaceIO.open($0, path: $1)
+         }, shouldObserveFile: @escaping @Sendable (URL) -> Bool = {
+             FileManager.default.isUbiquitousItem(at: $0)
          }) {
         self.folder = folder
         self.path = path
         self.readOnly = readOnly
         self.readFile = readFile
+        self.shouldObserveFile = shouldObserveFile
         drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
     }
 
@@ -60,28 +64,30 @@ final class DocumentSession {
         error = nil
         do {
             var opened = try await readFile(folder, path)
-            self.opened = opened
-            installObservation()
+            installObservation(for: opened)
             if documentObserver != nil {
                 // Read again while registered so a write before registration cannot be missed.
                 opened = try await readFile(folder, path)
-                self.opened = opened
             }
-            revision = opened.document.revision
-            original = opened.document.source ?? ""
-            draft = original
-            lastRecoverySource = original
-            recovered = false
+            var revision = opened.document.revision
+            let original = opened.document.source ?? ""
+            var draft = original
+            var recovered = false
             if opened.document.revision != nil, let saved = try await drafts.recover(key, owner: draftOwner) {
                 if saved.source == original {
                     try await drafts.remove(key, owner: draftOwner)
                 } else {
                     draft = saved.source
-                    lastRecoverySource = saved.source
                     revision = saved.revision
                     recovered = true
                 }
             }
+            self.opened = opened
+            self.revision = revision
+            self.original = original
+            self.draft = draft
+            lastRecoverySource = draft
+            self.recovered = recovered
         } catch { self.error = error.localizedDescription }
     }
 
@@ -146,10 +152,10 @@ final class DocumentSession {
         if observationWanted { Task { await self.revalidateObservedFile() } }
     }
 
-    private func installObservation() {
-        guard observationWanted, documentObserver == nil, let opened else { return }
+    private func installObservation(for opened: OpenedFile? = nil) {
+        guard observationWanted, documentObserver == nil, let opened = opened ?? self.opened else { return }
         let file = opened.access.root.appendingPathComponent(path)
-        guard FileManager.default.isUbiquitousItem(at: file) else { return }
+        guard shouldObserveFile(file) else { return }
         documentObserver = CloudFileObservation(url: file) { [weak self] moved in
             guard let self else { return }
             if self.loading || self.saving { self.observationChangedDuringLoad = true; return }
