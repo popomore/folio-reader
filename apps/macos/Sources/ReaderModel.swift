@@ -95,10 +95,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         let location = location
         if FileManager.default.isUbiquitousItem(at: location.root.appendingPathComponent(location.path)) {
             documentObserver = CloudFileObservation(url: location.root.appendingPathComponent(location.path)) { [weak self] moved in
-                guard let self else { return }
-                if moved != nil { self.error = "This document moved. Open it again from its folder." }
-                else if !editing { resumePosition = readingPosition; scrollOffset = 0; load() }
-                else if dirty { self.error = "This document changed elsewhere. Save checks for conflicts before replacing it." }
+                self?.observedFileChanged(moved)
             }
         }
         mode = .reading
@@ -131,6 +128,15 @@ final class ReaderTab: ObservableObject, Identifiable {
             case .failure(let error):
                 loadError = error.localizedDescription
             }
+        }
+    }
+
+    func observedFileChanged(_ moved: URL?) {
+        if moved != nil { self.error = "This document moved. Open it again from its folder." }
+        else if !editing { resumePosition = readingPosition; scrollOffset = 0; load() }
+        else {
+            previewNeedsReload = true
+            if dirty { self.error = "This document changed elsewhere. Save checks for conflicts before replacing it." }
         }
     }
 
