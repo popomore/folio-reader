@@ -106,6 +106,7 @@ jobs:
           test "$status" -eq 2
           test "$reuse_error" = "folio: --reuse only applies to opening or previewing files."
           cargo test --locked --workspace
+          npm run check --prefix renderer
           npm test --prefix renderer
           scripts/check-consumer
   gate:

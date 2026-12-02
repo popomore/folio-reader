@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { chartSpec, mermaidSource } from "./spec.js";
 
 test("allows inline charts and blocks external dataset and navigation fields", () => {
-  const source = JSON.stringify({mark: "bar", data: {values: [{name: "a", value: 1}]}});
+  const source = JSON.stringify({ mark: "bar", data: { values: [{ name: "a", value: 1 }] } });
   assert.equal(chartSpec(source).mark, "bar");
-  for (const spec of ['{"data":{"url":"https://example.com"}}', '{"encoding":{"href":{"field":"link"}}}', '{"mark":"image"}']) {
+  for (const spec of [
+    '{"data":{"url":"https://example.com"}}',
+    '{"encoding":{"href":{"field":"link"}}}',
+    '{"mark":"image"}',
+  ]) {
     assert.throws(() => chartSpec(spec));
   }
 });
