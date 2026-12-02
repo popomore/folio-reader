@@ -144,6 +144,133 @@ final class AsyncStateTests: XCTestCase {
         XCTAssertNotNil(session.error)
     }
 
+    func testCleanEditorDismissalAppliesTheObservedRevision() async throws {
+        let file = base.appendingPathComponent("note.md")
+        try Data("# Original".utf8).write(to: file)
+        let folder = try await WorkspaceIO.remember(base)
+        let session = DocumentSession(folder: folder, path: "note.md", storage: base.appendingPathComponent("State"),
+                                      shouldObserveFile: { _ in true })
+        defer { session.stopObservation() }
+        await session.resumeObservation()
+        await session.loadIfNeeded()
+        session.beginEditing()
+        try Data("# Changed elsewhere".utf8).write(to: file)
+        let latest = try await WorkspaceIO.open(folder, path: "note.md")
+        await session.revalidateObservedFile()
+        XCTAssertTrue(session.editing)
+        XCTAssertFalse(session.hasChanges)
+        XCTAssertEqual(session.draft, "# Original")
+        session.editing = false
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while session.opened?.document.revision != latest.document.revision, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(session.opened?.document.source, "# Changed elsewhere",
+                       "Closing an unchanged editor must display the deferred external change.")
+        XCTAssertEqual(session.revision, latest.document.revision)
+        session.beginEditing()
+        session.draft = "# A new local edit"
+        let saved = await session.save()
+        XCTAssertTrue(saved, "The next edit must use the refreshed revision rather than fail with an obsolete conflict.")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "# A new local edit")
+    }
+
+    func testClosingAnObservedDirtyEditorKeepsItsDraftUntilDiscard() async throws {
+        let file = base.appendingPathComponent("note.md")
+        try Data("# Original".utf8).write(to: file)
+        let folder = try await WorkspaceIO.remember(base)
+        let session = DocumentSession(folder: folder, path: "note.md", storage: base.appendingPathComponent("State"),
+                                      shouldObserveFile: { _ in true })
+        defer { session.stopObservation() }
+        await session.resumeObservation()
+        await session.loadIfNeeded()
+        session.beginEditing()
+        session.draft = "# Keep my unsaved draft"
+        try Data("# External content".utf8).write(to: file)
+        await session.revalidateObservedFile()
+        session.editing = false
+        await session.persistDraft()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(session.hasChanges)
+        XCTAssertEqual(session.draft, "# Keep my unsaved draft")
+        XCTAssertEqual(session.opened?.document.source, "# Original")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "# External content")
+        await session.discard()
+        XCTAssertFalse(session.hasChanges)
+        XCTAssertEqual(session.opened?.document.source, "# External content")
+    }
+
+    func testUndoingARecoveredDraftAllowsDeferredRevalidationAfterDismissal() async throws {
+        let file = base.appendingPathComponent("note.md")
+        try Data("# Original".utf8).write(to: file)
+        let folder = try await WorkspaceIO.remember(base)
+        let opened = try await WorkspaceIO.open(folder, path: "note.md")
+        let revision = try XCTUnwrap(opened.document.revision)
+        let storage = base.appendingPathComponent("State")
+        let drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
+        let key = "\(folder.id)/note.md"
+        try await drafts.write(DraftRecord(source: "# Recovered draft", revision: revision), key: key)
+        let session = DocumentSession(folder: folder, path: "note.md", storage: storage,
+                                      shouldObserveFile: { _ in true })
+        defer { session.stopObservation() }
+        await session.resumeObservation()
+        await session.loadIfNeeded()
+        XCTAssertTrue(session.recovered)
+        session.beginEditing()
+        try Data("# External content".utf8).write(to: file)
+        await session.revalidateObservedFile()
+        XCTAssertEqual(session.draft, "# Recovered draft")
+        session.draft = "# Original"
+        session.editing = false
+        await session.persistDraft()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while session.opened?.document.source != "# External content", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(session.opened?.document.source, "# External content")
+        XCTAssertEqual(session.draft, "# External content")
+        XCTAssertFalse(session.recovered)
+        let recovery = try await drafts.read(key)
+        XCTAssertNil(recovery, "Undoing a recovery draft must not resurrect its old contents during reload.")
+    }
+
+    func testEditorDismissalBeforeTheObservationReadFinishesStillReloads() async throws {
+        let file = base.appendingPathComponent("note.md")
+        try Data("# Original".utf8).write(to: file)
+        let folder = try await WorkspaceIO.remember(base)
+        let first = try await WorkspaceIO.open(folder, path: "note.md")
+        try Data("# Latest content".utf8).write(to: file)
+        let latest = try await WorkspaceIO.open(folder, path: "note.md")
+        let reads = ControlledRead<OpenedFile>()
+        let session = DocumentSession(folder: folder, path: "note.md", storage: base.appendingPathComponent("State"),
+                                      readFile: { _, _ in try await reads.read() })
+        defer { session.stopObservation() }
+        await session.resumeObservation()
+        let initial = Task { await session.loadIfNeeded() }
+        try await reads.waitForRequests(1)
+        await reads.finish(0, with: .success(first))
+        await initial.value
+        session.beginEditing()
+        let probe = Task { await session.revalidateObservedFile() }
+        try await reads.waitForRequests(2)
+        session.editing = false
+        await reads.finish(1, with: .success(latest))
+        await probe.value
+        do {
+            try await reads.waitForRequests(3)
+        } catch {
+            return XCTFail("A probe that finishes after editor dismissal must still schedule revalidation.")
+        }
+        await reads.finish(2, with: .success(latest))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while session.opened?.document.revision != latest.document.revision, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(session.opened?.document.source, "# Latest content")
+        XCTAssertEqual(session.revision, latest.document.revision)
+        XCTAssertNil(session.error)
+    }
+
     func testObservationNotificationDuringLoadTriggersADeferredRecheck() async throws {
         let file = base.appendingPathComponent("note.md")
         try Data("# First".utf8).write(to: file)

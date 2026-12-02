@@ -17,7 +17,7 @@ final class DocumentSession {
     private var loadInFlight = false
     @ObservationIgnored private var documentObserver: CloudFileObservation?
     private var observationWanted = false
-    private var observationChangedDuringLoad = false
+    private var observationNeedsRevalidation = false
     private var original = ""
     private var lastRecoverySource = ""
     private var draftVersion = 0
@@ -30,7 +30,9 @@ final class DocumentSession {
         didSet { if draft != oldValue { draftVersion &+= 1 } }
     }
     var recovered = false
-    var editing = false
+    var editing = false {
+        didSet { if oldValue && !editing { reconcilePendingObservation() } }
+    }
     var hasChanges: Bool { draft != original }
     var canEdit: Bool { !readOnly && revision != nil && !loading && !saving }
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
@@ -115,7 +117,13 @@ final class DocumentSession {
             if hasChanges {
                 let owner = record.source == lastRecoverySource ? draftOwner : nil
                 try await drafts.write(record, key: key, onlyIfOwnedBy: owner)
-            } else { try await drafts.remove(key, owner: draftOwner) }
+            } else {
+                try await drafts.remove(key, owner: draftOwner)
+                if version == draftVersion {
+                    recovered = false
+                    reconcilePendingObservation()
+                }
+            }
             if version == draftVersion { lastRecoverySource = record.source }
         } catch { self.error = "Your recovery draft could not be updated: \(error.localizedDescription)" }
     }
@@ -135,21 +143,31 @@ final class DocumentSession {
 
     func revalidateObservedFile() async {
         guard observationWanted, let opened else { return }
-        guard !loadInFlight, !saving else { observationChangedDuringLoad = true; return }
+        guard !loadInFlight, !saving else { observationNeedsRevalidation = true; return }
         if editing || hasChanges || recovered {
             do {
                 let current = try await readFile(folder, path)
                 if current.document.revision != opened.document.revision {
+                    observationNeedsRevalidation = true
                     error = "This document changed elsewhere. Your unsaved draft is kept."
+                    reconcilePendingObservation()
                 }
-            } catch { self.error = error.localizedDescription }
-        } else { await load() }
+            } catch {
+                observationNeedsRevalidation = true
+                self.error = error.localizedDescription
+                reconcilePendingObservation()
+            }
+        } else {
+            observationNeedsRevalidation = false
+            await load()
+        }
     }
 
     private func reconcilePendingObservation() {
-        guard observationChangedDuringLoad else { return }
-        observationChangedDuringLoad = false
-        if observationWanted { Task { await self.revalidateObservedFile() } }
+        guard observationNeedsRevalidation, observationWanted,
+              !editing, !hasChanges, !recovered, !loadInFlight, !saving else { return }
+        observationNeedsRevalidation = false
+        Task { await self.revalidateObservedFile() }
     }
 
     private func installObservation(for opened: OpenedFile? = nil) {
@@ -158,7 +176,7 @@ final class DocumentSession {
         guard shouldObserveFile(file) else { return }
         documentObserver = CloudFileObservation(url: file) { [weak self] moved in
             guard let self else { return }
-            if self.loading || self.saving { self.observationChangedDuringLoad = true; return }
+            if self.loading || self.saving { self.observationNeedsRevalidation = true; return }
             if moved != nil { self.error = "This document moved. Open it again from its folder." }
             else { Task { await self.revalidateObservedFile() } }
         }
