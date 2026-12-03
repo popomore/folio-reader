@@ -60,6 +60,17 @@ final class UnifiedLibraryTests: XCTestCase {
         if !option.exists, app.buttons["Source"].exists { app.buttons["Source"].tap(); option = app.buttons[title].firstMatch }
         XCTAssertTrue(option.waitForExistence(timeout: 5))
         option.tap()
+        if !menu.waitForExistence(timeout: 5), title != "Downloaded Only",
+           option.exists, option.isHittable, !option.isSelected {
+            // A source choice is idempotent; never retry a download toggle.
+            option.press(forDuration: 0.1)
+        }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "The filter menu must close after a choice.")
+        if title != "Downloaded Only" {
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", title), object: menu)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed,
+                           "The source choice must take effect before the next interaction.")
+        }
     }
     private func select(_ title: String) {
         if app.tabBars.buttons[title].exists { app.tabBars.buttons[title].tap() }
