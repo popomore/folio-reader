@@ -15,7 +15,7 @@ final class CloudReaderTests: XCTestCase {
     func testContinueReadingOpensTheSnapshotAtTheSavedHeading() {
         app.launch()
         openNotes()
-        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: documentTimeout))
         let web = app.webViews.firstMatch
         let heading = web.staticTexts["Section 12"]
         let visible = web.frame.insetBy(dx: 0, dy: 2)
@@ -60,7 +60,7 @@ final class CloudReaderTests: XCTestCase {
     func testRemovingDownloadKeepsTheCloudCopyReadable() {
         app.launch()
         openNotes()
-        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: documentTimeout))
         app.terminate()
         app.launch()
         manager()
@@ -76,25 +76,25 @@ final class CloudReaderTests: XCTestCase {
         app.terminate()
         app.launch()
         openNotes()
-        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: documentTimeout))
     }
 
     func testRelativeLinkKeepsReadOnlyAccessAndResumesTheLinkedFile() {
         app.launch()
         openNotes()
-        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: documentTimeout))
         app.buttons["Document Outline"].tap()
         app.buttons["Field Notes"].tap()
         let link = app.webViews.links["Reading Plan"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         link.tap()
         let text = app.webViews.staticTexts["Keep the original file on the Mac."]
-        XCTAssertTrue(text.waitForExistence(timeout: 30))
+        XCTAssertTrue(text.waitForExistence(timeout: documentTimeout))
         XCTAssertFalse(app.buttons["Edit Document"].exists)
         app.terminate()
         app.launch()
         openNotes()
-        XCTAssertTrue(text.waitForExistence(timeout: 30))
+        XCTAssertTrue(text.waitForExistence(timeout: documentTimeout))
         XCTAssertFalse(app.buttons["Edit Document"].exists)
         screenshot("Linked document resumed inside the reading copy")
     }
@@ -110,7 +110,7 @@ final class CloudReaderTests: XCTestCase {
         let file = app.descendants(matching: .any)["file:Welcome.md"]
         XCTAssertTrue(file.waitForExistence(timeout: 10))
         tapVisible(file)
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         XCTAssertTrue(app.buttons["Edit Document"].exists)
         app.buttons["Document Actions"].tap()
         app.buttons["Add Folder with Assets"].tap()
@@ -122,7 +122,7 @@ final class CloudReaderTests: XCTestCase {
         let linked = app.webViews.links["Field Notes"]
         XCTAssertTrue(linked.waitForExistence(timeout: 10))
         linked.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Field Notes"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["Field Notes"].waitForExistence(timeout: documentTimeout))
         XCTAssertTrue(app.buttons["Edit Document"].exists)
         app.terminate()
         app.launch()
@@ -130,7 +130,7 @@ final class CloudReaderTests: XCTestCase {
         let copy = app.buttons["icloud-Welcome.md"]
         XCTAssertTrue(copy.waitForExistence(timeout: 30))
         copy.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Field Notes"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["Field Notes"].waitForExistence(timeout: documentTimeout))
         XCTAssertFalse(app.buttons["Edit Document"].exists)
         screenshot("Local project folder sent as a read-only iCloud copy")
     }
