@@ -329,8 +329,7 @@ struct TabDocument: View {
             }
         } else if let document = tab.document, let file = tab.location.url {
             if !tab.finding, let table = tab.preview?.table, !table.columns.isEmpty {
-                NativeShellSurface(region: .table, state: table) { _, _ in }
-                    .accessibilityLabel("Data Table")
+                NativeTablePreview(table: table, tab: tab)
             } else if let preview = tab.preview {
                 ReaderWeb(tab: tab, follow: follow, root: tab.location.root, path: tab.location.path,
                           html: preview.html, appearance: appearance, theme: theme)
@@ -348,6 +347,41 @@ struct TabDocument: View {
                               initialPosition: tab.readingPosition, positionChanged: tab.updateReadingPosition)
             }
         }
+    }
+}
+
+private struct NativeTablePreview: View {
+    private struct Snapshot: Encodable, Equatable {
+        let columns: [String]
+        let tableRows: [[String]]
+        let truncated: Bool
+        let tableScrollRow: Int?
+        let tableScrollProgress: Double
+    }
+
+    let table: Document.Preview.Table
+    let tab: ReaderTab
+    @State private var initialPosition: CloudPosition
+
+    init(table: Document.Preview.Table, tab: ReaderTab) {
+        self.table = table
+        self.tab = tab
+        _initialPosition = State(initialValue: (tab.resumePosition ?? tab.readingPosition).sanitized)
+    }
+
+    var body: some View {
+        NativeShellSurface(region: .table, state: Snapshot(
+            columns: table.columns, tableRows: table.rows, truncated: table.truncated,
+            tableScrollRow: initialPosition.tableRow, tableScrollProgress: initialPosition.progress
+        )) { action, _ in
+            guard action.name == "table_position", let row = action.tableRow,
+                  let progress = action.progress, progress.isFinite else { return }
+            tab.resumePosition = nil
+            if tab.readingPosition.tableRow != row || tab.readingPosition.progress != progress {
+                tab.updateReadingPosition(CloudPosition(progress: progress, tableRow: row))
+            }
+        }
+        .accessibilityLabel("Data Table")
     }
 }
 

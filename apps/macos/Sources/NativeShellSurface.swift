@@ -8,6 +8,8 @@ enum NativeShellRegion: UInt32 {
 struct NativeShellAction: Decodable {
     let name: String
     let id: String?
+    let tableRow: Int?
+    let progress: Double?
 }
 
 struct NativeShellSurface<State: Encodable & Equatable>: NSViewRepresentable {

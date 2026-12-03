@@ -29,6 +29,7 @@ struct CloudPosition: Codable, Hashable, Sendable {
     var progress: Double = 0
     var page: Int?
     var revision: String?
+    var tableRow: Int?
 
     var sanitized: Self {
         var value = self
@@ -36,6 +37,7 @@ struct CloudPosition: Codable, Hashable, Sendable {
         value.blockOffset = blockOffset.isFinite ? min(1, max(0, blockOffset)) : 0
         if let block, block < 0 || block > 100_000 { value.block = nil }
         if let page, page < 0 || page > 100_000 { value.page = nil }
+        if let tableRow, tableRow < 0 || tableRow > 100_000 { value.tableRow = nil }
         value.heading = heading.map { String($0.prefix(1_024)) }
         value.path = path.flatMap { $0.utf8.count <= 4_096 ? try? CloudPaths.relative($0) : nil }
         return value

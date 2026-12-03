@@ -1,8 +1,22 @@
-use super::Snapshot;
-use nsh_base::{DataTableColumn, DataTableRows, data_table};
+use super::{Channel, Snapshot};
+use nsh_base::{
+    DataTable, DataTableApi, DataTableColumn, DataTableRange, DataTableRows, data_table,
+};
 use nsh_core::prelude::*;
+use serde::Serialize;
+use std::sync::Arc;
 
-pub(super) fn preview(state: Signal<Snapshot>) -> impl IntoElement {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TablePosition {
+    name: &'static str,
+    table_row: u32,
+    progress: f64,
+}
+
+pub(super) fn preview(state: Signal<Snapshot>, channel: Arc<Channel>) -> impl IntoElement {
+    let table = component_ref::<DataTable>();
+    let restored = signal(false);
     let columns = move || {
         state.with(|state| {
             state
@@ -37,7 +51,52 @@ pub(super) fn preview(state: Signal<Snapshot>) -> impl IntoElement {
     view()
         .w_full()
         .h_full()
-        .child(data_table().w_full().flex_1().columns(columns).data(rows))
+        .child(
+            data_table()
+                .component_ref(&table)
+                .w_full()
+                .flex_1()
+                .columns(columns)
+                .data(rows)
+                .on_visible_rows_change(move |range: &DataTableRange| {
+                    let visible = range.end.saturating_sub(range.start);
+                    if visible == 0 {
+                        return;
+                    }
+                    let (count, row, progress) = state.with(|state| {
+                        (
+                            state.table_rows.len() as u32,
+                            state.table_scroll_row,
+                            state.table_scroll_progress,
+                        )
+                    });
+                    let last_start = count.saturating_sub(visible);
+                    if !restored.get() {
+                        let Some(api) = table.api::<DataTableApi>() else {
+                            return;
+                        };
+                        restored.set(true);
+                        let target = row
+                            .filter(|row| *row < count)
+                            .unwrap_or_else(|| {
+                                (progress.clamp(0.0, 1.0) * f64::from(last_start)).round() as u32
+                            })
+                            .min(last_start);
+                        if target != range.start {
+                            api.scroll_to_row(target, Some(false));
+                            return;
+                        }
+                    }
+                    let progress = (f64::from(range.start.min(last_start))
+                        / f64::from(last_start.max(1)))
+                    .clamp(0.0, 1.0);
+                    channel.send(TablePosition {
+                        name: "table_position",
+                        table_row: range.start,
+                        progress,
+                    });
+                }),
+        )
         .child(when(
             move || state.with(|state| state.truncated),
             || {

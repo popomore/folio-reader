@@ -38,6 +38,8 @@ struct Snapshot {
     columns: Vec<String>,
     truncated: bool,
     table_rows: Vec<Vec<String>>,
+    table_scroll_row: Option<u32>,
+    table_scroll_progress: f64,
     preview_url: String,
 }
 
@@ -88,7 +90,7 @@ impl Channel {
         });
     }
 
-    fn send(self: &Arc<Self>, action: Action) {
+    fn send(self: &Arc<Self>, action: impl Serialize) {
         let Ok(bytes) = serde_json::to_vec(&action) else {
             return;
         };
@@ -265,7 +267,7 @@ fn WorkspaceRegion(WorkspaceRegionProps { id }: WorkspaceRegionProps) -> impl In
         Region::GitHeader => workspace::git_header(state, channel).into_element(),
         Region::GitChanges => workspace::git_changes(state, channel).into_element(),
         Region::GitHistory => workspace::git_history(state, channel).into_element(),
-        Region::Table => table::preview(state).into_element(),
+        Region::Table => table::preview(state, channel).into_element(),
         Region::Model => model_preview(state, channel).into_element(),
     }
 }

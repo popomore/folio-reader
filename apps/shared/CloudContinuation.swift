@@ -48,6 +48,7 @@ enum CloudReadingScript {
     (() => {
       let timer;
       const blocks = () => [...document.querySelectorAll("article h1, article h2, article h3, article h4, article h5, article h6, article p, article pre, article table, article blockquote")];
+      const tableRows = () => [...document.querySelectorAll("article > .table-scroll > table > tbody > tr")];
       window.folioReadingLocation = () => {
         const all = blocks();
         let index = all.findIndex(node => node.getBoundingClientRect().bottom > 12);
@@ -55,13 +56,19 @@ enum CloudReadingScript {
         const rect = all[index]?.getBoundingClientRect();
         const heading = [...document.querySelectorAll("article h1[id], article h2[id], article h3[id], article h4[id], article h5[id], article h6[id]")]
           .filter(node => node.getBoundingClientRect().top <= 24).at(-1)?.id ?? null;
+        const row = tableRows().findIndex(node => node.getBoundingClientRect().bottom > 12);
         return {heading, block: all.length ? index : null,
+          tableRow: row < 0 ? null : row,
           blockOffset: rect ? Math.max(0, Math.min(1, -rect.top / Math.max(1, rect.height))) : 0,
           progress: Math.max(0, Math.min(1, window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight)))};
       };
       window.folioResumeReading = (position, sameRevision) => {
         const all = blocks();
-        if (sameRevision && position.progress === 0 && position.block === 0 && position.blockOffset === 0) {
+        const row = Number.isInteger(position.tableRow) && tableRows()[position.tableRow];
+        if (row) {
+          if (position.tableRow === 0) window.scrollTo(0, 0);
+          else row.scrollIntoView({block: "start"});
+        } else if (sameRevision && position.progress === 0 && position.block === 0 && position.blockOffset === 0) {
           window.scrollTo(0, 0);
         } else if (sameRevision && Number.isInteger(position.block) && all[position.block]) {
           const rect = all[position.block].getBoundingClientRect();
