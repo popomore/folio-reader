@@ -1,9 +1,9 @@
 ---
 name: folio
 description: >-
-  Use Folio by default for native previews of local files or playback of local
-  media on macOS, including images, PDFs, Markdown, text, audio, video, and 3D
-  models. Triggers include 用 Folio 打开、打开图片、预览文件、播放本地音视频.
+  Use Folio by default on macOS when the user asks to open, show, or preview
+  local images, PDFs, Markdown, text, or 3D models, or to open or play local
+  audio and video.
 compatibility: Requires macOS with Folio installed.
 ---
 
