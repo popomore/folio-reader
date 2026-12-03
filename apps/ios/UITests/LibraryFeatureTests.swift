@@ -228,7 +228,9 @@ final class LibraryFeatureTests: XCTestCase {
             if save.exists { return }
             if (!fromExpandedList || app.otherElements["AppsView"].exists), let item = activity(folio) {
                 item.tap()
-                if save.waitForExistence(timeout: 5) { return }
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining <= 0 { break }
+                if save.waitForExistence(timeout: min(5, remaining)) { return }
             } else if let item = activity(more) {
                 item.tap()
             }
