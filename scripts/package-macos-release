@@ -43,7 +43,7 @@ rm -f "dist/$archive" "$dmg"
 ditto -c -k --keepParent "$bundle" "dist/$archive"
 ditto "$bundle" "$key_directory/dmg/Folio.app"
 ln -s /Applications "$key_directory/dmg/Applications"
-hdiutil create -volname Folio -srcfolder "$key_directory/dmg" -format UDZO "$dmg"
+scripts/create-macos-dmg "$key_directory/dmg" "$dmg"
 sign=(--force --timestamp --sign "$FOLIO_APPLE_SIGNING_IDENTITY")
 if [[ -n "${FOLIO_SIGNING_KEYCHAIN:-}" ]]; then sign+=(--keychain "$FOLIO_SIGNING_KEYCHAIN"); fi
 codesign "${sign[@]}" "$dmg"
