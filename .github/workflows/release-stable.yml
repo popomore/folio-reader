@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ci-run-id:
-        description: Successful Folio CI push run for the release branch
+        description: Successful main push CI run for the promoted commit
         required: true
         type: string
 
@@ -35,7 +35,7 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
     steps:
-      # Validate the exact push run before checking out its tested source.
+      # Validate the main push run before checking out the promoted source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}

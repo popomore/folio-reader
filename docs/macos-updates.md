@@ -33,10 +33,12 @@ and enable immutable GitHub releases. No personal access token is needed.
 
 After reviewed changes reach `main` and pass Folio CI, fast-forward `release`
 to the selected `main` commit. Do not add release-only commits: the source must
-remain reachable from `origin/main`. Folio CI tests the release branch, including
-the release automation tests. Its completed successful push run queues the
-stable workflow on that exact branch. PR runs, forks, failed runs, other
-workflows, and stale branch tips cannot start a new release.
+remain reachable from `origin/main`. Promoting `release` does not run Folio CI
+again. A lightweight routing workflow finds the same commit's successful official
+`main` push CI run and queues the stable workflow on `release`. PR runs, forks,
+failed runs, other workflows, mismatched commits, and stale branch tips cannot
+start a new release. Wait for `main` CI to pass before promoting; an untested
+promotion stops before building or signing.
 
 The stable workflow saves the semantic version, English notes, source SHA, and
 CI run ID as a release plan. If no release is needed, it skips signing and
@@ -52,7 +54,8 @@ retry. An existing tag must still point to the planned source; publication can
 resume with the original bytes, including after a newer push. Missing or expired
 artifacts and conflicting tags require recovery; the workflow never moves a tag
 or rebuilds a published version. For a manual retry entry point, dispatch
-`release-stable.yml` on `release` with the successful Folio CI `ci-run-id`.
+`release-stable.yml` on `release` with that commit's successful `main` push CI
+`ci-run-id`.
 Use the original run when its tag or signed packages already exist.
 
 ## Manual stable tag releases
