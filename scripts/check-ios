@@ -19,6 +19,10 @@ print(devices[0]["udid"])
 ')"
 fi
 xcrun simctl bootstatus "$device" -b
+printf 'Simulator boot check finished for %s.\n' "$device"
+if [[ "${1:-}" == --boot-only ]]; then
+  exit 0
+fi
 check=(xcodebuild -project apps/ios/Folio.xcodeproj -scheme Folio -configuration Debug \
   -derivedDataPath "$PWD/.build/ios" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
@@ -27,4 +31,5 @@ if [[ -n "${FOLIO_IOS_RESULT_BUNDLE:-}" ]]; then
   check+=(-resultBundlePath "$FOLIO_IOS_RESULT_BUNDLE")
 fi
 check+=("$@")
+printf 'Starting xcodebuild tests.\n'
 "${check[@]}"

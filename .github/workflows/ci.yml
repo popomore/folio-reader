@@ -134,11 +134,13 @@ jobs:
           package-manager-cache: false
       - name: Install the pinned iOS Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - name: Compile for simulator and device
+      - name: Boot the simulator and compile for device
         run: |
-          scripts/build-ios simulator
+          scripts/check-ios --boot-only &
+          simulator_boot=$!
           scripts/build-ios device
-      - name: Verify coordinated files and native renderers
+          wait "$simulator_boot"
+      - name: Build for simulator and verify coordinated files and native renderers
         env:
           FOLIO_IOS_RESULT_BUNDLE: ${{ runner.temp }}/Folio-iOS-Native-${{ github.run_id }}-${{ github.run_attempt }}.xcresult
         run: scripts/check-ios -only-testing:FolioTests
