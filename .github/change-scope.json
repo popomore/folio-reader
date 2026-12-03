@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/popomore/github-actions/main/change-scope/schema-v1.json",
+  "schema": 1,
+  "ignore": ["site/**", ".github/workflows/site.yml", "docs/**/*.md", "README.md", "DESIGN.md", "PRODUCT.md"],
+  "shared": [".github/workflows/ci.yml", ".github/workflows/ci-gate.yml", ".github/actionlint.yaml", ".node-version", "scripts/**"],
+  "targets": {
+    "release-tools": [".release/**", "apps/macos/iCloud.entitlements", "package.json", "package-lock.json", "release.config.mjs"],
+    "rust": ["crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"],
+    "macos": ["apps/macos/**", "apps/shared/**", "renderer/**", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"],
+    "ios": [
+      "apps/ios/**",
+      "apps/macos/Resources/**",
+      "apps/macos/Sources/Core.swift",
+      "apps/macos/Sources/FolioTheme.swift",
+      "apps/macos/Themes/**",
+      "apps/shared/**",
+      "renderer/**",
+      "crates/**",
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml"
+    ]
+  }
+}
