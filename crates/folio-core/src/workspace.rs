@@ -209,18 +209,21 @@ fn is_transport_stream(path: &Path, mut file: &fs::File) -> Result<bool, Error> 
         return Ok(false);
     }
     const PACKET_BYTES: usize = 188;
-    const PROBE_BYTES: usize = 2 * PACKET_BYTES + 1;
+    const PROBE_BYTES: usize = 2 * PACKET_BYTES + 5;
     let mut header = Vec::with_capacity(PROBE_BYTES);
     file.take(PROBE_BYTES as u64).read_to_end(&mut header)?;
-    // UTF-8 TypeScript can contain 'G' at the packet offsets. Require a
-    // binary prefix as well as the three MPEG-TS sync bytes.
-    let binary = header.contains(&0)
-        || std::str::from_utf8(&header).is_err_and(|error| error.error_len().is_some());
-    let transport = binary
-        && header.len() == PROBE_BYTES
-        && [0, PACKET_BYTES, 2 * PACKET_BYTES]
-            .into_iter()
-            .all(|offset| header[offset] == 0x47);
+    // Check three packet headers. Text can contain the same sync bytes,
+    // and a transport stream can start with text payload bytes.
+    let transport = header.len() == PROBE_BYTES
+        && header.chunks(PACKET_BYTES).all(|packet| {
+            packet[0] == 0x47
+                && match (packet[3] >> 4) & 0b11 {
+                    0b01 => true,
+                    0b10 => packet[4] == 183,
+                    0b11 => packet[4] <= 182,
+                    _ => false,
+                }
+        });
     if !transport {
         file.seek(SeekFrom::Start(0))?;
     }

@@ -144,15 +144,17 @@ fn reads_mpeg_transport_streams_and_typescript_with_the_same_extension() -> Resu
     let root = tempdir()?;
     let workspace = Workspace::open(root.path())?;
     let file = root.path().join("fixture.TS");
-    let script = format!("{};\n", "G".repeat(377));
+    let script = format!("{};\n", "G".repeat(381));
     fs::write(&file, &script)?;
     let text = workspace.read("fixture.TS")?;
     assert_eq!(text.kind, FileKind::Text);
     assert_eq!(text.source.as_deref(), Some(script.as_str()));
 
-    let mut packets = [0; 377];
-    for offset in [0, 188, 376] {
-        packets[offset] = 0x47;
+    // A recording may start in the middle of a PES payload. Even with
+    // three complete ASCII payloads, its packet headers signal video data.
+    let mut packets = [b'A'; 3 * 188];
+    for (index, packet) in packets.chunks_exact_mut(188).enumerate() {
+        packet[..4].copy_from_slice(&[0x47, 0x01, 0x01, 0x11 + index as u8]);
     }
     fs::write(&file, packets)?;
     fs::OpenOptions::new()
