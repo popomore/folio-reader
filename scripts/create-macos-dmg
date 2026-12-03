@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source_directory="$1"
+destination="$2"
+staging=$(mktemp -d "$(dirname "$destination")/.folio-dmg.XXXXXX")
+trap 'rm -rf "$staging"' EXIT
+image="$staging/Folio.dmg"
+
+max_attempts=3
+for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+  if message=$(LC_ALL=C hdiutil create -volname Folio -srcfolder "$source_directory" -format UDZO "$image" 2>&1); then
+    printf '%s\n' "$message"
+    mv "$image" "$destination"
+    exit 0
+  else
+    status=$?
+  fi
+  printf '%s\n' "$message" >&2
+  if [[ "$message" != *"hdiutil: create failed - Resource busy"* ]] || ((attempt == max_attempts)); then
+    exit "$status"
+  fi
+  echo "Retrying Folio disk image creation (attempt $((attempt + 1)) of $max_attempts)." >&2
+  rm -f "$image"
+  sleep "$((attempt * 2))"
+done
