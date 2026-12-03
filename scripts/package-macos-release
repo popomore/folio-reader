@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
+
+dmg_tool=node_modules/@popomore/github-actions/scripts/create-macos-dmg
+if [[ ! -x "$dmg_tool" ]]; then
+  echo 'Install release tooling with npm ci --ignore-scripts before packaging.' >&2
+  exit 1
+fi
 : "${FOLIO_RELEASE_REPOSITORY:?Set the distribution repository}"
 : "${FOLIO_VERSION:?Set the release version}"
 : "${FOLIO_UPDATE_PRIVATE_KEY:?Configure the Sparkle Ed25519 seed}"
@@ -43,7 +49,7 @@ rm -f "dist/$archive" "$dmg"
 ditto -c -k --keepParent "$bundle" "dist/$archive"
 ditto "$bundle" "$key_directory/dmg/Folio.app"
 ln -s /Applications "$key_directory/dmg/Applications"
-scripts/create-macos-dmg "$key_directory/dmg" "$dmg"
+"$dmg_tool" "$key_directory/dmg" "$dmg" Folio
 sign=(--force --timestamp --sign "$FOLIO_APPLE_SIGNING_IDENTITY")
 if [[ -n "${FOLIO_SIGNING_KEYCHAIN:-}" ]]; then sign+=(--keychain "$FOLIO_SIGNING_KEYCHAIN"); fi
 codesign "${sign[@]}" "$dmg"

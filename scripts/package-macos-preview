@@ -3,6 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 
+dmg_tool=node_modules/@popomore/github-actions/scripts/create-macos-dmg
+if [[ ! -x "$dmg_tool" ]]; then
+  echo 'Install release tooling with npm ci --ignore-scripts before packaging.' >&2
+  exit 1
+fi
+
 repository="${FOLIO_RELEASE_REPOSITORY:?Set the private distribution repository}"
 tag="${FOLIO_TAG:?Set the validated preview tag}"
 artifact_version="${FOLIO_VERSION:?Set the validated artifact version}"
@@ -32,7 +38,7 @@ rm -f "dist/$stem.zip" "dist/$stem.dmg"
 ditto -c -k --keepParent "$bundle" "dist/$stem.zip"
 ditto "$bundle" "$stage/dmg/Folio.app"
 ln -s /Applications "$stage/dmg/Applications"
-scripts/create-macos-dmg "$stage/dmg" "dist/$stem.dmg"
+"$dmg_tool" "$stage/dmg" "dist/$stem.dmg" Folio
 hdiutil verify -quiet "dist/$stem.dmg"
 (cd dist && shasum -a 256 "$stem.dmg" > "$stem.dmg.sha256")
 scripts/macos-appcast "$FOLIO_VERSION" "dist/$stem.zip" \
