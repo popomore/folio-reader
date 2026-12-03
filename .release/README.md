@@ -1,6 +1,6 @@
 # Semantic release
 
-The public helper dependency and npm lockfile now pin `popomore/github-actions` at `5c17771c42897fe287b697892703b4b2188f07ba`. This source belongs to [shared tooling PR #3](https://github.com/popomore/github-actions/pull/3); merge that dependency before adopting this upgrade. Existing product interfaces and release/recovery routing are retained.
+The public helper dependency and npm lockfile now pin `popomore/github-actions` at `98cfb7185167f73f9263bb6b061d9d5176b465cf`. This is the latest merged public main revision; the pending shared tooling PR #3 is not a dependency of this compatible helper upgrade. Existing product interfaces and release/recovery routing are retained.
 
 Stable releases keep the existing CI-provenance, retained-plan, Developer ID/notarization, signed-update and byte-identical recovery flow. Shared Apple configuration, installation-token handling, plan verification, artifact verification and channel-note recovery are imported from the public `popomore/github-actions` dependency pinned in the npm lockfile.
 
