@@ -18,7 +18,8 @@
 # iOS
 
 - Build with `scripts/build-ios [simulator|device]` or the shared Folio Xcode scheme. Preserve the `org.popomore.folio.ios.dev` development identity.
-- Run `scripts/check-ios` for native fixture and UI tests. Use `FOLIO_IOS_SIMULATOR` to select a simulator; verify iPhone and iPad navigation when changing layout.
+- Run `scripts/check-ios -only-testing:FolioTests` for native fixture tests. Use `FOLIO_IOS_SIMULATOR` to select a simulator and verify iPhone and iPad navigation when changing layout.
+- Run the relevant iOS UI tests locally when changing code that affects iOS UI behavior. Use `scripts/check-ios -only-testing:FolioUITests` for the full suite or narrow the filter to the affected tests.
 - Keep document-picker permissions, security-scoped bookmarks, and file coordination in the iOS app. Build `folio-bridge` with `--no-default-features` for iOS.
 - Verify reading and saving with separate fixtures, including conflicts and draft recovery. Keep simulator, unsigned device compilation, signed device use, and TestFlight evidence separate.
 
