@@ -159,6 +159,18 @@ checks, Safari 17 packing and task cache are configured in
 restores portable bundles to `renderer/dist/`, then copies them into each native
 build's resources directory. The build includes all dependencies and inline
 legal notices; the WebKit host needs no module loader or network downloads.
+
+For a preview containing the CanvasMesh STL renderer, build the renderer bundle
+with `pnpm --filter @canvasmesh/web build:renderers` in the Mill repository and
+pass its output directory to the Folio build.
+
+```sh
+FOLIO_CANVASMESH_RENDERERS=/path/to/mill/products/canvasmesh/apps/web/dist-renderers scripts/build-macos
+```
+
+The app bundles these resources and opens STL files in an NSH WebView. Other
+model formats and builds without the optional bundle use Folio's bundled model
+viewer.
 The parser fixture used by `check-model-preview` uses the same pack configuration.
 Source, lockfile, configuration and `NODE_ENV` changes invalidate the cache.
 Tests and the per-build resource copy always run. The task cache is local;

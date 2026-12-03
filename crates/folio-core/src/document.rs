@@ -157,6 +157,16 @@ fn text_preview(kind: FileKind, path: &Path, source: &str) -> Result<Option<Prev
 pub struct Preview {
     pub html: String,
     pub headings: Vec<Heading>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<TablePreview>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TablePreview {
+    pub columns: Vec<String>,
+    #[serde(rename = "tableRows")]
+    pub rows: Vec<Vec<String>>,
+    pub truncated: bool,
 }
 
 impl Preview {
@@ -164,6 +174,7 @@ impl Preview {
         Self {
             html,
             headings: Vec::new(),
+            table: None,
         }
     }
 }
@@ -274,6 +285,7 @@ pub fn render_markdown(source: &str) -> Preview {
     Preview {
         html: sanitize_html(&body),
         headings,
+        table: None,
     }
 }
 
@@ -332,10 +344,16 @@ fn table(source: &str, is_tsv: bool) -> Result<Preview, Error> {
     let mut html = String::from("<div class=\"table-scroll\"><table><thead><tr>");
     let headers = reader.headers()?;
     let mut truncated = headers.len() > MAX_COLUMNS;
-    for field in headers.iter().take(MAX_COLUMNS) {
+    let mut columns: Vec<String> = headers
+        .iter()
+        .take(MAX_COLUMNS)
+        .map(str::to_owned)
+        .collect();
+    for field in &columns {
         html.push_str(&format!("<th scope=\"col\">{}</th>", escape(field)));
     }
     html.push_str("</tr></thead><tbody>");
+    let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
         let record = record?;
         if index == MAX_ROWS {
@@ -348,12 +366,25 @@ fn table(source: &str, is_tsv: bool) -> Result<Preview, Error> {
             html.push_str(&format!("<td>{}</td>", escape(field)));
         }
         html.push_str("</tr>");
+        rows.push(record.iter().take(MAX_COLUMNS).map(str::to_owned).collect());
     }
     html.push_str("</tbody></table></div>");
     if truncated {
         html.push_str("<p class=\"preview-note\">Showing up to 500 rows and 80 columns.</p>");
     }
-    Ok(Preview::from_html(html))
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if width > columns.len() {
+        columns.resize(width, String::new());
+    }
+    Ok(Preview {
+        html,
+        headings: Vec::new(),
+        table: Some(TablePreview {
+            columns,
+            rows,
+            truncated,
+        }),
+    })
 }
 
 pub(crate) fn escape(value: &str) -> String {
@@ -361,4 +392,19 @@ pub(crate) fn escape(value: &str) -> String {
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod table_preview_tests {
+    use super::*;
+
+    #[test]
+    fn structured_table_matches_escaped_preview_and_preserves_duplicate_headers() {
+        let rendered = table("City,Value,Value\nShanghai,42,\"<b>text</b>\"\n", false).unwrap();
+        let table = rendered.table.expect("structured table");
+        assert_eq!(table.columns, ["City", "Value", "Value"]);
+        assert_eq!(table.rows[0], ["Shanghai", "42", "<b>text</b>"]);
+        assert!(rendered.html.contains("&lt;b&gt;text&lt;/b&gt;"));
+        assert!(!table.truncated);
+    }
 }

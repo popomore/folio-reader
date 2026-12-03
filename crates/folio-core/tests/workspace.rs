@@ -140,6 +140,37 @@ fn models_are_read_only_even_when_the_format_is_text() -> Result<(), Error> {
 }
 
 #[test]
+fn reads_mpeg_transport_streams_and_typescript_with_the_same_extension() -> Result<(), Error> {
+    let root = tempdir()?;
+    let workspace = Workspace::open(root.path())?;
+    let file = root.path().join("fixture.TS");
+    let script = format!("{};\n", "G".repeat(377));
+    fs::write(&file, &script)?;
+    let text = workspace.read("fixture.TS")?;
+    assert_eq!(text.kind, FileKind::Text);
+    assert_eq!(text.source.as_deref(), Some(script.as_str()));
+
+    let mut packets = [0; 377];
+    for offset in [0, 188, 376] {
+        packets[offset] = 0x47;
+    }
+    fs::write(&file, packets)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&file)?
+        .set_len(9 * 1024 * 1024)?;
+    let video = workspace.read("fixture.TS")?;
+    assert_eq!(video.kind, FileKind::Video);
+    assert_eq!(video.bytes, 9 * 1024 * 1024);
+    assert!(video.source.is_none() && video.revision.is_none() && video.preview.is_none());
+    assert!(matches!(
+        workspace.save("fixture.TS", &text.revision.unwrap(), "let value = 1;"),
+        Err(Error::ReadOnly)
+    ));
+    Ok(())
+}
+
+#[test]
 fn archives_are_read_only_and_models_keep_their_preview_kind() -> Result<(), Error> {
     let root = tempdir()?;
     let workspace = Workspace::open(root.path())?;

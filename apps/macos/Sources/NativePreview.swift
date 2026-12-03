@@ -58,7 +58,7 @@ struct PDFReader: NSViewRepresentable {
     var positionChanged: @MainActor @Sendable (CloudPosition) -> Void = { _ in }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> PDFView {
+    func makeNSView(context: Context) -> NSView {
         let view = PDFView()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
@@ -67,14 +67,17 @@ struct PDFReader: NSViewRepresentable {
             view.go(to: page)
         }
         context.coordinator.observe(view, changed: positionChanged)
-        return view
+        let host = NativeShellHostedView(content: view)
+        context.coordinator.host = host
+        return host?.view ?? view
     }
 
-    func updateNSView(_ view: PDFView, context: Context) {}
-    static func dismantleNSView(_ view: PDFView, coordinator: Coordinator) { coordinator.cancel() }
+    func updateNSView(_ view: NSView, context: Context) {}
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.cancel() }
 
     @MainActor
     final class Coordinator {
+        var host: NativeShellHostedView?
         private var observer: (any NSObjectProtocol)?
         func observe(_ view: PDFView, changed: @escaping @MainActor @Sendable (CloudPosition) -> Void) {
             observer = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak view] _ in
@@ -84,7 +87,12 @@ struct PDFReader: NSViewRepresentable {
                 }
             }
         }
-        func cancel() { if let observer { NotificationCenter.default.removeObserver(observer) }; observer = nil }
+        func cancel() {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            host?.close()
+            host = nil
+        }
     }
 }
 

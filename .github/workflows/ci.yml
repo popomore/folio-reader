@@ -169,6 +169,12 @@ jobs:
           package-manager-cache: false
       - name: Install the pinned iOS Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Link the NSH UIKit host for device and simulator
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        run: |
+          cargo build --locked -p folio-ui --example ios_host --target aarch64-apple-ios
+          cargo build --locked -p folio-ui --example ios_host --target aarch64-apple-ios-sim
       - name: Boot the simulator and compile for device
         run: |
           scripts/check-ios --boot-only &

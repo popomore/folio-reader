@@ -27,7 +27,9 @@ xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 -warnings-as-errors
   -import-objc-header apps/macos/Bridge.h -F "$app/Contents/Frameworks" -framework Sparkle \
   -Xlinker -rpath -Xlinker "$app/Contents/Frameworks" \
   "${sources[@]}" apps/shared/*.swift apps/macos/EbookTests/EbookCheck.swift \
-  target/aarch64-apple-darwin/release/libfolio_bridge.a \
+  target/aarch64-apple-darwin/release/libfolio_ui.a \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
+  -framework Carbon -framework CoreGraphics -framework ImageIO -framework IOKit \
+  -framework CoreText -framework IOSurface -framework AppKit -framework QuartzCore \
   -o "$check/MacOS/EbookCheck"
 "$check/MacOS/EbookCheck" "$app" "$fixtures"
