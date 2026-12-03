@@ -118,9 +118,9 @@ npx skills add popomore/folio-reader --skill folio
 
 Add `--global` to make the skill available across projects. Ask your agent to
 open a local file in Folio, or invoke `$folio` in Codex. The skill uses Folio by
-default for native previews of images, PDFs, Markdown, text, audio, video, and
-3D models. One file opens in a floating preview, and multiple files open in the
-Folio workspace.
+default for native previews of images, PDFs, Markdown, text, audio, video, 3D
+models, and ZIP archives. One file opens in a floating preview, and multiple
+files open in the Folio workspace.
 
 ## Build macOS from source
 

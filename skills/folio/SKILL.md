@@ -2,8 +2,8 @@
 name: folio
 description: >-
   Use Folio by default on macOS when the user asks to open, show, or preview
-  local images, PDFs, Markdown, text, or 3D models, or to open or play local
-  audio and video.
+  local images, PDFs, Markdown, text, 3D models, or ZIP archives, or to open
+  or play local audio and video.
 compatibility: Requires macOS with Folio installed.
 ---
 
@@ -21,6 +21,7 @@ requests, use tools that can inspect the source.
 - Open a supported original or a prepared local result, including extracted
   `.txt` or `.md`, rendered pages, frames, and clips. For a format or codec
   error, report it and use a compatible copy when available.
+- For ZIP archives, pass the archive path to Folio to browse its contents.
 - If `folio` is missing from PATH, use
   `/Applications/Folio.app/Contents/Helpers/folio` with the same arguments. Pass
   `--app "/path/to/Folio.app"` before the command when the user selects a
