@@ -88,25 +88,50 @@ Quick Look lists up to 500 entries and identifies longer listings.
 
 ## Command line
 
-Once Folio is in Applications, install the bundled command into `~/.local/bin`. For the original preview, replace `Folio.app` in the path with `Folio Preview.app`.
+Run `Contents/Helpers/folio` directly from the app bundle, or install a
+user-level symlink in `~/.local/bin` to run it by name. Use the actual app path
+if Folio is installed elsewhere.
 
 ```sh
-/Applications/Folio.app/Contents/Helpers/folio install
+"/Applications/Folio.app/Contents/Helpers/folio" install
 ```
 
-Add that directory to `PATH` if needed.
+If the shell cannot find `folio`, add `~/.local/bin` to `PATH`. Check the
+selected command with `command -v folio` and the app version with
+`folio --version`. See [CLI setup and app lookup](skills/folio/references/cli.md)
+for custom app locations, command conflicts, and bundle selection.
 
 ```sh
 folio .                        # Open the current folder
 folio "Project Notes.md"       # Open a file in the workspace
 folio preview "Project Notes.md"
+folio supports -- "Archive.zip"
 folio --reuse .                # Use an existing Folio instance if available
 folio --help
 ```
 
 By default, `folio` and `folio preview` start a separate Folio process with an independent workspace. `-n` and `--new-instance` also select that behavior.
 
+`folio supports` prints the recognized file type, such as `archive`, or exits
+with status 1 for an unsupported name. It uses the file name and works even
+before the file exists. Actual previews depend on readable contents and
+available decoders.
+
 To use Raycast, add [integrations/raycast](integrations/raycast) to its Script Commands and run **Preview in Folio**.
+
+## Agent skill
+
+Install [Folio for macOS](#install-on-macos), then add the [`folio` skill](skills/folio/SKILL.md) to your agent.
+
+```sh
+npx skills add popomore/folio-reader --skill folio
+```
+
+Add `--global` to make the skill available across projects. Ask your agent to
+open a local file in Folio, or invoke `$folio` in Codex. The skill uses Folio by
+default for native previews of images, PDFs, Markdown, text, audio, video, 3D
+models, and ZIP archives. One file opens in a floating preview, and multiple
+files open in the Folio workspace.
 
 ## Build macOS from source
 

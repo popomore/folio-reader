@@ -125,6 +125,9 @@ xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-erro
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$quicklook/Contents/MacOS/FolioQuickLook"
 xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
+  -Xlinker -dead_strip -import-objc-header apps/macos/Bridge.h \
+  apps/macos/Sources/Core.swift "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
+  -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   apps/macos/CLI/*.swift -o "$staged/Contents/Helpers/folio"
 app_entitlements=""
 if [[ -n "${FOLIO_ICLOUD_PROFILE:-}" ]]; then
