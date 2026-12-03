@@ -12,6 +12,7 @@
     "pack": "vp run bundle"
   },
   "dependencies": {
+    "@mozilla/readability": "0.6.0",
     "mermaid": "12.3.0",
     "three": "0.187.0",
     "vega": "6.4.0",

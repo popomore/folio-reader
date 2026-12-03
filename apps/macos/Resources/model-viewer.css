@@ -30,3 +30,8 @@ p { margin: 0; }
 #note { font-size: 11px; }
 #note:empty { display: none; }
 @media (max-width: 650px) { #help { display: none; } }
+@media (pointer: coarse) {
+  button { min-height: 44px; padding: 8px 12px; font-size: 14px; }
+  nav { flex-wrap: wrap; padding: 8px 12px; }
+  #help { display: block; flex-basis: 100%; margin-left: 0; }
+}

@@ -1,0 +1,119 @@
+# Folio native application design
+
+## Product surface
+
+A person opens a project folder on an iPhone while travelling, or reads reference
+material beside other work on an iPad. Ambient light varies, so follow system
+appearance and allow an explicit override.
+
+## Color strategy
+
+Restrained. Use UIKit semantic backgrounds, labels, and separators. Keep Folio's
+blue accent for selected navigation and actions. Rendered documents use the
+existing bundled light and dark reader palettes. Native semantic colors take
+precedence over hard-coded colors for accessibility and system integration.
+
+## Typography
+
+Use the system font and Dynamic Type for navigation and controls. Render prose at
+17 points before Dynamic Type and reader-size adjustments, with a maximum width
+of 700 points. Source uses a system monospaced font. An optional serif reading
+setting follows the existing reader's New York/Georgia font stack.
+
+## Navigation and layout
+
+Use two destinations: **Recent** and **Files**. Recent contains successful opens
+on this device, including cloud originals and read-only copies, without importing
+other devices' unread activity. Files contains explicitly added project folders,
+individual imports, web clips, and cross-device reading items. Keep each project's
+directory structure and each original/copy identity. A temporary single-file open
+does not add its parent folder to the library.
+
+Give iPhone a native bottom tab bar with independent navigation and reading
+sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses the
+existing sidebar and retains reading tabs, split panes, and drafts across changes.
+Files supports source filtering, a Downloaded Only filter, search, and Clear
+Filters. Rows disclose original/imported-copy/reading-copy relationships and named
+source devices. Download progress and cancellation belong to the affected item.
+Cloud connection status lives in Settings, while failures appear near the item.
+Expose explicit **Manage Reading Copies** from Files and Settings.
+
+## Reading
+
+Keep toolbars compact: outline, appearance, share, and edit where supported.
+Show Markdown, text, HTML, CSV/TSV, Mermaid, and Vega-Lite with the shared offline
+renderer. Use PDFKit, image and media views for native formats. Share the bounded offline
+3D renderer between platforms, with touch controls on iOS. ZIP previews browse
+entries read-only, retaining relative links and assets. Unsupported types
+have an honest explanation and a system share action.
+
+## Editing and state
+
+A focused native editor has explicit Cancel and Save actions. Disable interactive
+dismissal while a draft is dirty. Confirm discarding a draft, keep a failed save
+visible, and preserve recoverable drafts. Show errors with a specific recovery
+action. Loading, empty folders, missing permissions, and unsupported previews each
+have a useful state.
+
+## Motion and assets
+
+Use standard platform transitions and respect Reduce Motion. Reuse assets/folio.png
+and SF Symbols. No generated illustration or visual mock is needed for this
+extension of the established native product.
+
+## iCloud copy management
+
+Provide **Files > Manage Reading Copies** directly from the library on iPhone,
+iPad, and Mac in iCloud-enabled builds. Retain the same entry in Settings. Show the copies Folio created for
+cross-device reading, their sizes, source devices, and last-read dates. Support
+selection and explicit cloud deletion, with a confirmation that names the scope
+and preserves the source files. Keep removing a local download a separate action.
+The initial design uses manual cleanup with no automatic expiry.
+
+The management screen uses the shorter title **Reading Copies**. Files
+opens read-only snapshots for Folio-created copies; explicitly linked iCloud
+documents remain editable in their original folder. See
+[iCloud sharing and manual cleanup](docs/icloud-sharing.md) for the interaction
+contract and [iCloud setup](docs/icloud-setup.md) for signing and physical-device
+acceptance. Local fixtures do not establish live cloud synchronization.
+
+## Receiving system shares
+
+Use a native Share Extension with a short Save to Folio confirmation. Show native
+grouped item previews with a supplied title or filename, a web URL or file type,
+and an explicit Files destination on this iPhone or iPad. Show future-tense copy
+before Save. Inset the confirmation header 16 points below the host's safe area
+so its actions clear the rounded sheet edge. Keep both actions inside the sheet
+and separate from its title on iPhone, in landscape, and on iPad. Show
+progress during copying and a recoverable inline failure. Save files,
+text, and web links durably into Files on this device, then dismiss the host's
+share sheet. Read the saved files after opening Folio; do not use private APIs to
+force a foreground launch. Retain source files, resolve naming collisions, and
+publish each batch only after all selected items have copied successfully. Share
+receipt does not send files to iCloud automatically.
+
+## Web import
+
+A shared HTTP(S) link is saved durably before article extraction. The main app
+fetches up to 4 MiB using an ephemeral session, extracts title/source/body from an
+inert document with all parser network requests blocked, and saves Markdown for
+offline reading. Preserve the source URL and never execute page scripts. Images
+remain source links in this text-first import. Failed, login-only, unsupported,
+and dynamic-only pages retain the original link and offer Retry Web Import.
+Never overwrite a saved link edited while extraction was in progress.
+
+Recognize a site's verification page as requiring user action. Offer **Open Page
+to Import** for saved links that could not be extracted automatically. This
+user-opened browser uses a nonpersistent website store and normal page behavior,
+so the person can complete verification. Only **Save Article** captures the visible
+page. Keep Close and the title in the top bar, and put Save Article in a separate
+bottom action area with 16-point side margins and a large native button. Keep the
+website viewport above the actions, including on iPad and in phone landscape.
+Check inline verification markers before pruning page controls. Capture a
+detached copy without scripts, styles, embeds, or comments before
+applying the 4 MiB bound; never change the live page. Explicit manual saves allow
+short news items while automatic extraction retains its stricter content guard.
+Pass the captured HTML through the same inert, network-blocked parser and preserve
+the original shared source URL. Never solve or bypass verification automatically,
+and never replace an edited saved link or an unsaved draft. Closing the browser
+keeps the saved link and discards the browser session.

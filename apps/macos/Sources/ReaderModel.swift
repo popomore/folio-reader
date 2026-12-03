@@ -14,13 +14,20 @@ enum ReaderMode: Hashable {
     case reading, source, split
 }
 
-struct FileLocation: Hashable, Sendable {
+struct FileLocation: Codable, Hashable, Sendable {
     let root: URL
     let path: String
 
     var name: String { String(path.split(separator: "/").last ?? "") }
     var url: URL? { Core.file(path, in: root) }
     var displayPath: String { "\(root.lastPathComponent) / \(path)" }
+}
+
+struct RecentReading: Codable, Hashable, Sendable {
+    let location: FileLocation
+    var cloud: CloudIdentity?
+    var account: String?
+    var name: String { location.name }
 }
 
 @MainActor
@@ -47,9 +54,17 @@ final class ReaderTab: ObservableObject, Identifiable {
     weak var web: ReaderWeb.Coordinator?
     var pendingFragment: String?
     var scrollOffset = 0.0
+    @Published var cloudItem: CloudItem?
+    @Published var readingPosition = CloudPosition()
+    var resumePosition: CloudPosition?
+    var cloudReadOnly = false
+    weak var cloud: CloudLibrary?
+    var cloudAccess: CloudAccess?
+    var didOpen: (() -> Void)?
     private var readTask: Task<Void, Never>?
     private var draftTask: Task<Void, Never>?
     private var previewNeedsReload = false
+    private var documentObserver: CloudFileObservation?
 
     init(location: FileLocation, readOnly: Bool = false, archiveDepth: Int = 0) {
         self.location = location
@@ -62,7 +77,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     var title: String { location.name }
     var findTarget: ReaderTab { bookChapter ?? self }
     var canFind: Bool { bookChapter?.canFind ?? (mode != .source && preview != nil && previewError == nil) }
-    var canEdit: Bool { !readOnly && document?.revision != nil && document?.source != nil }
+    var canEdit: Bool { !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
     var preview: Document.Preview? {
         if case .success(let preview) = draftPreview { return preview }
         return document?.preview
@@ -73,9 +88,16 @@ final class ReaderTab: ObservableObject, Identifiable {
     }
 
     func load() {
+        documentObserver?.stop()
+        documentObserver = nil
         readTask?.cancel()
         bookChapter = nil
         let location = location
+        if FileManager.default.isUbiquitousItem(at: location.root.appendingPathComponent(location.path)) {
+            documentObserver = CloudFileObservation(url: location.root.appendingPathComponent(location.path)) { [weak self] moved in
+                self?.observedFileChanged(moved)
+            }
+        }
         mode = .reading
         clearDraftPreview()
         draft = ""
@@ -85,17 +107,36 @@ final class ReaderTab: ObservableObject, Identifiable {
         loading = true
         readTask = Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
-                Result<Document?, Error> { try Core.request("read", root: location.root, path: location.path) }
+                Result<Document?, Error> {
+                    try CloudReaderAccess.perform(root: location.root, path: location.path, writing: false) { path in
+                        try Core.request("read", root: location.root, path: path)
+                    }
+                }
             }.value
             guard !Task.isCancelled, let self else { return }
             loading = false
             switch result {
             case .success(let document):
                 self.document = document
+                if document != nil { didOpen?() }
+                if document != nil, let item = cloudItem {
+                    var position = readingPosition
+                    position.path = location.path
+                    cloud?.recordPosition(item.identity, position: position)
+                }
                 if document == nil { loadError = "The reader did not return a document." }
             case .failure(let error):
                 loadError = error.localizedDescription
             }
+        }
+    }
+
+    func observedFileChanged(_ moved: URL?) {
+        if moved != nil { self.error = "This document moved. Open it again from its folder." }
+        else if !editing { resumePosition = readingPosition; scrollOffset = 0; load() }
+        else {
+            previewNeedsReload = true
+            if dirty { self.error = "This document changed elsewhere. Save checks for conflicts before replacing it." }
         }
     }
 
@@ -114,6 +155,14 @@ final class ReaderTab: ObservableObject, Identifiable {
             finding = false
             clearDraftPreview()
         }
+    }
+
+    func updateReadingPosition(_ value: CloudPosition) {
+        var value = value
+        value.path = location.path
+        value.revision = document?.revision
+        readingPosition = value
+        if let cloudItem { cloud?.recordPosition(cloudItem.identity, position: value) }
     }
 
     func showBookDocument(_ document: Document) {
@@ -148,13 +197,22 @@ final class ReaderTab: ObservableObject, Identifiable {
         draftPreview = nil
     }
 
+    func stopObservation() {
+        documentObserver?.stop()
+        documentObserver = nil
+    }
+
+    deinit { documentObserver?.stop() }
+
     @discardableResult
     func save() -> Bool {
         guard canEdit, editing, let document, let revision = document.revision else { return false }
         guard dirty else { return true }
         do {
-            let savedRevision: String? = try Core.request("save", root: location.root, path: location.path,
-                                                          values: ["revision": revision, "source": draft])
+            let savedRevision: String? = try CloudReaderAccess.perform(root: location.root, path: location.path,
+                writing: true, presenter: documentObserver) { path in
+                    try Core.request("save", root: location.root, path: path, values: ["revision": revision, "source": draft])
+                }
             guard let savedRevision else { throw CoreError(message: "The file could not be saved.") }
             let fileSize = try? location.url?.resourceValues(forKeys: [.fileSizeKey]).fileSize
             previewNeedsReload = true
@@ -230,6 +288,12 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var selectedRoot: URL?
     @Published var error: String?
     @Published var sidebar = true
+    @Published var libraryDestination: LibraryDestination = .recent
+    @Published private(set) var recent: [RecentReading] = []
+    @Published private(set) var savedFiles: [FileLocation] = []
+    @Published var fileFilter = LibraryFilter()
+    @Published private(set) var openingCloudID: UUID?
+    private var cloudOpenTask: Task<Void, Never>?
     @Published var inspector = false
     @Published var showingGit = false
     @Published var appearance = Appearance() {
@@ -251,10 +315,28 @@ final class ReaderModel: ObservableObject {
         if active { activeMedia.insert(id) } else { activeMedia.remove(id) }
     }
     private let defaults: UserDefaults
+    let cloud: CloudLibrary
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, cloud: CloudLibrary? = nil) {
         self.defaults = defaults
+        if let cloud { self.cloud = cloud }
+        else {
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            let root = InstanceMode.isSeparate ?
+                ProcessInfo.processInfo.environment["FOLIO_CLOUD_QA_DIRECTORY"].map { URL(fileURLWithPath: $0) } ??
+                    FileManager.default.temporaryDirectory.appendingPathComponent("FolioCloudQA-\(UUID().uuidString)") :
+                support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "org.popomore.folio.tests")
+            let storage = root.appendingPathComponent("Cloud")
+            if InstanceMode.isSeparate, ProcessInfo.processInfo.environment["FOLIO_CLOUD_FIXTURE"] == "1",
+               let fixture = try? CloudFixture.library(storage: storage, device: "QA Mac") { self.cloud = fixture }
+            else { self.cloud = CloudLibrary(storage: storage, deviceName: Host.current().localizedName ?? "Mac") }
+        }
         if !InstanceMode.isSeparate {
+            if let data = defaults.data(forKey: "recentReadingFiles") {
+                if let saved = try? JSONDecoder().decode([RecentReading].self, from: data) { recent = Array(saved.prefix(50)) }
+                else if let saved = try? JSONDecoder().decode([FileLocation].self, from: data) { recent = saved.prefix(50).map { RecentReading(location: $0) } }
+            }
+            if let data = defaults.data(forKey: "savedWorkspaceFiles"), let saved = try? JSONDecoder().decode([FileLocation].self, from: data) { savedFiles = saved }
             folders = (defaults.stringArray(forKey: Self.foldersKey) ?? []).map {
                 Folder(url: URL(fileURLWithPath: $0, isDirectory: true))
             }
@@ -271,6 +353,7 @@ final class ReaderModel: ObservableObject {
 
     func focusFolderTree() {
         sidebar = true
+        libraryDestination = .files
         folderTreeFocus = UUID()
     }
 
@@ -315,12 +398,14 @@ final class ReaderModel: ObservableObject {
         activate(group.tabs[(index + offset + group.tabs.count) % group.tabs.count], in: focusedPane)
     }
 
-    func open(_ location: FileLocation, in pane: Pane? = nil, fragment: String? = nil) {
+    func open(_ location: FileLocation, in pane: Pane? = nil, fragment: String? = nil, inheritSharing: Bool = true) {
         let target = pane ?? focusedPane
         let url = location.url
         guard url != nil else { error = "This file is outside the selected folder."; return }
         for source in Pane.allCases {
             guard let tab = groups[source]?.tabs.first(where: { $0.location == location || (url != nil && $0.location.url == url) }) else { continue }
+            if inheritSharing { inheritCloud(tab) }
+            if inheritSharing, tab.document != nil { recordRecent(location, item: tab.cloudAccess == nil ? nil : tab.cloudItem) }
             if pane != nil, source != target {
                 move(tab, from: source, to: target)
             } else {
@@ -333,12 +418,165 @@ final class ReaderModel: ObservableObject {
             return
         }
         let tab = ReaderTab(location: location)
+        tab.didOpen = { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            self.recordRecent(tab.location, item: tab.cloudAccess == nil ? nil : tab.cloudItem)
+        }
+        if inheritSharing { inheritCloud(tab) }
         tab.pendingFragment = fragment
         var group = groups[target] ?? Group()
         group.tabs.append(tab)
         groups[target] = group
         activate(tab, in: target)
         tab.load()
+    }
+
+    private func recordRecent(_ location: FileLocation, item: CloudItem? = nil) {
+        let value = RecentReading(location: location, cloud: item?.identity, account: item == nil ? nil : cloud.account)
+        recent.removeAll { $0 == value }
+        recent.insert(value, at: 0)
+        recent = Array(recent.prefix(50))
+        if !InstanceMode.isSeparate, let data = try? JSONEncoder().encode(recent) { defaults.set(data, forKey: "recentReadingFiles") }
+    }
+
+    var visibleRecent: [RecentReading] {
+        recent.filter { entry in
+            guard let identity = entry.cloud else { return true }
+            return entry.account == cloud.account && cloud.item(identity.id)?.identity == identity && cloud.item(identity.id)?.state == .active
+        }
+    }
+
+    func openRecent(_ entry: RecentReading) {
+        if let identity = entry.cloud, let item = cloud.item(identity.id), entry.account == cloud.account, item.identity == identity {
+            beginCloudOpen(item, position: cloud.position(item, path: entry.location.path))
+        } else if entry.cloud == nil { open(entry.location) }
+    }
+
+    func beginCloudOpen(_ item: CloudItem, position: CloudPosition? = nil) {
+        guard openingCloudID == nil else { return }
+        openingCloudID = item.id
+        cloudOpenTask = Task {
+            defer { openingCloudID = nil; cloudOpenTask = nil }
+            await openCloud(item, position: position)
+        }
+    }
+
+    func cancelCloudOpen() { cloudOpenTask?.cancel() }
+
+    func keepFile(_ location: FileLocation) {
+        guard !savedFiles.contains(location) else { return }
+        savedFiles.append(location)
+        persistFiles()
+    }
+
+    func removeFile(_ location: FileLocation) {
+        savedFiles.removeAll { $0 == location }
+        persistFiles()
+    }
+
+    private func persistFiles() {
+        if !InstanceMode.isSeparate, let data = try? JSONEncoder().encode(savedFiles) { defaults.set(data, forKey: "savedWorkspaceFiles") }
+    }
+
+    private func inheritCloud(_ tab: ReaderTab) {
+        let peers = [active].compactMap { $0 } + groups.values.flatMap(\.tabs)
+        guard let peer = peers.first(where: {
+            $0.id != tab.id && $0.location.root.pathComponents == tab.location.root.pathComponents &&
+                $0.cloudItem?.tracks(tab.location.path) == true
+        }), !tab.dirty || !peer.cloudReadOnly else { return }
+        tab.cloud = peer.cloud
+        tab.cloudItem = peer.cloudItem
+        tab.cloudReadOnly = peer.cloudReadOnly
+        tab.cloudAccess = peer.cloudAccess
+        if let item = tab.cloudItem, let document = tab.document {
+            var position = tab.readingPosition
+            position.path = tab.location.path
+            position.revision = document.revision
+            tab.readingPosition = position
+            tab.cloud?.recordPosition(item.identity, position: position)
+        }
+    }
+
+    func sendActiveToCloud(folder: Bool = false) {
+        guard let tab = active, !tab.dirty, !tab.loading, !tab.cloudReadOnly else { return }
+        let linked = FileManager.default.isUbiquitousItem(at: tab.location.root.appendingPathComponent(tab.location.path))
+        let alert = NSAlert()
+        alert.messageText = linked ? "Read this iCloud original on your other devices?" : (folder ? "Read this folder on your other devices?" : "Create a reading copy?")
+        alert.informativeText = linked ? "The original stays in iCloud Drive and remains editable. Choose its iCloud folder on another device to grant access." :
+            "A read-only reading copy will be added to iCloud. The original stays in its folder. Later edits to the original do not update this copy."
+        alert.addButton(withTitle: linked ? "Link iCloud Original" : (folder ? "Add Folder with Assets" : "Create Reading Copy"))
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task {
+            do {
+                let item = try await cloud.send(root: tab.location.root, path: tab.location.path, folder: folder, position: tab.readingPosition)
+                tab.cloud = cloud
+                tab.cloudItem = item
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    func openCloud(_ item: CloudItem, position: CloudPosition? = nil, localReview: Bool = false) async {
+        do {
+            if cloud.needsFolder(item) {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.message = "Choose the iCloud folder containing \(item.name)."
+                guard panel.runModal() == .OK, let root = panel.url else { return }
+                do { try await cloud.bind(item, to: root) }
+                catch CloudFailure.bindingChanged {
+                    let alert = NSAlert()
+                    alert.messageText = "Use this document?"
+                    alert.informativeText = "The selected file differs from the shared version. It may have changed since sharing, or this may be a different folder."
+                    alert.addButton(withTitle: "Cancel")
+                    alert.addButton(withTitle: "Use Selected Document")
+                    guard alert.runModal() == .alertSecondButtonReturn else { return }
+                    try await cloud.bind(item, to: root, allowChanged: true)
+                }
+            }
+            let opened: CloudOpened
+            if localReview { opened = try await cloud.openLocalReview(item) }
+            else { opened = try await cloud.open(item) }
+            let position = position ?? opened.position
+            let path = try CloudPaths.relative(position?.sanitized.path ?? item.path)
+            let location = FileLocation(root: opened.access.root, path: path)
+            open(location, inheritSharing: false)
+            guard let tab = active, tab.location == location else { throw CloudFailure.stale }
+            guard !tab.dirty else { throw CloudFailure.message("Save or discard the current draft before continuing from another device.") }
+            tab.cloud = cloud
+            tab.cloudItem = item
+            tab.cloudReadOnly = item.storage == .copy
+            tab.cloudAccess = opened.access
+            tab.resumePosition = position
+            tab.scrollOffset = 0
+            tab.readingPosition = position ?? CloudPosition()
+            tab.load()
+        } catch is CancellationError {
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func continueCloudActivity(_ activity: NSUserActivity) {
+        guard let continuation = CloudContinuation.read(activity) else { return }
+        Task {
+            await cloud.refresh()
+            guard let item = cloud.item(continuation.identity.id), item.identity == continuation.identity, item.state == .active else {
+                error = CloudFailure.stale.localizedDescription
+                return
+            }
+            if item.storage == .linked, let folder = continuation.folder { try? await cloud.bind(item, to: folder) }
+            await openCloud(item, position: continuation.position)
+        }
+    }
+
+    func retireCloudTabs(_ ids: Set<UUID>, all: Bool = false, downloadsOnly: Bool = false) {
+        for (pane, group) in groups {
+            for tab in group.tabs {
+                guard let item = tab.cloudItem, all || ids.contains(item.id) else { continue }
+                if tab.cloudReadOnly && !tab.dirty { close(tab, in: pane) }
+                else if !downloadsOnly { tab.cloudItem = nil; tab.cloud = nil }
+            }
+        }
     }
 
     func dropTab(_ id: UUID, in target: Pane, before anchor: UUID?, createRightPane: Bool = false) {
@@ -374,6 +612,7 @@ final class ReaderModel: ObservableObject {
 
     func close(_ tab: ReaderTab, in pane: Pane) {
         guard var group = groups[pane], tab.leaveDraft() else { return }
+        tab.stopObservation()
         group.remove(tab)
         groups[pane] = group
         updateActive()
@@ -436,7 +675,7 @@ final class ReaderModel: ObservableObject {
         }
     }
 
-    func choose(foldersOnly: Bool = false) {
+    func choose(foldersOnly: Bool = false, keep: Bool = false) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = !foldersOnly
         panel.canChooseDirectories = true
@@ -447,19 +686,20 @@ final class ReaderModel: ObservableObject {
             panel.beginSheetModal(for: window) { [weak self] response in
                 guard let self else { return }
                 defer { openPanels -= 1 }
-                if response == .OK { openURLs(panel.urls) }
+                if response == .OK { openURLs(panel.urls, keep: keep) }
             }
         } else {
             defer { openPanels -= 1 }
-            if panel.runModal() == .OK { openURLs(panel.urls) }
+            if panel.runModal() == .OK { openURLs(panel.urls, keep: keep) }
         }
     }
 
-    func openURLs(_ urls: [URL]) {
+    func openURLs(_ urls: [URL], keep: Bool = false) {
         for url in urls where url.isFileURL {
             let canonical = url.resolvingSymlinksInPath().standardizedFileURL
             do {
                 if try canonical.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+                    libraryDestination = .files
                     addFolder(canonical)
                     continue
                 }
@@ -467,9 +707,10 @@ final class ReaderModel: ObservableObject {
                 let root = folders.map(\.url)
                     .filter { canonical.pathComponents.starts(with: $0.pathComponents) }
                     .max { $0.pathComponents.count < $1.pathComponents.count } ?? parent
-                addFolder(root)
                 let relative = canonical.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
-                open(FileLocation(root: root, path: relative))
+                let location = FileLocation(root: root, path: relative)
+                if keep { keepFile(location); libraryDestination = .files }
+                open(location)
             } catch { self.error = error.localizedDescription }
         }
     }

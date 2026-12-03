@@ -9,6 +9,6 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 // Cache portable bundles; copy them to each native build's staging directory on every invocation.
 execFileSync("npm", ["run", "pack"], { cwd: root, stdio: "inherit" });
 await mkdir(output, { recursive: true });
-for (const name of ["reader", "model-viewer"]) {
+for (const name of ["reader", "model-viewer", "web-import"]) {
   await copyFile(resolve(root, "dist", name, `${name}.js`), resolve(output, `${name}.js`));
 }

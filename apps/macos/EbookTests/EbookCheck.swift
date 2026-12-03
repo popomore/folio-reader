@@ -59,7 +59,7 @@ struct EbookCheck {
         }
         try require(try temporaryFolders() == temporary, "Closing the native EPUB reader leaked extracted files.")
         try require(try Data(contentsOf: root.appendingPathComponent("epub3.epub")) == original, "Native reading changed the EPUB source.")
-        print("Verified EPUB 2/3, Unicode, reading order, TOC, fallback, UTF-16, read-only behavior, safety limits, cleanup, and native WebKit chapter navigation/images.")
+        print("Verified EPUB 2/3, Unicode, reading order, TOC, fallback, UTF-16, read-only behavior, deferred observed changes, draft protection, safety limits, cleanup, and native WebKit chapter navigation/images.")
     }
 
     static func temporaryFolders() throws -> Set<String> {
@@ -98,6 +98,8 @@ struct EbookCheck {
     static func verifyNativeReader(root: URL) async throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
+        try await verifyReaderPermissions(root: root)
+        try await verifyObservedEditing(root: root)
         let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 860, height: 680),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -161,6 +163,67 @@ struct EbookCheck {
         try require((y as? Double ?? 0) > 400, "Switching workspace tabs lost the EPUB scroll position.")
         window.setContentSize(NSSize(width: 380, height: 500))
         _ = try await webView(in: host, containing: "First chapter")
+    }
+
+    @MainActor
+    static func verifyReaderPermissions(root: URL) async throws {
+        for (name, protected) in [("reading-copy.md", true), ("editable-original.md", false)] {
+            let file = root.appendingPathComponent(name)
+            let original = Data("# Original fixture\n".utf8)
+            let changed = "# Changed fixture\n"
+            try original.write(to: file)
+            let tab = ReaderTab(location: FileLocation(root: root, path: name))
+            tab.cloudReadOnly = protected
+            tab.load()
+            let deadline = Date().addingTimeInterval(10)
+            while tab.loading, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            try require(!tab.loading && tab.document?.source == String(decoding: original, as: UTF8.self),
+                        "The native reader could not load its isolated Markdown fixture.")
+            tab.setMode(.source)
+            tab.draft = changed
+            if protected {
+                try require(!tab.canEdit && !tab.editing && !tab.save(), "Reading copies must reject edits and saves.")
+                try require(try Data(contentsOf: file) == original, "Reading a protected copy changed its file.")
+            } else {
+                try require(tab.canEdit && tab.editing && tab.save(), "An editable original must remain editable.")
+                try require(try String(contentsOf: file, encoding: .utf8) == changed, "The native reader did not save the editable fixture.")
+            }
+        }
+    }
+
+    @MainActor
+    static func verifyObservedEditing(root: URL) async throws {
+        let file = root.appendingPathComponent("observed-original.md")
+        try Data("# Original content\n".utf8).write(to: file)
+        let tab = ReaderTab(location: FileLocation(root: root, path: file.lastPathComponent))
+        @MainActor func finishLoading() async throws {
+            let deadline = Date().addingTimeInterval(10)
+            while tab.loading, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            try require(!tab.loading && tab.document != nil, "The observed native fixture did not finish loading.")
+        }
+        tab.load()
+        try await finishLoading()
+        tab.setMode(.source)
+        try Data("# External content\n".utf8).write(to: file)
+        tab.observedFileChanged(nil)
+        try require(tab.editing && tab.draft == "# Original content\n", "Observation replaced an active editor.")
+        try require(tab.leaveDraft(), "An unchanged editor could not return to reading.")
+        try await finishLoading()
+        try require(tab.document?.source == "# External content\n", "Leaving an unchanged editor must display the external change.")
+
+        tab.setMode(.source)
+        tab.draft = "# Keep my unsaved draft\n"
+        try Data("# Another external change\n".utf8).write(to: file)
+        tab.observedFileChanged(nil)
+        try require(tab.draft == "# Keep my unsaved draft\n" && tab.error != nil, "An observed change must preserve an unsaved draft.")
+        tab.draft = tab.document?.source ?? ""
+        try require(tab.leaveDraft(), "Undoing the draft must permit deferred revalidation.")
+        try await finishLoading()
+        try require(tab.document?.source == "# Another external change\n", "Undoing a draft lost the pending external change.")
+        try Data("# Changed in reading mode\n".utf8).write(to: file)
+        tab.observedFileChanged(nil)
+        try await finishLoading()
+        try require(tab.document?.source == "# Changed in reading mode\n", "Reading-mode observation must still reload immediately.")
     }
 
     @MainActor

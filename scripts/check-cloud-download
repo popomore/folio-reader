@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$#" -lt 2 || "$#" -gt 3 ]]; then
+  echo 'Usage: scripts/check-cloud-download CLOUD_ROOT GENERATION_DIRECTORY [--evict]' >&2
+  exit 2
+fi
+cd "$(dirname "$0")/.."
+mkdir -p .build/cloud-download-check
+binary="$PWD/.build/cloud-download-check/check"
+xcrun swiftc -swift-version 6 -warnings-as-errors -parse-as-library \
+  apps/shared/CloudModels.swift apps/shared/CloudFiles.swift apps/macos/CloudTests/CloudDownloadCheck.swift \
+  -o "$binary"
+python3 - "$binary" "$@" <<'PY'
+import subprocess
+import sys
+
+try:
+    result = subprocess.run(sys.argv[1:], timeout=60)
+except subprocess.TimeoutExpired:
+    sys.exit('Cloud download check timed out after 60 seconds.')
+sys.exit(result.returncode)
+PY

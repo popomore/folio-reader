@@ -30,7 +30,7 @@ export default defineConfig({
     },
   },
   // Separate output folders let the self-contained IIFEs build without a clean race.
-  pack: ["reader", "model-viewer", "model-checks"].map((name) => ({
+  pack: ["reader", "model-viewer", "model-checks", "web-import"].map((name) => ({
     entry: { [name]: `${name}.js` },
     outDir: `dist/${name}`,
     clean: true,
