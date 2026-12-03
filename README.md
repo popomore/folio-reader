@@ -108,6 +108,20 @@ By default, `folio` and `folio preview` start a separate Folio process with an i
 
 To use Raycast, add [integrations/raycast](integrations/raycast) to its Script Commands and run **Preview in Folio**.
 
+## Agent skill
+
+Install [Folio for macOS](#install-on-macos), then add the [`folio` skill](skills/folio/SKILL.md) to your agent.
+
+```sh
+npx skills add popomore/folio-reader --skill folio
+```
+
+Add `--global` to make the skill available across projects. Ask your agent to
+open a local file in Folio, or invoke `$folio` in Codex. The skill uses Folio by
+default for native previews of images, PDFs, Markdown, text, audio, video, and
+3D models. One file opens in a floating preview, and multiple files open in the
+Folio workspace.
+
 ## Build macOS from source
 
 Use an Apple Silicon Mac with Xcode 27.2 and the Rust and Node toolchains pinned in the repository.
