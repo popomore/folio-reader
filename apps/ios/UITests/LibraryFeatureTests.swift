@@ -113,7 +113,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
         app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
-        chooseFolioShareActivity()
+        chooseFolioShareActivity(fromExpandedList: true)
         let save = app.buttons["save-to-folio"]
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["https://example.invalid/article"].waitForExistence(timeout: 10))
@@ -208,26 +208,38 @@ final class LibraryFeatureTests: XCTestCase {
         add(geometry)
     }
 
-    private func chooseFolioShareActivity() {
+    private func chooseFolioShareActivity(fromExpandedList: Bool = false) {
         let folio = NSPredicate(format: "label == %@", "Folio")
         let more = NSPredicate(format: "label IN %@", ["More", "更多"])
         func activity(_ predicate: NSPredicate) -> XCUIElement? {
             let candidates = app.cells.matching(predicate).allElementsBoundByIndex
+                + app.cells.containing(predicate).allElementsBoundByIndex
                 + app.buttons.matching(predicate).allElementsBoundByIndex
-            return candidates.first { $0.isHittable }
+            for item in candidates {
+                let icon = item.images["activityImageView"].firstMatch
+                if icon.exists && icon.isHittable { return icon }
+                if item.isHittable { return item }
+            }
+            return nil
         }
-        let initialDeadline = Date().addingTimeInterval(15)
-        while Date() < initialDeadline {
-            if let item = activity(folio) { item.tap(); return }
-            if let item = activity(more) { item.tap(); break }
+        let save = app.buttons["save-to-folio"]
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
+            if save.exists { return }
+            if (!fromExpandedList || app.otherElements["AppsView"].exists), let item = activity(folio) {
+                item.tap()
+                if save.waitForExistence(timeout: 5) { return }
+            } else if let item = activity(more) {
+                item.tap()
+            }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        let expandedDeadline = Date().addingTimeInterval(15)
-        while Date() < expandedDeadline {
-            if let item = activity(folio) { item.tap(); return }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-        XCTFail("A visible Folio activity was not available in the system share sheet.")
+        screenshot("Folio share activity did not open")
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "System share sheet hierarchy"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        XCTFail("Folio's share extension did not open from the system share sheet.")
     }
 
     private func sample() {
