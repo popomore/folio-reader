@@ -51,8 +51,20 @@ struct Heading: Decodable, Identifiable, Sendable {
 
 struct Document: Decodable, Sendable {
     struct Preview: Decodable, Sendable {
+        struct Table: Codable, Equatable, Sendable {
+            let columns: [String]
+            let rows: [[String]]
+            let truncated: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case columns, truncated
+                case rows = "tableRows"
+            }
+        }
+
         let html: String
         let headings: [Heading]
+        let table: Table?
     }
 
     let kind: FileKind

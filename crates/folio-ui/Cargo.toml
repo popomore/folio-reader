@@ -1,0 +1,23 @@
+[package]
+name = "folio-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+folio-bridge = { path = "../folio-bridge" }
+nsh-core = "=0.8.0"
+nsh-base = { version = "=0.8.0", default-features = false }
+nsh-platform-macos = { version = "=0.8.0", default-features = false }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSImageView"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["sync"] }
+
+[target.'cfg(target_os = "ios")'.dev-dependencies]
+nsh-core = "=0.8.0"
+nsh-platform-ios = { version = "=0.8.0", default-features = false }

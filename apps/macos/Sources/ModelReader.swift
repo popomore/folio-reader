@@ -10,10 +10,13 @@ struct ModelReader: View {
 
     var body: some View {
         ZStack {
-            ModelWeb(file: file, scheme: colorScheme == .dark ? "dark" : "light",
-                     theme: ThemeStore.shared[colorScheme == .dark ? .dark : .light]) { state, failure in
-                self.state = state
-                self.failure = failure
+            Group {
+                if file.pathExtension.lowercased() == "stl", let resources = CanvasMeshModelPreview.bundledResources {
+                    CanvasMeshModelPreview(file: file, resources: resources, changed: update)
+                } else {
+                    ModelWeb(file: file, scheme: colorScheme == .dark ? "dark" : "light",
+                             theme: ThemeStore.shared[colorScheme == .dark ? .dark : .light], changed: update)
+                }
             }
             .opacity(failure == nil ? 1 : 0)
             if state == "loading" { ProgressView("Opening 3D model…").controlSize(.small) }
@@ -25,6 +28,10 @@ struct ModelReader: View {
                 }
             }
         }
+    }
+    private func update(_ state: String, _ failure: String?) {
+        self.state = state
+        self.failure = failure
     }
 }
 

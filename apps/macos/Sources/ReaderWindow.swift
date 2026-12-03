@@ -51,7 +51,7 @@ struct ReaderWindow: View {
                                     offset: $outlineOffset) { movement in
                             outlineWidth = WorkspaceColumns.clamp(outlineWidth + movement, to: WorkspaceColumns.outlineWidths)
                         } reset: { outlineWidth = WorkspaceColumns.defaultOutline }
-                        Inspector(tab: model.active, width: columns.outline)
+                        Inspector(tab: model.active)
                             .frame(width: columns.outline, height: contentHeight)
                             .clipped()
                     }
@@ -328,7 +328,9 @@ struct TabDocument: View {
                 Button("Reload from Disk", action: tab.load)
             }
         } else if let document = tab.document, let file = tab.location.url {
-            if let preview = tab.preview {
+            if !tab.finding, let table = tab.preview?.table, !table.columns.isEmpty {
+                NativeTablePreview(table: table, tab: tab)
+            } else if let preview = tab.preview {
                 ReaderWeb(tab: tab, follow: follow, root: tab.location.root, path: tab.location.path,
                           html: preview.html, appearance: appearance, theme: theme)
             } else if document.kind == .ebook {
@@ -345,6 +347,41 @@ struct TabDocument: View {
                               initialPosition: tab.readingPosition, positionChanged: tab.updateReadingPosition)
             }
         }
+    }
+}
+
+private struct NativeTablePreview: View {
+    private struct Snapshot: Encodable, Equatable {
+        let columns: [String]
+        let tableRows: [[String]]
+        let truncated: Bool
+        let tableScrollRow: Int?
+        let tableScrollProgress: Double
+    }
+
+    let table: Document.Preview.Table
+    let tab: ReaderTab
+    @State private var initialPosition: CloudPosition
+
+    init(table: Document.Preview.Table, tab: ReaderTab) {
+        self.table = table
+        self.tab = tab
+        _initialPosition = State(initialValue: (tab.resumePosition ?? tab.readingPosition).sanitized)
+    }
+
+    var body: some View {
+        NativeShellSurface(region: .table, state: Snapshot(
+            columns: table.columns, tableRows: table.rows, truncated: table.truncated,
+            tableScrollRow: initialPosition.tableRow, tableScrollProgress: initialPosition.progress
+        )) { action, _ in
+            guard action.name == "table_position", let row = action.tableRow,
+                  let progress = action.progress, progress.isFinite else { return }
+            tab.resumePosition = nil
+            if tab.readingPosition.tableRow != row || tab.readingPosition.progress != progress {
+                tab.updateReadingPosition(CloudPosition(progress: progress, tableRow: row))
+            }
+        }
+        .accessibilityLabel("Data Table")
     }
 }
 
@@ -380,6 +417,7 @@ private struct PaneFocus: NSViewRepresentable {
 struct StatusBar: View {
     static let height: CGFloat = 30
 
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: ReaderModel
     let splitDirection: ReaderSplitStyle.Direction
 
@@ -401,18 +439,25 @@ struct StatusBar: View {
         .accessibilityLabel("Status Bar")
     }
 
+    private struct WorkspaceState: Encodable, Equatable {
+        let dark: Bool
+        let sidebar: Bool
+        let gitAvailable: Bool
+        let showingGit: Bool
+    }
+
     private var workspaceControls: some View {
-        HStack(spacing: 4) {
-            iconButton(model.sidebar ? "Hide Folder Tree" : "Show Folder Tree", selected: model.sidebar,
-                       action: { model.sidebar.toggle() }) {
-                WorkspaceIcon.folderTree
+        NativeShellSurface(region: .status, state: WorkspaceState(
+            dark: colorScheme == .dark, sidebar: model.sidebar,
+            gitAvailable: model.gitLocation != nil, showingGit: model.showingGit
+        )) { action, _ in
+            switch action.name {
+            case "toggle_sidebar": model.sidebar.toggle()
+            case "toggle_git" where model.gitLocation != nil: model.showingGit.toggle()
+            default: break
             }
-            iconButton(model.showingGit ? "Back to Reading" : "Open Git View", selected: model.showingGit,
-                       action: { model.showingGit.toggle() }) {
-                Image(systemName: "arrow.triangle.branch")
-            }
-            .disabled(model.gitLocation == nil)
         }
+        .frame(width: model.showingGit ? 142 : 96, height: Self.height)
     }
 
     private var readingControls: some View {

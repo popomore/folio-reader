@@ -189,7 +189,7 @@ final class EbookContents: Sendable {
             url.host = "files"
             url.path = "/" + path
             let source = "<img alt=\"Book illustration\" src=\"\(url.url!.absoluteString.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;"))\">"
-            preview = Document.Preview(html: source, headings: [])
+            preview = Document.Preview(html: source, headings: [], table: nil)
         } else {
             let encoding: String.Encoding = bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) ? .utf16 : .utf8
             guard let source = String(data: bytes, encoding: encoding) else {

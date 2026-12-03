@@ -128,11 +128,39 @@ private struct ImageReader: View {
 private struct MediaReader: View {
     let file: URL
     @State private var player: AVPlayer?
+    @State private var failure: String?
+
     var body: some View {
-        VideoPlayer(player: player)
-            .accessibilityLabel("Media Player")
-            .onAppear { player = AVPlayer(url: file) }
-            .onDisappear { player?.pause(); player = nil }
+        Group {
+            if let failure {
+                ContentUnavailableView("Can’t play this file", systemImage: "exclamationmark.circle",
+                                       description: Text(failure))
+            } else if let player {
+                VideoPlayer(player: player).accessibilityLabel("Media Player")
+            } else {
+                ProgressView("Opening media…")
+            }
+        }
+        .task(id: file) {
+            player?.pause()
+            player = nil
+            failure = nil
+            let asset = AVURLAsset(url: file)
+            do {
+                let playable = try await asset.load(.isPlayable)
+                try Task.checkCancellation()
+                if playable {
+                    player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                } else {
+                    failure = "The installed iOS media decoders couldn’t play this format."
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
+        .onDisappear { player?.pause(); player = nil }
     }
 }
 

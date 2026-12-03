@@ -2,7 +2,7 @@ use crate::{Document, Error, FileKind, Revision, document};
 use serde::Serialize;
 use std::{
     fs,
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     sync::Mutex,
 };
@@ -109,7 +109,11 @@ impl Workspace {
         let kind = FileKind::from_path(&resolved);
         let mut document = Document::new(kind, metadata.len());
         if kind.has_text() {
-            let bytes = read_text_bytes(&resolved)?;
+            let file = fs::File::open(&resolved)?;
+            if is_transport_stream(&resolved, &file)? {
+                return Ok(Document::new(FileKind::Video, metadata.len()));
+            }
+            let bytes = read_file(&file)?;
             document.load_text(&bytes, &resolved)?;
             if kind.editable() && resolved == self.root.join(path) {
                 document.revision = Some(Revision::of(&bytes));
@@ -160,6 +164,9 @@ impl Workspace {
                 return Err(Error::Conflict);
             }
         }
+        if is_transport_stream(&target, &original_file)? {
+            return Err(Error::ReadOnly);
+        }
         let original = read_file(&original_file)?;
         if Revision::of(&original) != *expected {
             return Err(Error::Conflict);
@@ -192,6 +199,35 @@ impl Workspace {
         file.persist(target).map_err(|failure| failure.error)?;
         Ok(Revision::of(&bytes))
     }
+}
+
+fn is_transport_stream(path: &Path, mut file: &fs::File) -> Result<bool, Error> {
+    if !path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("ts"))
+    {
+        return Ok(false);
+    }
+    const PACKET_BYTES: usize = 188;
+    const PROBE_BYTES: usize = 2 * PACKET_BYTES + 5;
+    let mut header = Vec::with_capacity(PROBE_BYTES);
+    file.take(PROBE_BYTES as u64).read_to_end(&mut header)?;
+    // Check three packet headers. Text can contain the same sync bytes,
+    // and a transport stream can start with text payload bytes.
+    let transport = header.len() == PROBE_BYTES
+        && header.chunks(PACKET_BYTES).all(|packet| {
+            packet[0] == 0x47
+                && match (packet[3] >> 4) & 0b11 {
+                    0b01 => true,
+                    0b10 => packet[4] == 183,
+                    0b11 => packet[4] <= 182,
+                    _ => false,
+                }
+        });
+    if !transport {
+        file.seek(SeekFrom::Start(0))?;
+    }
+    Ok(transport)
 }
 
 fn read_text_bytes(path: &Path) -> Result<Vec<u8>, Error> {

@@ -8,7 +8,7 @@ repository.workspace = true
 publish = false
 
 [lib]
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
 
 [features]
 default = ["git"]

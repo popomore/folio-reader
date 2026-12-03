@@ -211,6 +211,17 @@ final class RendererTests: XCTestCase {
             arguments: CloudReadingScript.arguments(changed, revision: "new-revision"), in: nil, contentWorld: .page)
         let heading = try await waitForScript("Math.abs(document.getElementById('part-40').getBoundingClientRect().top) < 5", in: web)
         XCTAssertTrue(heading)
+
+        let rows = (0..<120).map { "<tr><td>Row \($0)</td></tr>" }.joined()
+        web.loadHTMLString("<style>td{height:32px}</style><article><div class='table-scroll'><table><tbody>\(rows)</tbody></table></div></article>", baseURL: nil)
+        let tableReady = try await waitForScript("document.querySelectorAll('tbody tr').length === 120 && typeof window.folioReadingLocation === 'function'", in: web)
+        XCTAssertTrue(tableReady)
+        guard tableReady else { return }
+        let tablePosition = CloudPosition(progress: 0.2, tableRow: 75)
+        _ = try await web.callAsyncJavaScript("window.folioResumeReading(position, sameRevision)",
+            arguments: CloudReadingScript.arguments(tablePosition, revision: nil), in: nil, contentWorld: .page)
+        let restoredRow = try await waitForScript("window.folioReadingLocation().tableRow === 75", in: web)
+        XCTAssertTrue(restoredRow, "CSV and TSV previews should restore the native table's row in WebKit.")
     }
 
     func testNativePDFRestoresAndReportsThePage() async throws {
