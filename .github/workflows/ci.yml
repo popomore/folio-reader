@@ -11,8 +11,28 @@ concurrency:
   group: folio-ci-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      # Stable promotion reuses full main push CI for the exact tested SHA.
+      ci: ${{ github.event_name == 'push' && '["release-tools","rust","macos","ios"]' || steps.scope.outputs.ci }}
+      release: ${{ steps.scope.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: popomore/github-actions/change-scope@c6942038f091cae8b32046b46130a498787cfb7f # PR #5
+        id: scope
+        with:
+          ci-config: .github/change-scope.json
+          manifest: .release/units/folio.json
+
   release-tools:
     name: Release automation
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.ci), 'release-tools')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -30,6 +50,8 @@ jobs:
           python3 -m unittest discover -s scripts/tests -v
   rust:
     name: Rust
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.ci), 'rust')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,6 +68,8 @@ jobs:
           cargo test --locked -p folio-core --no-default-features
           cargo test --locked -p folio-bridge --no-default-features
   macos:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.ci), 'macos')
     runs-on: xcode-27
     timeout-minutes: 20
     env:
@@ -129,6 +153,8 @@ jobs:
           scripts/check-consumer
   ios:
     name: iOS
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.ci), 'ios')
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -165,18 +191,23 @@ jobs:
           retention-days: 7
   gate:
     name: CI gate
-    needs: [rust, macos, ios, release-tools]
+    needs: [changes, rust, macos, ios, release-tools]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/ci-gate.yml
     with:
+      scope-result: ${{ needs.changes.result }}
+      selected: ${{ needs.changes.outputs.ci }}
       rust: ${{ needs.rust.result }}
       macos: ${{ needs.macos.result }}
       ios: ${{ needs.ios.result }}
       release-tools: ${{ needs.release-tools.result }}
   tag:
     name: Tag macOS Preview
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
-    needs: gate
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !github.event.repository.private &&
+      contains(fromJSON(needs.changes.outputs.release), 'folio')
+    needs: [changes, gate]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

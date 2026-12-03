@@ -40,6 +40,10 @@ failed runs, other workflows, mismatched commits, and stale branch tips cannot
 start a new release. Wait for `main` CI to pass before promoting; an untested
 promotion stops before building or signing.
 
+Successful `main` push CI also uses the [Folio release manifest](../.release/units/folio.json)
+to select Preview candidates. The Preview planner decides whether to create
+or recover a tag for the tested source.
+
 The stable workflow saves the semantic version, English notes, source SHA, and
 CI run ID as a release plan. If no release is needed, it skips signing and
 publication. Otherwise it signs and notarizes the app and DMG, signs the Sparkle
