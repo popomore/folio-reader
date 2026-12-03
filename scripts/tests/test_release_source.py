@@ -22,7 +22,7 @@ class SourceTests(unittest.TestCase):
         self.sha = "a" * 40
         self.repo = "example/folio"
         self.run = {"id": 41, "workflow_id": 7, "path": ".github/workflows/ci.yml", "event": "push",
-                    "status": "completed", "conclusion": "success", "head_branch": "release", "head_sha": self.sha,
+                    "status": "completed", "conclusion": "success", "head_branch": "main", "head_sha": self.sha,
                     "repository": {"full_name": self.repo}, "head_repository": {"full_name": self.repo}}
 
     def test_exact_successful_push_is_admitted(self):
@@ -30,7 +30,7 @@ class SourceTests(unittest.TestCase):
 
     def test_spoofed_workflow_branch_repository_or_result_is_rejected(self):
         for key, value in {"workflow_id": 8, "path": ".github/workflows/other.yml", "event": "pull_request",
-                           "status": "in_progress", "conclusion": "failure", "head_branch": "main", "head_sha": "bad",
+                           "status": "in_progress", "conclusion": "failure", "head_branch": "release", "head_sha": "bad",
                            "repository": {"full_name": "fork/folio"}, "head_repository": {"full_name": "fork/folio"}}.items():
             with self.subTest(key=key):
                 run = copy.deepcopy(self.run)
@@ -56,6 +56,74 @@ class SourceTests(unittest.TestCase):
             source.main()
         dispatch.assert_called_once_with(["gh", "workflow", "run", "release-stable.yml", "--repo", self.repo,
                                           "--ref", "release", "--field", "ci-run-id=41"], check=True)
+
+    def test_promotion_discovers_main_ci_without_running_tests_again(self):
+        responses = {f"repos/{self.repo}/actions/workflows/ci.yml": {"id": 7},
+                     f"repos/{self.repo}/git/ref/heads/release": {"object": {"sha": self.sha}},
+                     f"repos/{self.repo}/actions/workflows/ci.yml/runs?head_sha={self.sha}&event=push&branch=main&per_page=100":
+                         {"workflow_runs": [{**self.run, "conclusion": "failure"}, self.run]},
+                     f"repos/{self.repo}/actions/runs/41": self.run}
+        with patch.dict(source.os.environ, {"GITHUB_REPOSITORY": self.repo}), \
+                patch("sys.argv", ["release-source.py", "--dispatch", "--source-sha", self.sha]), \
+                patch.object(source, "gh", side_effect=responses.__getitem__), \
+                patch.object(source.subprocess, "run") as dispatch:
+            source.main()
+        dispatch.assert_called_once_with(["gh", "workflow", "run", "release-stable.yml", "--repo", self.repo,
+                                          "--ref", "release", "--field", "ci-run-id=41"], check=True)
+
+    def test_promotion_rejects_untested_foreign_or_stale_sources(self):
+        query = f"repos/{self.repo}/actions/workflows/ci.yml/runs?head_sha={self.sha}&event=push&branch=main&per_page=100"
+        for runs in [[], [{**self.run, "conclusion": "failure"}],
+                     [{**self.run, "event": "pull_request"}], [{**self.run, "head_branch": "release"}],
+                     [{**self.run, "head_sha": "b" * 40}],
+                     [{**self.run, "workflow_id": 8}], [{**self.run, "id": "41"}],
+                     [{**self.run, "repository": {"full_name": "fork/folio"}}],
+                     [{**self.run, "head_repository": {"full_name": "fork/folio"}}]]:
+            responses = {f"repos/{self.repo}/actions/workflows/ci.yml": {"id": 7},
+                         f"repos/{self.repo}/git/ref/heads/release": {"object": {"sha": self.sha}},
+                         query: {"workflow_runs": runs}}
+            with self.subTest(runs=runs), \
+                    patch.dict(source.os.environ, {"GITHUB_REPOSITORY": self.repo}), \
+                    patch("sys.argv", ["release-source.py", "--dispatch", "--source-sha", self.sha]), \
+                    patch.object(source, "gh", side_effect=responses.__getitem__), \
+                    patch.object(source.subprocess, "run") as dispatch:
+                with self.assertRaisesRegex(ValueError, "successful main push CI"):
+                    source.main()
+                dispatch.assert_not_called()
+        with patch.dict(source.os.environ, {"GITHUB_REPOSITORY": self.repo}), \
+                patch("sys.argv", ["release-source.py", "--dispatch", "--source-sha", self.sha]), \
+                patch.object(source, "gh", side_effect=lambda path: {"object": {"sha": "b" * 40}}), \
+                patch.object(source.subprocess, "run") as dispatch:
+            with self.assertRaisesRegex(ValueError, "promotion"):
+                source.main()
+            dispatch.assert_not_called()
+
+    def test_discovery_rechecks_the_run_and_branch_before_dispatch(self):
+        for changed in ["run", "branch"]:
+            tip_reads = 0
+
+            def response(path):
+                nonlocal tip_reads
+                if path.endswith("/git/ref/heads/release"):
+                    tip_reads += 1
+                    sha = "b" * 40 if changed == "branch" and tip_reads > 1 else self.sha
+                    return {"object": {"sha": sha}}
+                if path.endswith("/actions/workflows/ci.yml"):
+                    return {"id": 7}
+                if "/runs?" in path:
+                    return {"workflow_runs": [self.run]}
+                if path.endswith("/actions/runs/41"):
+                    return {**self.run, "conclusion": "failure"} if changed == "run" else self.run
+                raise AssertionError(path)
+
+            with self.subTest(changed=changed), \
+                    patch.dict(source.os.environ, {"GITHUB_REPOSITORY": self.repo}), \
+                    patch("sys.argv", ["release-source.py", "--dispatch", "--source-sha", self.sha]), \
+                    patch.object(source, "gh", side_effect=response), \
+                    patch.object(source.subprocess, "run") as dispatch:
+                with self.assertRaises(ValueError):
+                    source.main()
+                dispatch.assert_not_called()
 
     def test_source_output_and_tag_dispatch_rejection(self):
         with tempfile.TemporaryDirectory() as directory:
