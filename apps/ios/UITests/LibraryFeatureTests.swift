@@ -20,12 +20,12 @@ final class LibraryFeatureTests: XCTestCase {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses bottom tabs.")
         sample()
         tapFile("Welcome.md")
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         app.tabBars.buttons["Recent"].tap()
         XCTAssertTrue(app.buttons["recent-Welcome.md"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["recent-Field Notes.md"].exists)
         app.buttons["recent-Welcome.md"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         app.tabBars.buttons["Files"].tap()
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 10))
         back()
@@ -63,12 +63,12 @@ final class LibraryFeatureTests: XCTestCase {
         let readme = app.buttons["zip:Read Me.md"]
         reveal(readme)
         readme.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Inside the ZIP"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["Inside the ZIP"].waitForExistence(timeout: documentTimeout))
         XCTAssertFalse(app.buttons["Edit Document"].exists)
         let link = app.webViews.links["Open the table"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         link.tap()
-        XCTAssertTrue(app.webViews.staticTexts["ZIP preview"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["ZIP preview"].waitForExistence(timeout: documentTimeout))
         screenshot("Read-only linked CSV inside ZIP")
         app.buttons["Done"].tap()
         let search = app.textFields["search-zip"]
@@ -86,7 +86,7 @@ final class LibraryFeatureTests: XCTestCase {
         app.launchEnvironment["FOLIO_UI_TEST_SHARED_INBOX"] = "1"
         sample()
         tapFile("Welcome.md")
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity()
@@ -101,7 +101,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 30), .completed)
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         screenshot("Shared file received after relaunch")
     }
 
@@ -110,7 +110,7 @@ final class LibraryFeatureTests: XCTestCase {
         app.launchEnvironment["FOLIO_UI_TEST_SHARE_URL"] = "https://example.invalid/article"
         sample()
         tapFile("Welcome.md")
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity(fromExpandedList: true)
@@ -150,7 +150,7 @@ final class LibraryFeatureTests: XCTestCase {
         app.launchEnvironment["FOLIO_UI_TEST_SHARE_URL"] = "https://example.invalid/article"
         sample()
         tapFile("Welcome.md")
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity()
@@ -211,10 +211,10 @@ final class LibraryFeatureTests: XCTestCase {
     private func chooseFolioShareActivity(fromExpandedList: Bool = false) {
         let folio = NSPredicate(format: "label == %@", "Folio")
         let more = NSPredicate(format: "label IN %@", ["More", "更多"])
-        func activity(_ predicate: NSPredicate) -> XCUIElement? {
-            let candidates = app.cells.matching(predicate).allElementsBoundByIndex
-                + app.cells.containing(predicate).allElementsBoundByIndex
-                + app.buttons.matching(predicate).allElementsBoundByIndex
+        func activity(_ predicate: NSPredicate, in container: XCUIElement) -> XCUIElement? {
+            let candidates = container.cells.matching(predicate).allElementsBoundByIndex
+                + container.cells.containing(predicate).allElementsBoundByIndex
+                + container.buttons.matching(predicate).allElementsBoundByIndex
             for item in candidates {
                 let icon = item.images["activityImageView"].firstMatch
                 if icon.exists && icon.isHittable { return icon }
@@ -222,26 +222,42 @@ final class LibraryFeatureTests: XCTestCase {
             }
             return nil
         }
+        func fail(_ message: String) {
+            screenshot("Folio share activity did not open")
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "System share sheet hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+            XCTFail(message)
+        }
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        let expandedList = app.otherElements["AppsView"].firstMatch
         let save = app.buttons["save-to-folio"]
+        // The remote system service can start after the host sheet is already present.
+        guard sheet.cells["shareCell"].firstMatch.waitForExistence(timeout: 60) else {
+            fail("The system share sheet did not finish loading its activities.")
+            return
+        }
         let deadline = Date().addingTimeInterval(30)
+        var openedExpandedList = false
         while Date() < deadline {
             if save.exists { return }
-            if (!fromExpandedList || app.otherElements["AppsView"].exists), let item = activity(folio) {
+            let isExpanded = expandedList.exists
+            let container = isExpanded ? expandedList : sheet
+            if (!fromExpandedList || isExpanded), let item = activity(folio, in: container) {
                 item.tap()
-                let remaining = deadline.timeIntervalSinceNow
-                if remaining <= 0 { break }
-                if save.waitForExistence(timeout: min(5, remaining)) { return }
-            } else if let item = activity(more) {
+                // Wait for the extension instead of tapping activities behind its loading view.
+                if !save.waitForExistence(timeout: 30) {
+                    fail("Folio's share extension did not open after selecting its activity.")
+                }
+                return
+            } else if !openedExpandedList && !isExpanded, let item = activity(more, in: sheet) {
                 item.tap()
+                openedExpandedList = true
             }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        screenshot("Folio share activity did not open")
-        let hierarchy = XCTAttachment(string: app.debugDescription)
-        hierarchy.name = "System share sheet hierarchy"
-        hierarchy.lifetime = .keepAlways
-        add(hierarchy)
-        XCTFail("Folio's share extension did not open from the system share sheet.")
+        fail("Folio's activity was not available in the system share sheet.")
     }
 
     private func sample() {
@@ -265,7 +281,7 @@ final class LibraryFeatureTests: XCTestCase {
     private func back() { app.navigationBars.buttons["BackButton"].firstMatch.tap() }
     private func assertModel() {
         let status = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "triangle")).firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 30), "The model must finish rendering.")
+        XCTAssertTrue(status.waitForExistence(timeout: documentTimeout), "The model must finish rendering.")
     }
     private func reveal(_ element: XCUIElement) {
         _ = element.waitForExistence(timeout: 5)

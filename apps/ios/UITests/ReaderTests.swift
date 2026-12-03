@@ -1,10 +1,12 @@
 import XCTest
 import UIKit
 
+// Allow cold WebKit and accessibility startup, matching the native renderer checks.
+let documentTimeout: TimeInterval = 60
+
 @MainActor
 final class ReaderTests: XCTestCase {
     private var app: XCUIApplication!
-    private let documentTimeout: TimeInterval = 60
 
     override func setUp() {
         continueAfterFailure = false
