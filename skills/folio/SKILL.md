@@ -18,6 +18,11 @@ requests, use tools that can inspect the source.
 - Pass verified local paths as separate quoted arguments, preferably absolute
   paths. Supply the path when the file is known. Preview with no path opens
   Folio's file picker.
+- For an unfamiliar file type, check `folio supports -- "$file"` if the
+  installed command lists `supports` in `--help`. It prints the recognized
+  type or exits with status 1 for an unsupported name. Report an unsupported
+  format to the user. Actual rendering depends on the file contents and
+  available decoders.
 - Open a supported original or a prepared local result, including extracted
   `.txt` or `.md`, rendered pages, frames, and clips. For a format or codec
   error, report it and use a compatible copy when available.

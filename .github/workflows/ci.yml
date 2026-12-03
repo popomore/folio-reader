@@ -101,6 +101,15 @@ jobs:
           cli="$app/Contents/Helpers/folio"
           "$cli" --help
           test "$("$cli" --version)" = "$(plutil -extract CFBundleShortVersionString raw "$info")"
+          test "$("$cli" supports -- "-Notes Pack.ZIP")" = archive
+          test "$("$cli" supports "activity.vl.json")" = vega
+          test "$("$cli" supports "README")" = text
+          status=0
+          "$cli" supports "file.unsupported-folio-format" || status=$?
+          test "$status" -eq 1
+          status=0
+          "$cli" supports || status=$?
+          test "$status" -eq 2
           status=0
           "$cli" --unknown || status=$?
           test "$status" -eq 2

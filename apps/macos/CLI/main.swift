@@ -3,12 +3,14 @@ import AppKit
 private let help = """
 Usage: folio [--app APP] [--reuse] [open] [--] [PATH ...]
        folio [--app APP] [--reuse] preview [--] [FILE]
+       folio supports [--] FILE
        folio [--app APP] install
        folio [--app APP] --version
        folio --help
 
   open      Open files or folders in the workspace. Defaults to the current directory.
   preview   Open a file in the preview window. Omit FILE to choose one in Folio.
+  supports  Print the recognized type for a file name, or exit 1 if unsupported.
   install   Install or repair the Folio link in ~/.local/bin.
   --app     Use a specific Folio .app bundle. Overrides FOLIO_APP.
   --reuse   Use a running Folio process if available.
@@ -29,7 +31,7 @@ private struct Failure: Error {
 }
 
 private enum Command: String {
-    case open, preview, install
+    case open, preview, supports, install
     case version = "--version"
 }
 
@@ -151,12 +153,23 @@ private func run() async throws {
     } else if let flag = arguments.first(where: { $0.hasPrefix("-") }) {
         throw Failure("Unknown option \(flag). Use -- before a path starting with -.", status: 2)
     }
-    if let instanceOverride, command == .install || command == .version {
+    if let instanceOverride, let command, command != .open, command != .preview {
         let option = instanceOverride ? "--new-instance" : "--reuse"
         throw Failure("\(option) only applies to opening or previewing files.", status: 2)
     }
     let newInstance = instanceOverride ?? true
     switch command ?? .open {
+    case .supports:
+        guard explicitApp == nil else {
+            throw Failure("Run supports with the command bundled in the Folio app you want to check.", status: 2)
+        }
+        guard arguments.count == 1, let path = arguments.first, !path.isEmpty else {
+            throw Failure("Supports requires one file name.", status: 2)
+        }
+        let file = resolvePath(path).resolvingSymlinksInPath()
+        let kind = try Core.kind(of: file.lastPathComponent)
+        guard kind != .other else { throw Failure("Unsupported file type: \(path)") }
+        print(kind.rawValue)
     case .version, .install:
         guard arguments.isEmpty else { throw Failure("This command takes no paths.", status: 2) }
         let app = try findApp(explicitApp)

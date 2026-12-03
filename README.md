@@ -100,11 +100,17 @@ Add that directory to `PATH` if needed.
 folio .                        # Open the current folder
 folio "Project Notes.md"       # Open a file in the workspace
 folio preview "Project Notes.md"
+folio supports -- "Archive.zip"
 folio --reuse .                # Use an existing Folio instance if available
 folio --help
 ```
 
 By default, `folio` and `folio preview` start a separate Folio process with an independent workspace. `-n` and `--new-instance` also select that behavior.
+
+`folio supports` prints the recognized file type, such as `archive`, or exits
+with status 1 for an unsupported name. It uses the file name and works even
+before the file exists. Actual previews depend on readable contents and
+available decoders.
 
 To use Raycast, add [integrations/raycast](integrations/raycast) to its Script Commands and run **Preview in Folio**.
 
