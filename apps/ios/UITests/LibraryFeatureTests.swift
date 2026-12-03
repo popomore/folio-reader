@@ -211,10 +211,10 @@ final class LibraryFeatureTests: XCTestCase {
     private func chooseFolioShareActivity(fromExpandedList: Bool = false) {
         let folio = NSPredicate(format: "label == %@", "Folio")
         let more = NSPredicate(format: "label IN %@", ["More", "更多"])
-        func activity(_ predicate: NSPredicate) -> XCUIElement? {
-            let candidates = app.cells.matching(predicate).allElementsBoundByIndex
-                + app.cells.containing(predicate).allElementsBoundByIndex
-                + app.buttons.matching(predicate).allElementsBoundByIndex
+        func activity(_ predicate: NSPredicate, in container: XCUIElement) -> XCUIElement? {
+            let candidates = container.cells.matching(predicate).allElementsBoundByIndex
+                + container.cells.containing(predicate).allElementsBoundByIndex
+                + container.buttons.matching(predicate).allElementsBoundByIndex
             for item in candidates {
                 let icon = item.images["activityImageView"].firstMatch
                 if icon.exists && icon.isHittable { return icon }
@@ -222,26 +222,42 @@ final class LibraryFeatureTests: XCTestCase {
             }
             return nil
         }
+        func fail(_ message: String) {
+            screenshot("Folio share activity did not open")
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "System share sheet hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+            XCTFail(message)
+        }
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        let expandedList = app.otherElements["AppsView"].firstMatch
         let save = app.buttons["save-to-folio"]
+        // The remote system service can start after the host sheet is already present.
+        guard sheet.cells["shareCell"].firstMatch.waitForExistence(timeout: 60) else {
+            fail("The system share sheet did not finish loading its activities.")
+            return
+        }
         let deadline = Date().addingTimeInterval(30)
+        var openedExpandedList = false
         while Date() < deadline {
             if save.exists { return }
-            if (!fromExpandedList || app.otherElements["AppsView"].exists), let item = activity(folio) {
+            let isExpanded = expandedList.exists
+            let container = isExpanded ? expandedList : sheet
+            if (!fromExpandedList || isExpanded), let item = activity(folio, in: container) {
                 item.tap()
-                let remaining = deadline.timeIntervalSinceNow
-                if remaining <= 0 { break }
-                if save.waitForExistence(timeout: min(5, remaining)) { return }
-            } else if let item = activity(more) {
+                // Wait for the extension instead of tapping activities behind its loading view.
+                if !save.waitForExistence(timeout: 30) {
+                    fail("Folio's share extension did not open after selecting its activity.")
+                }
+                return
+            } else if !openedExpandedList && !isExpanded, let item = activity(more, in: sheet) {
                 item.tap()
+                openedExpandedList = true
             }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        screenshot("Folio share activity did not open")
-        let hierarchy = XCTAttachment(string: app.debugDescription)
-        hierarchy.name = "System share sheet hierarchy"
-        hierarchy.lifetime = .keepAlways
-        add(hierarchy)
-        XCTFail("Folio's share extension did not open from the system share sheet.")
+        fail("Folio's activity was not available in the system share sheet.")
     }
 
     private func sample() {
