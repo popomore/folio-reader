@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/popomore/github-actions/main/change-scope/schema-v1.json",
   "schema": 1,
-  "ignore": ["site/**", ".github/workflows/site.yml", "docs/**/*.md", "README.md", "DESIGN.md", "PRODUCT.md"],
+  "ignore": ["site/**", ".github/workflows/release-site.yml", "docs/**/*.md", "README.md", "DESIGN.md", "PRODUCT.md"],
   "shared": [".github/workflows/ci.yml", ".github/workflows/ci-gate.yml", ".github/actionlint.yaml", ".node-version", "scripts/**"],
   "targets": {
     "release-tools": [".release/**", "apps/macos/iCloud.entitlements", "package.json", "package-lock.json", "release.config.mjs"],
