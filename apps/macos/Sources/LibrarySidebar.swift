@@ -14,6 +14,7 @@ struct LibrarySidebar: View {
                 VStack(spacing: 2) {
                     shortcut(.recent)
                     shortcut(.inbox)
+                    shortcut(.shared)
                 }.padding(7)
                 let limit = min(geometry.size.height * 0.45, 380)
                 switch model.libraryDestination {
@@ -21,11 +22,16 @@ struct LibrarySidebar: View {
                     recent.frame(height: min(limit, max(76, recentHeight)))
                 case .inbox:
                     InboxSidebar(model: model, width: width, heightLimit: limit)
+                case .shared:
+                    SharedLibrary(cloud: model.cloud, opening: model.openingCloudID,
+                                  open: { model.beginCloudOpen($0) }, cancel: model.cancelCloudOpen,
+                                  copy: copyToLocal, manage: { managing = true })
+                        .frame(height: min(geometry.size.height * 0.55, 480))
                 case .files:
                     EmptyView()
                 }
                 WorkspaceRule()
-                FolderSidebar(model: model, width: width, creating: $creating, managing: $managing)
+                FolderSidebar(model: model, width: width, creating: $creating)
                     .frame(maxHeight: .infinity)
             }
         }
@@ -51,6 +57,21 @@ struct LibrarySidebar: View {
         }
     }
 
+    private func copyToLocal(_ item: CloudItem) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Copy Here"
+        guard panel.runModal() == .OK, let directory = panel.url else { return }
+        Task {
+            do {
+                let result = try await model.cloud.copyToLocal(item, directory: directory)
+                model.openURLs([result], keep: true)
+            } catch { model.error = error.localizedDescription }
+        }
+    }
+
     private func shortcut(_ destination: LibraryDestination) -> some View {
         let expanded = model.libraryDestination == destination
         return Button {
@@ -60,6 +81,10 @@ struct LibrarySidebar: View {
                 Image(systemName: destination.icon).foregroundStyle(Color.accentColor).frame(width: 17)
                 Text(destination.title).fontWeight(expanded ? .semibold : .regular)
                 Spacer(minLength: 0)
+                if destination == .shared, model.cloud.unreadShares > 0 {
+                    Text(model.cloud.unreadShares, format: .number).font(.caption.weight(.medium))
+                        .monospacedDigit().foregroundStyle(Color.accentColor)
+                }
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
             }

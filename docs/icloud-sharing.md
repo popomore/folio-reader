@@ -40,7 +40,7 @@ that new local items remain private to their device.
 ## Cross-device reading
 
 Support one person's devices using the same Apple account. A person reading on a
-Mac can open Folio on their iPhone or iPad, select the item in **Files**,
+Mac can open Folio on their iPhone or iPad, select the item in **Shared**,
 and resume the corresponding document and reading location.
 
 Files already in an accessible iCloud Drive folder stay in that folder. Files
@@ -54,8 +54,19 @@ payload files uploaded. Until then, it remains marked as uploading on that devic
 Receivers request a bounded window of files ahead of reading, while still
 checking each file's hash before publishing a complete local download.
 
-Reading copies are read-only snapshots. Sending a source again explicitly creates
-a new copy; later source edits do not silently replace an existing snapshot.
+Reading copies are read-only snapshots. Shared shows All, Sent, and Received relative to this device.
+Sending the same local path and scope again reuses the published snapshot when
+its contents are unchanged. A changed snapshot replaces the row in Shared.
+Moving the source or sending from another device starts a separate entry.
+New and Updated badges count unread incoming items on this device. During
+reading, choose Update and Continue or Later. The old copy remains available
+in Manage Reading Copies until explicitly removed.
+
+Choose Copy to Local Folder from the row menu to keep an independent copy.
+Mac prompts for a destination. iPhone and iPad use Saved from Shared in Files.
+Existing names gain a numeric suffix and folder copies include their assets.
+Stop Sharing confirms removal of all versions of that sent copy across devices.
+Local exports and originals are preserved.
 Already-linked iCloud documents remain editable in their original folders.
 Saves refuse unresolved iCloud versions and preserve recovery drafts.
 
@@ -68,9 +79,9 @@ progress as a fallback for different screen sizes.
 
 ## Entry point
 
-Use **iCloud > Manage Reading Copies** directly from the library on all three
+Use **Shared > Manage Reading Copies** directly from the library on all three
 platforms. iPhone uses bottom tabs, iPad an adaptive sidebar, and Mac its existing
-sidebar. Retain **Files > Manage Reading Copies** or **Settings > iCloud > Manage Reading Copies** as another entry. On iOS,
+sidebar. Retain **Settings > iCloud > Manage Reading Copies** as another entry. On iOS,
 use general settings, retaining its appearance and reading sections. On macOS, add an
 iCloud settings page alongside the existing settings pages.
 

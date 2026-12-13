@@ -56,6 +56,7 @@ struct LibraryView: View {
                     ForEach(LibraryDestination.allCases) { destination in
                         NavigationStack(path: routes(for: destination)) { libraryRoot(destination) }
                             .tabItem { Label(destination.title, systemImage: destination.icon) }
+                            .badge(destination == .shared ? cloud.unreadShares : 0)
                             .tag(destination)
                     }
                 }
@@ -70,7 +71,7 @@ struct LibraryView: View {
                         ForEach(LibraryDestination.allCases) { destination in
                             NavigationLink(value: destination) {
                                 Label(destination.title, systemImage: destination.icon)
-                            }
+                            }.badge(destination == .shared ? cloud.unreadShares : 0)
                         }
                     }
                     .listStyle(.sidebar)
@@ -96,6 +97,12 @@ struct LibraryView: View {
             columns = wide ? .all : .doubleColumn
         }
         .safeAreaInset(edge: .top) {
+            if let selected = navigation.selected, selected.readOnly, let previous = selected.sharedItem,
+               let update = cloud.update(for: previous) {
+                SharedUpdateNotice(item: update) {
+                    beginCloudOpen(update, position: selected.session(storage: library.storage).readingPosition)
+                }
+            }
             if let received {
                 HStack {
                     Text("\(received.count) shared \(received.count == 1 ? "file" : "files") saved")
@@ -246,6 +253,9 @@ struct LibraryView: View {
         Group {
             switch destination {
             case .inbox: inboxList
+            case .shared:
+                SharedLibrary(cloud: cloud, opening: openingCloudID, open: { beginCloudOpen($0) },
+                              cancel: { cloudTask?.cancel() }, copy: copyToLocal, manage: { managingCopies = true })
             case .files: libraryList
             case .recent: recentList
 
@@ -273,6 +283,18 @@ struct LibraryView: View {
                     } label: { Label("Add", systemImage: "plus") }
                 }
             }
+    }
+
+    private func copyToLocal(_ item: CloudItem) {
+        perform {
+            let directory = library.documents.appendingPathComponent("Saved from Shared")
+            try CloudPaths.rejectLinks(directory, under: library.documents)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let result = try await cloud.copyToLocal(item, directory: directory)
+            let folder = try await library.add(directory)
+            show(folder)
+            if !item.folderCopy { open(folder, result.lastPathComponent) }
+        }
     }
 
     private func pick(_ mode: PickerMode, connecting item: CloudItem? = nil, position: CloudPosition? = nil) {
@@ -419,7 +441,8 @@ struct LibraryView: View {
     }
 
     private var visibleCloud: [CloudItem] {
-        cloud.continuing.filter { filter.includes($0.storage == .copy ? .readingCopy : .iCloud, downloaded: cloud.downloaded($0), name: $0.libraryName + " " + $0.name) }
+        guard filter.active else { return [] }
+        return cloud.sharedItems.filter { filter.includes($0.storage == .copy ? .readingCopy : .iCloud, downloaded: cloud.downloaded($0), name: $0.libraryName + " " + $0.name) }
     }
 
     @ViewBuilder
@@ -518,7 +541,7 @@ struct LibraryView: View {
                     Button("Clear Filters") { filter = LibraryFilter() }
                 } else {
                     ContentUnavailableView("Your Files, Ready to Read", systemImage: "folder",
-                        description: Text("Add a project folder or import files. Reading copies from your other devices also appear here."))
+                        description: Text("Add a project folder or import files. See Shared for files sent from other devices."))
                     Button("Add Folder", systemImage: "folder.badge.plus") { pick(.folder) }
                     Button("Import Files", systemImage: "square.and.arrow.down") { pick(.files) }
                 }

@@ -44,11 +44,9 @@ no automatic iOS release/upload workflow.
 
 ## Reading and editing
 
-- iPhone has **Recent**, **Inbox**, and **Files** tabs, retaining independent browsing and
+- iPhone has **Recent**, **Inbox**, **Shared**, and **Files** tabs, retaining independent browsing and
   reading state. iPad uses an adaptive sidebar, file browser, and reading detail.
-  Recent records successful opens on this device from every source. Files unifies
-  added project folders, imported files, linked iCloud originals, and
-  read-only reading copies from your devices. Source and Downloaded Only filters
+  Recent records successful opens on this device from every source. Shared shows sent and received items. Files lists folders and imports and can include shared items when filtered. Source and Downloaded Only filters
   compose with search and offer Clear Filters. Each row identifies its source
   and original/copy relationship; downloads show item-level status and cancellation.
 - **Add Folder** uses the system Files picker and opens the selected directory
@@ -82,9 +80,9 @@ no automatic iOS release/upload workflow.
   document typography follow Dynamic Type.
 - In an iCloud-enabled build, **Read on Other Devices** creates a reading copy or links an iCloud original;
   **Add Folder with Assets** preserves its relative documents and images.
-  Opening the item in **Files** resumes a read-only copy at its heading, paragraph, or
+  Opening the item in **Shared** resumes a read-only copy at its heading, paragraph, or
   PDF page. A separately linked iCloud document stays editable in its folder.
-- **Files > Manage Reading Copies** and the same entry in Settings support selection, cloud
+- **Shared > Manage Reading Copies** and the same entry in Settings support selection, cloud
   deletion, pending-operation retry/cancellation, and **Remove Download**.
   Cleanup keeps the original files and excludes linked user-owned documents.
 

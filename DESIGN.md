@@ -22,25 +22,24 @@ setting follows the existing reader's New York/Georgia font stack.
 
 ## Navigation and layout
 
-Use **Recent**, **Inbox**, and **Files**. Recent contains successful opens
+Use **Recent**, **Inbox**, **Shared**, and **Files**. Recent contains successful opens
 on this device, including cloud originals and read-only copies, without importing
 other devices' unread activity. Inbox collects shares, web clips, and files
-saved from Quick Preview. Files contains saved folders, individual imports,
-and cross-device reading items. Keep each project's
+saved from Quick Preview. Files contains saved folders and individual imports. Shared shows the latest version of each cross-device reading item, with All, Sent, and Received filters. Keep each project's
 directory structure and each original/copy identity. A temporary single-file open
 does not add its parent folder to the library.
 
 Give iPhone a native bottom tab bar with independent navigation and reading
 sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses the
 existing sidebar and retains reading tabs, split panes, and drafts across changes.
-The Mac sidebar keeps folders visible below collapsible Recent and Inbox lists. Align file names and sources in a single column.
+The Mac sidebar keeps folders visible below collapsible Recent, Inbox, and Shared lists. Align file names and sources in a single column.
 Hide the Inbox date before truncating the source. Keep the default destination
 for new Inbox items in Settings → iCloud on each platform.
 Files supports source filtering, a Downloaded Only filter, search, and Clear
 Filters. Rows disclose original/imported-copy/reading-copy relationships and named
 source devices. Download progress and cancellation belong to the affected item.
 Cloud connection status lives in Settings, while failures appear near the item.
-Expose explicit **Manage Reading Copies** from Files and Settings.
+Expose explicit **Manage Reading Copies** from Shared and Settings.
 
 ## Reading
 
@@ -67,7 +66,7 @@ extension of the established native product.
 
 ## iCloud copy management
 
-Provide **Files > Manage Reading Copies** directly from the library on iPhone,
+Provide **Shared > Manage Reading Copies** directly from the library on iPhone,
 iPad, and Mac in iCloud-enabled builds. Retain the same entry in Settings. Show the copies Folio created for
 cross-device reading, their sizes, source devices, and last-read dates. Support
 selection and explicit cloud deletion, with a confirmation that names the scope

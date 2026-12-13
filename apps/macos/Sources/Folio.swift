@@ -31,7 +31,7 @@ struct Folio: App {
                     .disabled(!model.cloud.available || model.cloud.sharing || model.active == nil ||
                               model.active?.dirty == true || model.active?.cloudReadOnly == true)
                 Divider()
-                ForEach(model.cloud.continuing.prefix(20)) { item in
+                ForEach(model.cloud.sharedItems.prefix(20)) { item in
                     Button(item.name) { Task { await model.openCloud(item) } }
                         .disabled(model.cloud.uploading(item))
                 }
@@ -152,6 +152,12 @@ private struct WorkspaceSceneContent: View {
         ReaderWindow(model: model)
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
+                    if let tab = model.active, tab.cloudReadOnly, let previous = tab.cloudItem,
+                       let update = model.cloud.update(for: previous) {
+                        SharedUpdateNotice(item: update) {
+                            model.beginCloudOpen(update, position: tab.readingPosition)
+                        }
+                    }
                     if model.active?.cloudReadOnly == true {
                         Label("iCloud reading copy. Edit the original file to make changes.", systemImage: "icloud")
                             .font(.caption).foregroundStyle(.secondary)

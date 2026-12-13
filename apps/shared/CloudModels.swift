@@ -58,6 +58,11 @@ struct CloudItem: Codable, Hashable, Sendable, Identifiable {
     let fileCount: Int
     let revision: String
     var state: State = .active
+    var senderID: UUID?
+    var seriesID: UUID?
+    var version: Int?
+
+    var shareID: UUID { seriesID ?? id }
 
     var identity: CloudIdentity { CloudIdentity(id: id, generation: generation) }
     var libraryName: String { folderCopy ? folderName : name }

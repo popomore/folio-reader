@@ -5,7 +5,6 @@ struct FolderSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
     @Binding var creating: Bool
-    @Binding var managing: Bool
     @State private var keyboardFocus = false
     @State private var cursor: FileLocation?
 
@@ -32,14 +31,12 @@ struct FolderSidebar: View {
                     Button("Add Folders") { model.choose(foldersOnly: true) }
                     Button("New iCloud Folder…") { creating = true }.disabled(!model.cloud.available)
                     Button("Add Files") { model.choose(keep: true) }
-                    Divider()
-                    Button("Manage Reading Copies") { managing = true }
                 } label: { Label("Add", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
-            if rows.isEmpty && visibleFiles.isEmpty && visibleCloud.isEmpty {
-                Text(model.fileFilter.active ? "No matching files. Clear the filters or choose another source." : "Add files or a project folder. Reading copies from your devices also appear here.")
+            if rows.isEmpty && visibleFiles.isEmpty {
+                Text(model.fileFilter.active ? "No matching files. Clear the filters or choose another source." : "Add a project folder or a local file.")
                     .font(.callout).foregroundStyle(.secondary).padding(12)
                 if model.fileFilter.active { Button("Clear Filters") { model.fileFilter = LibraryFilter() }.padding(.horizontal, 12) }
                 Spacer()
@@ -61,17 +58,6 @@ struct FolderSidebar: View {
                                         Button("Remove Library Entry") { model.removeFile(location) }
                                     }
                             }
-                            if !visibleCloud.isEmpty {
-                                HStack {
-                                    LibraryHeading("From Your Devices").padding(.horizontal, -6)
-                                    Button { managing = true } label: {
-                                        Image(systemName: "ellipsis.circle").frame(width: 24, height: 24)
-                                    }
-                                    .buttonStyle(WorkspaceButton()).foregroundStyle(.secondary)
-                                    .help("Manage Reading Copies").accessibilityLabel("Manage Reading Copies")
-                                }
-                            }
-                            ForEach(visibleCloud) { item in cloudRow(item) }
                         }
                         .padding(.vertical, 5)
                         .padding(.horizontal, 6)
@@ -102,29 +88,6 @@ struct FolderSidebar: View {
     private var visibleFiles: [FileLocation] {
         model.savedFiles.filter { model.fileFilter.includes(LibraryLocation.source($0.root), downloaded: $0.url.map(LibraryLocation.downloaded) ?? false, name: $0.name) }
     }
-    private var visibleCloud: [CloudItem] {
-        model.cloud.continuing.filter { model.fileFilter.includes($0.storage == .copy ? .readingCopy : .iCloud, downloaded: model.cloud.downloaded($0), name: $0.libraryName + " " + $0.name) }
-    }
-    private func cloudRow(_ item: CloudItem) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button { model.beginCloudOpen(item) } label: {
-                HStack {
-                    LibraryFileLabel(name: item.libraryName, folder: item.folderCopy) {
-                        Text((item.storage == .copy ? "Read Only · " : "Original · ") + item.sourceDevice)
-                            .lineLimit(1).truncationMode(.middle)
-                        if let status = model.cloud.status(item) { Text(status).lineLimit(2) }
-                    }
-                    if model.cloud.openingItems.contains(item.id) { ProgressView().controlSize(.small) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(WorkspaceButton())
-            .disabled(model.cloud.uploading(item) || model.openingCloudID != nil)
-            .help(model.cloud.description(item))
-            .accessibilityIdentifier("icloud-\(item.name)")
-            if model.openingCloudID == item.id { Button("Cancel Download") { model.cancelCloudOpen() }.font(.caption).padding(.horizontal, 8) }
-        }
-    }
-
     @ViewBuilder
     private func rowView(_ item: Row) -> some View {
         if item.message {

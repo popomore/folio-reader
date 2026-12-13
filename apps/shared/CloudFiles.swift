@@ -26,7 +26,7 @@ actor CloudFiles {
         return resolved
     }
 
-    func create(root: URL, path: String, folder: Bool, device: String) throws -> CloudItem {
+    func create(root: URL, path: String, folder: Bool, device: String, reusing previous: CloudItem? = nil) throws -> CloudItem {
         try connection.validate()
         let path = try CloudPaths.relative(path)
         let source = try CloudPaths.contained(root.appendingPathComponent(path), in: root)
@@ -74,6 +74,11 @@ actor CloudFiles {
             try data.write(to: target, options: .atomic)
         }
         let revision = CloudManifest.snapshotRevision(hashes)
+        if let previous, previous.state == .active, previous.storage == .copy,
+           previous.path == path, previous.folderCopy == folder, previous.revision == revision,
+           (try? validateManifest(previous, at: directory(previous))) != nil {
+            return previous
+        }
         let item = CloudItem(id: UUID(), generation: UUID(), name: source.lastPathComponent,
                              sourceDevice: device, created: Date(), storage: .copy, path: path,
                              folderName: root.lastPathComponent, folderCopy: folder,
@@ -313,6 +318,37 @@ actor CloudFiles {
                 try verifyLocalCleanup(item)
                 try FileManager.default.removeItem(at: target)
             }
+        }
+    }
+
+    func export(_ item: CloudItem, from root: URL, to destination: URL) throws -> URL {
+        try connection.validate()
+        let manager = FileManager.default
+        let name = item.folderCopy ? item.folderName : (item.path as NSString).lastPathComponent
+        guard !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
+              !name.contains("\0"), !name.isEmpty else { throw CloudFailure.unsafe }
+        guard !destination.resolvingSymlinksInPath().pathComponents.starts(with: connection.root.pathComponents),
+              !manager.isUbiquitousItem(at: destination) else {
+            throw CloudFailure.message("Choose a local folder outside iCloud Drive.")
+        }
+        if item.storage == .copy { try verifyLocalCleanup(item) }
+        let source = item.folderCopy ? root : root.appendingPathComponent(try CloudPaths.relative(item.path))
+        try CloudPaths.rejectLinks(source, under: root)
+        return try coordinate(source, writing: false) { actual in
+            try connection.validate()
+            guard actual.standardizedFileURL.path == source.standardizedFileURL.path,
+                  !isLink(actual), !item.folderCopy || item.storage == .copy else { throw CloudFailure.unsafe }
+            let original = destination.appendingPathComponent(name)
+            var target = original
+            var suffix = 2
+            while manager.fileExists(atPath: target.path) {
+                let ext = item.folderCopy ? "" : original.pathExtension
+                let stem = ext.isEmpty ? name : original.deletingPathExtension().lastPathComponent
+                target = destination.appendingPathComponent(stem + " (\(suffix))" + (ext.isEmpty ? "" : "." + ext))
+                suffix += 1
+            }
+            try manager.copyItem(at: actual, to: target)
+            return target
         }
     }
 
