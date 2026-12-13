@@ -1,0 +1,14 @@
+name: "CI: PR title"
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+permissions: {}
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: popomore/github-actions/pr-title@e2f10b9ba63f7c95ef1b889aa6a87f24b2084e0d # PR #12
