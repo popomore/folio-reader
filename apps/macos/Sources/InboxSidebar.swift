@@ -18,6 +18,8 @@ extension ReaderModel {
 struct InboxSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
+    let heightLimit: CGFloat
+    @State private var listHeight: CGFloat = 120
     @FocusState private var searching: Bool
     @State private var files: [InboxEntry] = []
     @State private var deleting: InboxEntry?
@@ -55,45 +57,47 @@ struct InboxSidebar: View {
                 }
                 .buttonStyle(WorkspaceButton()).accessibilityLabel("Add Files").help("Add Files")
             }
-            .padding(.horizontal, 10).padding(.vertical, 10)
-            List {
-                ForEach(entries) { entry in
-                    let selected = model.active?.location.url == entry.url
-                    Button { model.openURLs([entry.url]) } label: {
-                        LibraryFileLabel(name: entry.name) {
-                            HStack(spacing: 4) {
-                                Text(entry.account == nil ? "On This Mac" : "iCloud Drive")
-                                Spacer(minLength: 0)
-                                if width >= 210 && entry.received != .distantPast {
-                                    Text(entry.received, format: .dateTime.month(.abbreviated).day())
+            .padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 8)
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(entries) { entry in
+                        let selected = model.active?.location.url == entry.url
+                        Button { model.openURLs([entry.url]) } label: {
+                            LibraryFileLabel(name: entry.name) {
+                                HStack(spacing: 4) {
+                                    Text(entry.account == nil ? "On This Mac" : "iCloud Drive")
+                                    Spacer(minLength: 0)
+                                    if width >= 210 && entry.received != .distantPast {
+                                        Text(entry.received, format: .dateTime.month(.abbreviated).day())
+                                    }
+                                }.lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(WorkspaceButton(selected: selected))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .help(entry.name)
+                        .contextMenu {
+                            Menu("Move to Folder") {
+                                ForEach(model.folders) { folder in
+                                    Button(folder.name) { move(entry, to: folder.url) }
                                 }
-                            }.lineLimit(1)
-                        }
-                    }
-                    .buttonStyle(WorkspaceButton(selected: selected))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .help(entry.name)
-                    .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
-                    .listRowSeparator(.hidden)
-                    .contextMenu {
-                        Menu("Move to Folder") {
-                            ForEach(model.folders) { folder in
-                                Button(folder.name) { move(entry, to: folder.url) }
+                                Button("Choose Folder…") {
+                                    let panel = NSOpenPanel()
+                                    panel.canChooseDirectories = true
+                                    panel.canChooseFiles = false
+                                    if panel.runModal() == .OK, let url = panel.url { move(entry, to: url) }
+                                }
                             }
-                            Button("Choose Folder…") {
-                                let panel = NSOpenPanel()
-                                panel.canChooseDirectories = true
-                                panel.canChooseFiles = false
-                                if panel.runModal() == .OK, let url = panel.url { move(entry, to: url) }
-                            }
+                            FileActions(location: FileLocation(root: entry.url.deletingLastPathComponent(), path: entry.name), model: model)
+                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+                            Button("Delete…", role: .destructive) { deleting = entry }
                         }
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
-                        Button("Delete…", role: .destructive) { deleting = entry }
                     }
                 }
+                .padding(.horizontal, 6).padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { listHeight = $0 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .frame(height: min(max(60, heightLimit - 44), entries.isEmpty ? 112 : listHeight))
             .overlay {
                 if entries.isEmpty {
                     VStack(spacing: 7) {

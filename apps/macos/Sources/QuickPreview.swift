@@ -72,6 +72,7 @@ struct QuickPreview: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Choose File", systemImage: "folder", action: choose)
                 if let url = tab?.location.url {
+                    CopyPathButton(url: url).help("Copy File Path")
                     Button("Save to Inbox", systemImage: "tray.and.arrow.down") {
                         saving = true
                         Task {

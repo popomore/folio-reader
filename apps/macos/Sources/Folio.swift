@@ -57,6 +57,8 @@ struct Folio: App {
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { model.active?.save() }.keyboardShortcut("s").disabled(!workspaceFocused || model.active?.editing != true || model.showingGit)
+                CopyPathButton(url: workspaceFocused && model.showingGit ? nil : findTab?.location.url)
+                    .keyboardShortcut("c", modifiers: [.command, .option])
                 Button("Reload from Disk", action: model.reload).keyboardShortcut("r").disabled(!workspaceFocused || model.gitLocation == nil)
             }
             CommandGroup(after: .textEditing) {

@@ -6,53 +6,28 @@ struct LibrarySidebar: View {
     @State private var creating = false
     @State private var name = ""
     @State private var managing = false
+    @State private var recentHeight: CGFloat = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(LibraryDestination.allCases) { destination in
-                    let selected = model.libraryDestination == destination
-                    Button { model.libraryDestination = destination } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: destination.icon)
-                                .font(.system(size: 15, weight: .medium))
-                                .frame(height: 17)
-                            if width >= 160 {
-                                Text(destination.title).font(.system(size: 11, weight: selected ? .semibold : .medium))
-                            }
-                        }
-                        .foregroundStyle(selected ? Color.accentColor : WorkspaceStyle.secondaryText)
-                        .frame(maxWidth: .infinity, minHeight: width >= 160 ? 46 : 30)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(WorkspaceButton(selected: selected))
-                    .help(destination.title)
-                    .accessibilityLabel(destination.title)
-                    .accessibilityAddTraits(model.libraryDestination == destination ? .isSelected : [])
-                    .accessibilityIdentifier("library-\(destination.rawValue)")
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                VStack(spacing: 2) {
+                    shortcut(.recent)
+                    shortcut(.inbox)
+                }.padding(7)
+                let limit = min(geometry.size.height * 0.45, 380)
+                switch model.libraryDestination {
+                case .recent:
+                    recent.frame(height: min(limit, max(76, recentHeight)))
+                case .inbox:
+                    InboxSidebar(model: model, width: width, heightLimit: limit)
+                case .files:
+                    EmptyView()
                 }
-            }.padding(8)
-            WorkspaceRule()
-            switch model.libraryDestination {
-            case .inbox: InboxSidebar(model: model, width: width)
-            case .files: FolderSidebar(model: model, width: width, creating: $creating)
-            case .recent: recent
+                WorkspaceRule()
+                FolderSidebar(model: model, width: width, creating: $creating, managing: $managing)
+                    .frame(maxHeight: .infinity)
             }
-            WorkspaceRule()
-            Button { managing = true } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "externaldrive.badge.icloud").frame(width: 16)
-                    Text("Reading Copies").lineLimit(1)
-                    Spacer(minLength: 0)
-                    if width >= 180 { Image(systemName: "chevron.right").font(.caption2) }
-                }
-                .font(.system(size: width >= 180 ? 12 : 11)).foregroundStyle(.secondary)
-                .padding(8).contentShape(Rectangle())
-            }
-            .buttonStyle(WorkspaceButton())
-            .accessibilityLabel("Manage Reading Copies")
-            .help("Manage Reading Copies")
-            .padding(6)
         }
         .background(WorkspaceStyle.surface)
         .onChange(of: model.cloud.sharedFolders, initial: true) { _, urls in model.updateSharedFolders(urls) }
@@ -76,9 +51,30 @@ struct LibrarySidebar: View {
         }
     }
 
+    private func shortcut(_ destination: LibraryDestination) -> some View {
+        let expanded = model.libraryDestination == destination
+        return Button {
+            model.libraryDestination = expanded ? .files : destination
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: destination.icon).foregroundStyle(Color.accentColor).frame(width: 17)
+                Text(destination.title).fontWeight(expanded ? .semibold : .regular)
+                Spacer(minLength: 0)
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .font(.system(size: WorkspaceStyle.navigationTextSize))
+            .padding(.horizontal, 9)
+            .frame(height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceButton(selected: expanded))
+        .accessibilityLabel(destination.title)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .accessibilityIdentifier("library-\(destination.rawValue)")
+    }
+
     private var recent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            LibraryHeading("Recently Read")
             if model.visibleRecent.isEmpty {
                 Text("Files opened on this Mac appear here, whatever their source.").font(.callout).foregroundStyle(.secondary).padding(12)
             }
@@ -98,10 +94,13 @@ struct LibrarySidebar: View {
                         .buttonStyle(WorkspaceButton(selected: model.active?.location == entry.location))
                         .help(entry.location.displayPath)
                         .contextMenu {
+                            FileActions(location: entry.location, model: model, readOnly: entry.cloud.flatMap { model.cloud.item($0.id) }?.storage == .copy)
                             if entry.cloud == nil { Button("Keep in Files") { model.keepFile(entry.location) } }
                         }
                     }
-                }.padding(.horizontal, 6)
+                }
+                .padding(.horizontal, 6).padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { recentHeight = $0 }
             }
         }
     }

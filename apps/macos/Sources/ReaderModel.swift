@@ -520,8 +520,19 @@ final class ReaderModel: ObservableObject {
     }
 
     func sendActiveToCloud(folder: Bool = false) {
-        guard let tab = active, !tab.dirty, !tab.loading, !tab.cloudReadOnly else { return }
-        let linked = FileManager.default.isUbiquitousItem(at: tab.location.root.appendingPathComponent(tab.location.path))
+        guard let tab = active else { return }
+        sendToCloud(tab.location, folder: folder)
+    }
+
+    func sendToCloud(_ location: FileLocation, folder: Bool = false) {
+        guard let url = location.url else { return }
+        let tabs = groups.values.flatMap(\.tabs).filter { $0.location.url == url }
+        guard !tabs.contains(where: { $0.dirty || $0.loading || $0.cloudReadOnly }) else {
+            error = "Finish loading or save your changes first. Reading copies cannot be sent again."
+            return
+        }
+        let tab = tabs.first { $0.location == location }
+        let linked = FileManager.default.isUbiquitousItem(at: url)
         let alert = NSAlert()
         alert.messageText = linked ? "Read this iCloud original on your other devices?" : (folder ? "Read this folder on your other devices?" : "Create a reading copy?")
         alert.informativeText = linked ? "The original stays in iCloud Drive and remains editable. Choose its iCloud folder on another device to grant access." :
@@ -531,9 +542,10 @@ final class ReaderModel: ObservableObject {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task {
             do {
-                let item = try await cloud.send(root: tab.location.root, path: tab.location.path, folder: folder, position: tab.readingPosition)
-                tab.cloud = cloud
-                tab.cloudItem = item
+                let item = try await cloud.send(root: location.root, path: location.path, folder: folder,
+                                                position: tab?.readingPosition ?? CloudPosition())
+                tab?.cloud = cloud
+                tab?.cloudItem = item
             } catch { self.error = error.localizedDescription }
         }
     }

@@ -87,6 +87,16 @@ struct ReaderBreadcrumbs: View {
             modeSwitch
 
             if let file = location.url {
+                CopyPathButton(url: file)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(WorkspaceButton())
+                    .foregroundStyle(WorkspaceStyle.secondaryText)
+                    .help("Copy File Path (⌥⌘C)")
+                Menu {
+                    ShareFileActions(location: location, model: model, readOnly: tab.cloudReadOnly)
+                } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Share")
                 OpenWithMenu(file: file, model: model, showsIcon: true)
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.visible)
@@ -144,6 +154,10 @@ struct ReaderBreadcrumbs: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(WorkspaceButton(selected: isPresented))
+        .contextMenu {
+            if currentFile { FileActions(location: location, model: model, readOnly: tab.cloudReadOnly) }
+            else { CopyPathButton(url: segment.path.isEmpty ? location.root : Core.file(segment.path, in: location.root), folder: true) }
+        }
         .accessibilityHint(currentFile ? "Browse files in this folder" : "Browse this folder")
         .help(segment.path.isEmpty ? location.root.path : segment.path)
         .popover(isPresented: Binding(
@@ -216,6 +230,7 @@ private struct DirectoryContents: View {
         }
         .buttonStyle(WorkspaceButton(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu { CopyPathButton(url: Core.file(entry.path, in: root)) }
         .help(entry.path)
     }
 

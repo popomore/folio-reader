@@ -155,7 +155,7 @@ struct ReaderPane: View {
     private func tabBar(_ group: ReaderModel.Group) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 0) {
+                HStack(spacing: 3) {
                     ForEach(group.tabs) { tab in
                         TabButton(model: model, pane: pane, tab: tab, selected: group.selected == tab.id,
                                   focused: model.focusedPane == pane)
@@ -165,10 +165,8 @@ struct ReaderPane: View {
                                     Color.clear.preference(key: TabFrames.self, value: [tab.id: geometry.frame(in: .named(pane))])
                                 }
                             }
-                        WorkspaceRule(vertical: true)
-                            .frame(height: 30)
                     }
-                }
+                }.padding(.horizontal, 5)
             }
             .scrollIndicators(.hidden)
             .onChange(of: group.selected, initial: true) { _, selected in
@@ -209,6 +207,7 @@ private struct TabButton: View {
     @ObservedObject var tab: ReaderTab
     let selected: Bool
     let focused: Bool
+    @State private var hovered = false
 
     var body: some View {
         let weight: Font.Weight = selected ? .medium : .regular
@@ -238,21 +237,20 @@ private struct TabButton: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .accessibilityLabel("Close \(tab.title)")
+            .opacity(selected || tab.dirty || hovered ? 1 : 0.25)
         }
         .font(.system(size: 12, weight: weight))
         .frame(maxWidth: 218)
-        .frame(height: 30)
-        .background(selected ? (focused ? WorkspaceStyle.selection : WorkspaceStyle.hover) : .clear)
-        .overlay(alignment: .bottom) {
-            if selected && focused {
-                Rectangle().fill(WorkspaceStyle.focus).frame(height: 2)
-                    .accessibilityHidden(true).allowsHitTesting(false)
-            }
-        }
+        .frame(height: 26)
+        .background(selected && focused ? WorkspaceStyle.selection :
+                    (selected || hovered ? WorkspaceStyle.hover : .clear), in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
         .help(tab.location.displayPath)
         .contextMenu {
             Button("Move to Other Pane") { model.move(tab, from: pane, to: pane.other) }
             if let file = tab.location.url {
+                FileActions(location: tab.location, model: model, readOnly: tab.cloudReadOnly)
                 OpenWithMenu(file: file, model: model)
             }
             Divider()

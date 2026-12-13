@@ -33,8 +33,7 @@ does not add its parent folder to the library.
 Give iPhone a native bottom tab bar with independent navigation and reading
 sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses the
 existing sidebar and retains reading tabs, split panes, and drafts across changes.
-The Mac sidebar places all three destinations in one row, retaining accessible
-names when only icons fit. Align file names and sources in a single column.
+The Mac sidebar keeps folders visible below collapsible Recent and Inbox lists. Align file names and sources in a single column.
 Hide the Inbox date before truncating the source. Keep the default destination
 for new Inbox items in Settings → iCloud on each platform.
 Files supports source filtering, a Downloaded Only filter, search, and Clear
