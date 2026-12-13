@@ -5,6 +5,38 @@ Live synchronization requires [provisioned iCloud-enabled builds](icloud-setup.m
 Automated local-library checks do not establish physical-device cloud or Handoff
 acceptance.
 
+## Inbox and folders
+
+**Recent** shows reading history. **Inbox** collects shares on iPhone and iPad
+and copies from **Save to Inbox**, file selection, or drag and drop on Mac.
+Opening a Quick Preview alone does not add an Inbox item. **Files** keeps
+long-lived folders and explicitly imported files.
+
+- Start locally. To send future items to iCloud, enable the Inbox switch on
+  each collecting device. Existing local files stay local. Other devices with
+  the same account and build environment can read the iCloud Inbox even if
+  their own default destination is local.
+- On iOS the share extension records the chosen account with the local receipt.
+  Launch Folio to finish processing it. Pending shares wait for that account,
+  successful web extraction and closed readers before moving. Leave the app
+  open for retries or pull to refresh. A failed web import retains its local link.
+- Choose **Files → Add → New iCloud Folder** to create a folder that automatically
+  appears on the other devices. Existing external iCloud Drive folders can be
+  opened in place using **Add Folder** on each device. Local folders and access
+  bookmarks stay on their device.
+- Use the Inbox context menu to move a file into a folder. Name collisions
+  receive a numeric suffix. Deleting an iCloud Inbox file deletes that file
+  across devices. The original used to create a Preview copy is unchanged.
+- Inbox files and folders are ordinary documents in the Folio iCloud container,
+  separated by build environment. Reading-copy cleanup never manages them.
+
+For physical acceptance, share a file and a link from iPhone, open Folio,
+check both files on Mac, create a folder there and move one file into it.
+Verify the change on iPhone. Save a different Quick Preview fixture to Inbox,
+check that its source bytes are unchanged, then delete just the Inbox file
+and check the result on both devices. Repeat with iCloud disabled and verify
+that new local items remain private to their device.
+
 ## Cross-device reading
 
 Support one person's devices using the same Apple account. A person reading on a

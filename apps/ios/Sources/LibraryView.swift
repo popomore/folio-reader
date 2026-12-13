@@ -14,6 +14,15 @@ struct LibraryView: View {
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var wide = false
     @State private var received: LibraryStore.ReceivedFiles?
+    @State private var creating = false
+    @State private var name = ""
+    @State private var inboxQuery = ""
+    @State private var cloudInbox: [InboxEntry] = []
+    @State private var deleting: InboxEntry?
+    @State private var deletingFile: LibraryLooseFile?
+    @State private var syncing = false
+    @State private var syncError: String?
+    @AppStorage(ShareInbox.accountKey, store: UserDefaults(suiteName: ShareInbox.group)) private var inboxAccount: String?
     @State private var filter = LibraryFilter()
     @State private var cloudTask: Task<Void, Never>?
     @State private var openingCloudID: UUID?
@@ -129,6 +138,15 @@ struct LibraryView: View {
                 }
             }
         }
+        .alert("New iCloud Folder", isPresented: $creating) {
+            TextField("Folder name", text: $name)
+            Button("Create") {
+                let title = name
+                name = ""
+                perform { try await cloud.refreshFolders(creating: title); tabs.destination = .files }
+            }
+            Button("Cancel", role: .cancel) { name = "" }
+        } message: { Text("This folder will appear in Files on your other devices.") }
         .sheet(isPresented: $settings) { ReadingSettings() }
         .sheet(isPresented: $managingCopies) {
             NavigationStack {
@@ -175,10 +193,14 @@ struct LibraryView: View {
         }
         .task(id: scenePhase) {
             if scenePhase == .active {
+                async let initial: Void = cloud.refresh()
                 await receiveShares()
+                await initial
+                await refreshInbox()
                 while !Task.isCancelled {
-                    await cloud.refresh()
                     do { try await Task.sleep(for: .seconds(30)) } catch { break }
+                    await cloud.refresh()
+                    await refreshInbox()
                 }
             } else { await cloud.flushPositions() }
         }
@@ -187,12 +209,13 @@ struct LibraryView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)) { _ in
             cloud.accountChanged()
-            Task { await cloud.refresh() }
+            Task { await cloud.refresh(); await refreshInbox() }
         }
         .onChange(of: cloud.retired) { previous, retired in
             tabs.updateEach { $0.retireCloudItems(retired.subtracting(previous), protecting: cloud.protectedCopies) }
         }
         .onChange(of: cloud.account) { old, new in
+            cloudInbox.removeAll { $0.account != new }
             if old != nil, old != new {
                 tabs.updateEach { $0.retireCloudItems([], all: true, protecting: cloud.protectedCopies) }
             }
@@ -216,12 +239,14 @@ struct LibraryView: View {
         }
         .onChange(of: navigation.routes) { _, _ in
             if compactLayout { navigation.synchronizeCompactSelection() }
+            if navigation.selected == nil { Task { await refreshInbox() } }
         }
     }
 
     private func libraryRoot(_ destination: LibraryDestination) -> some View {
         Group {
             switch destination {
+            case .inbox: inboxList
             case .files: libraryList
             case .recent: recentList
 
@@ -244,6 +269,7 @@ struct LibraryView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button("Add Folder", systemImage: "folder.badge.plus") { pick(.folder) }
+                        Button("New iCloud Folder", systemImage: "icloud") { creating = true }.disabled(!cloud.available)
                         Button("Import Files", systemImage: "square.and.arrow.down") { pick(.files) }
                     } label: { Label("Add", systemImage: "plus") }
                 }
@@ -258,7 +284,9 @@ struct LibraryView: View {
 
     private func document(_ selection: FileSelection) -> some View {
         DocumentReader(selection: selection, didOpen: {
-            library.record(selection.folder, path: selection.path, cloud: selection.historyItem, account: cloud.account)
+            let root = try? FolderAccess.bookmarkLocation(selection.folder)
+            library.record(selection.folder, path: selection.path, cloud: selection.historyItem, account: cloud.account,
+                           managed: root.map { cloud.inboxConnection?.manages($0) == true } ?? false)
         }, follow: { path, fragment in
             let shared = selection.sharedItem
             let tracked = shared.flatMap { $0.tracks(path) ? $0 : nil }
@@ -277,6 +305,115 @@ struct LibraryView: View {
         if count == 1, let file = library.looseFiles.last(where: { $0.folderID == folder.id }) { open(folder, file.path) }
     }
 
+    private var inboxList: some View {
+        let local = library.inboxFiles.filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
+        let shared = cloudInbox.filter { $0.account == cloud.account && (inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery)) }
+        return List {
+            Section {
+                Toggle("Save new shares to iCloud", isOn: Binding(get: { inboxAccount != nil }, set: {
+                    inboxAccount = $0 ? cloud.account : nil
+                })).disabled(inboxAccount == nil && !cloud.available)
+            } footer: {
+                Text(inboxAccount == nil ? "New shares stay on this device." :
+                     "New shares are saved locally first. Open Folio to sync them to your iCloud Inbox.")
+            }
+            if let syncError { Text(syncError).font(.footnote).foregroundStyle(.secondary) }
+            if local.isEmpty && shared.isEmpty {
+                ContentUnavailableView(inboxQuery.isEmpty ? "Inbox Is Empty" : "No Matching Files", systemImage: "tray",
+                    description: Text("Choose Folio in the share sheet to save files, text, or web links."))
+            }
+            if !local.isEmpty { Section("On This Device") { looseRows(local) } }
+            if !shared.isEmpty {
+                Section("iCloud Drive") {
+                    ForEach(shared) { entry in
+                        Button {
+                            perform {
+                                guard entry.account == cloud.account else { throw CloudFailure.accountChanged }
+                                let folder = try await library.add(entry.url.deletingLastPathComponent(), listed: false)
+                                open(folder, entry.name)
+                            }
+                        } label: {
+                            Label(entry.name, systemImage: "doc").frame(minHeight: 44)
+                        }.contextMenu { inboxActions(file: nil, entry: entry) }
+                    }
+                }
+            }
+        }
+        .searchable(text: $inboxQuery, prompt: "Search Inbox")
+        .refreshable { await cloud.refresh(); await refreshInbox() }
+        .alert("Delete \(deleting?.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
+            Button("Delete", role: .destructive) { relocate(deletingFile, entry: entry, to: nil) }
+            Button("Cancel", role: .cancel) {}
+        } message: { entry in
+            Text(entry.account == nil ? "This permanently deletes the Inbox file on this device." : "This permanently deletes the iCloud file on all your devices.")
+        }
+    }
+
+    @ViewBuilder
+    private func inboxActions(file: LibraryLooseFile?, entry: InboxEntry?) -> some View {
+        if !library.listedFolders.isEmpty || !cloud.sharedFolders.isEmpty {
+            Menu("Move to Folder") {
+                ForEach(cloud.sharedFolders, id: \.self) { url in
+                    Button(url.lastPathComponent + " · iCloud") { relocate(file, entry: entry, to: nil, shared: url) }
+                }
+                ForEach(library.listedFolders) { folder in
+                    Button(folder.name) { relocate(file, entry: entry, to: folder) }
+                }
+            }
+        }
+        Button("Delete…", role: .destructive) {
+            do {
+                deletingFile = file
+                if let file { deleting = try library.entry(file) } else { deleting = entry }
+            } catch { library.error = error.localizedDescription }
+        }
+    }
+
+    private func matches(_ selection: FileSelection, _ entry: InboxEntry) -> Bool {
+        guard let root = try? FolderAccess.bookmarkLocation(selection.folder) else { return false }
+        return root.appendingPathComponent(selection.path).standardizedFileURL.path == entry.url.standardizedFileURL.path
+    }
+
+    private func inUse(_ entry: InboxEntry, draftsOnly: Bool) -> Bool {
+        LibraryDestination.allCases.contains { destination in
+            let stack = tabs[destination]
+            let selections = stack.routes.compactMap { if case .file(let file) = $0 { return file }; return nil } + [stack.selected].compactMap { $0 }
+            return selections.contains { matches($0, entry) && (!draftsOnly || $0.hasProtectedDraft) }
+        }
+    }
+
+    private func relocate(_ file: LibraryLooseFile?, entry: InboxEntry?, to folder: SavedFolder?, shared: URL? = nil) {
+        perform {
+            let source: InboxEntry
+            if let entry { source = entry }
+            else if let file { source = try library.entry(file) }
+            else { return }
+            if let shared, !cloud.sharedFolders.contains(shared) { throw CloudFailure.accountChanged }
+            let access = try folder.map { try FolderAccess(folder: $0) }
+            defer { withExtendedLifetime(access) {} }
+            _ = try await library.relocate(source, file: file, to: shared ?? access?.root, connection: cloud.inboxConnection) {
+                inUse(source, draftsOnly: true)
+            }
+            tabs.updateEach { stack in
+                if let selected = stack.selected, matches(selected, source) { stack.selected = nil }
+                stack.routes.removeAll { if case .file(let selection) = $0 { matches(selection, source) } else { false } }
+            }
+            await refreshInbox()
+        }
+    }
+
+    private func refreshInbox() async {
+        guard !syncing, let connection = cloud.inboxConnection else { return }
+        syncing = true
+        syncError = nil
+        defer { syncing = false }
+        do {
+            syncError = try await library.syncInbox(connection) { inUse($0, draftsOnly: false) }
+            let entries = try await InboxIO.list(connection.inbox, connection: connection)
+            if connection.account == cloud.account { cloudInbox = entries }
+        } catch { syncError = error.localizedDescription }
+    }
+
     private var visibleFolders: [SavedFolder] {
         library.listedFolders.filter { folder in
             guard let root = try? FolderAccess.bookmarkLocation(folder) else { return filter.source == .all && !filter.downloadedOnly }
@@ -286,7 +423,7 @@ struct LibraryView: View {
 
     private var visibleFiles: [LibraryLooseFile] {
         library.looseFiles.filter { file in
-            filter.includes(file.webURL == nil ? .local : .webClip, downloaded: true, name: file.name)
+            file.received == nil && filter.includes(file.webURL == nil ? .local : .webClip, downloaded: true, name: file.name)
         }
     }
 
@@ -294,8 +431,55 @@ struct LibraryView: View {
         cloud.continuing.filter { filter.includes($0.storage == .copy ? .readingCopy : .iCloud, downloaded: cloud.downloaded($0), name: $0.libraryName + " " + $0.name) }
     }
 
+    @ViewBuilder
+    private func looseRows(_ files: [LibraryLooseFile]) -> some View {
+        ForEach(files) { file in
+            if let folder = library.folders.first(where: { $0.id == file.folderID }) {
+                Button { open(folder, file.path) } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(file.name).foregroundStyle(.primary).lineLimit(2)
+                            if let account = file.destination {
+                                Text(account == cloud.account ? "Waiting for iCloud" : "Waiting for the original iCloud account")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(file.webURL == nil ? "Imported Copy · On This Device" : "Web Clip · \(file.webURL?.host ?? "Saved Link")")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if file.clipState == "fetching" { Text("Saving Web Content…").font(.caption).foregroundStyle(.secondary) }
+                            if let error = file.clipError { Text(error).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    } icon: { Image(systemName: file.webURL == nil ? "doc" : "globe").foregroundStyle(.tint) }
+                    .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("library-file:\(file.path)")
+                .contextMenu {
+                    if file.webURL != nil && ["failed", "verification"].contains(file.clipState ?? "") { Button("Retry Web Import") { library.retryClip(file) } }
+                    if file.received != nil {
+                        inboxActions(file: file, entry: nil)
+                    } else {
+                        Button("Remove Library Entry") { library.remove(file) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var sharedFolders: [URL] {
+        cloud.sharedFolders.filter { filter.includes(.iCloud, downloaded: LibraryLocation.downloaded($0), name: $0.lastPathComponent) }
+    }
+
     private var libraryList: some View {
         List {
+            ForEach(sharedFolders, id: \.self) { url in
+                Button {
+                    perform {
+                        guard cloud.sharedFolders.contains(url) else { throw CloudFailure.accountChanged }
+                        show(try await library.add(url, listed: false))
+                    }
+                } label: {
+                    Label(url.lastPathComponent, systemImage: "icloud").frame(minHeight: 44)
+                }
+            }
             ForEach(visibleFolders) { folder in
                 NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
                     Label {
@@ -308,27 +492,7 @@ struct LibraryView: View {
                 }
                 .contextMenu { Button("Remove Library Entry", systemImage: "minus.circle") { remove(folder) } }
             }
-            ForEach(visibleFiles) { file in
-                if let folder = library.folders.first(where: { $0.id == file.folderID }) {
-                    Button { open(folder, file.path) } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(file.name).foregroundStyle(.primary).lineLimit(2)
-                                Text(file.webURL == nil ? "Imported Copy · On This Device" : "Web Clip · \(file.webURL?.host ?? "Saved Link")")
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if file.clipState == "fetching" { Text("Saving Web Content…").font(.caption).foregroundStyle(.secondary) }
-                                if let error = file.clipError { Text(error).font(.caption).foregroundStyle(.secondary) }
-                            }
-                        } icon: { Image(systemName: file.webURL == nil ? "doc" : "globe").foregroundStyle(.tint) }
-                        .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("library-file:\(file.path)")
-                    .contextMenu {
-                        if file.webURL != nil && ["failed", "verification"].contains(file.clipState ?? "") { Button("Retry Web Import") { library.retryClip(file) } }
-                        Button("Remove Library Entry") { library.remove(file) }
-                    }
-                }
-            }
+            looseRows(visibleFiles)
             ForEach(visibleCloud) { item in
                 VStack(alignment: .leading, spacing: 6) {
                     Button { beginCloudOpen(item) } label: {
@@ -356,7 +520,7 @@ struct LibraryView: View {
                     }
                 }
             }
-            if visibleFolders.isEmpty && visibleFiles.isEmpty && visibleCloud.isEmpty {
+            if sharedFolders.isEmpty && visibleFolders.isEmpty && visibleFiles.isEmpty && visibleCloud.isEmpty {
                 if filter.active {
                     ContentUnavailableView("No Matching Files", systemImage: "line.3.horizontal.decrease.circle",
                         description: Text("Choose another source or clear the filters."))
@@ -416,7 +580,7 @@ struct LibraryView: View {
             if let identity = entry.cloud {
                 return entry.account == cloud.account && cloud.item(identity.id)?.identity == identity && cloud.item(identity.id)?.state == .active
             }
-            return library.folders.contains { $0.id == entry.folderID }
+            return (entry.account == nil || entry.account == cloud.account) && library.folders.contains { $0.id == entry.folderID }
         }
     }
 
@@ -466,17 +630,24 @@ struct LibraryView: View {
         let environment = ProcessInfo.processInfo.environment
         guard environment["FOLIO_UI_TEST_LIBRARY"] == nil || environment["FOLIO_UI_TEST_SHARED_INBOX"] == "1" else { return }
         do {
-            if let files = try await library.receiveShares(in: ShareInbox()) {
-                if navigation.selected == nil { showReceived(files) }
-                else { received = files }
+            let batch = try await library.receiveShares(in: ShareInbox())
+            if let files = batch {
+                let queued = library.inboxFiles.contains { $0.destination != nil && $0.path.hasPrefix(files.path + "/") }
+                if navigation.selected != nil { received = files }
+                else if queued {
+                    tabs.destination = .inbox
+                    navigation.routes = []
+                } else { showReceived(files) }
             }
             await library.processWebClips()
+            await refreshInbox()
         } catch { library.error = error.localizedDescription }
     }
 
     private func showReceived(_ files: LibraryStore.ReceivedFiles) {
         received = nil
-        tabs.destination = .files
+        tabs.destination = .inbox
+        navigation.routes = []
         if files.count == 1, let file = library.looseFiles.last(where: { $0.folderID == files.folder.id && $0.path.hasPrefix(files.path + "/") }) {
             open(files.folder, file.path)
         } else { navigation.routes = [] }

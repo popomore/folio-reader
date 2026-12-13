@@ -17,7 +17,11 @@ final class FolderAccess: @unchecked Sendable {
         root = url.resolvingSymlinksInPath().standardizedFileURL
         let home = URL(fileURLWithPath: NSHomeDirectory())
         let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: ShareInbox.group)
-        guard Self.permits(root, scoped: scoped, home: home, appGroup: group) else {
+        guard Self.permits(root, scoped: scoped, home: home, appGroup: group) ||
+              (!scoped && FileManager.default.isUbiquitousItem(at: root) &&
+               FileManager.default.url(forUbiquityContainerIdentifier: CloudEnvironment.containerID).map {
+                   root.pathComponents.starts(with: $0.resolvingSymlinksInPath().pathComponents)
+               } == true) else {
             throw CoreError(message: "Access to this folder has expired. Add it again from Files.")
         }
     }

@@ -1,0 +1,150 @@
+import Foundation
+
+extension CloudConnection {
+    func manages(_ url: URL) -> Bool {
+        url.pathComponents.starts(with: inbox.pathComponents) || url.pathComponents.starts(with: folders.pathComponents)
+    }
+
+    var inbox: URL { root.appendingPathComponent("Documents/Inbox/\(environment.rawValue)", isDirectory: true) }
+    var folders: URL { root.appendingPathComponent("Documents/Folders/\(environment.rawValue)", isDirectory: true) }
+}
+
+struct InboxEntry: Identifiable, Sendable {
+    let url: URL
+    let received: Date
+    let account: String?
+    let modified: Date?
+    let size: Int?
+    let fileNumber: UInt64?
+    var id: URL { url }
+    var name: String { url.lastPathComponent }
+
+    init(_ url: URL, account: String? = nil, received: Date? = nil) throws {
+        // URL resource values can still describe the file shown before confirmation.
+        let info = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard info[.type] as? FileAttributeType == .typeRegular else { throw CloudFailure.unsafe }
+        fileNumber = (info[.systemFileNumber] as? NSNumber)?.uint64Value
+        self.url = url
+        self.account = account
+        self.received = received ?? (info[.creationDate] as? Date) ?? .distantPast
+        modified = info[.modificationDate] as? Date
+        size = (info[.size] as? NSNumber)?.intValue
+    }
+}
+
+enum InboxIO {
+    static func prepare(_ directory: URL, connection: CloudConnection?) throws {
+        if let connection {
+            try connection.validate()
+            try CloudPaths.rejectLinks(directory, under: connection.root)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    static func folders(in connection: CloudConnection, creating name: String? = nil) async throws -> [URL] {
+        try await Task.detached {
+            let root = connection.folders
+            let manager = FileManager.default
+            try connection.validate()
+            try CloudPaths.rejectLinks(root, under: connection.root)
+            if let name {
+                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
+                      !name.contains("\\"), !name.contains("\0") else {
+                    throw CloudFailure.message("Choose a visible folder name without path separators.")
+                }
+                try prepare(root, connection: connection)
+                try manager.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: false)
+            }
+            guard manager.fileExists(atPath: root.path) else { return [] }
+            return try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                                                    options: .skipsHiddenFiles).filter {
+                let info = try $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                return info.isDirectory == true && info.isSymbolicLink != true
+            }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        }.value
+    }
+
+    static func list(_ directory: URL, connection: CloudConnection? = nil) async throws -> [InboxEntry] {
+        try await Task.detached {
+            try prepare(directory, connection: connection)
+            let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey],
+                                                                   options: .skipsHiddenFiles)
+            return urls.compactMap { try? InboxEntry($0, account: connection?.account) }
+                .sorted { $0.received > $1.received }
+        }.value
+    }
+
+    // A nil destination is an explicit, confirmed deletion. Only single files are eligible.
+    @discardableResult
+    static func transfer(_ entry: InboxEntry, to directory: URL?, copy: Bool = false,
+                         connection: CloudConnection? = nil) async throws -> URL? {
+        try await Task.detached(priority: .userInitiated) {
+            let manager = FileManager.default
+            let coordinator = NSFileCoordinator()
+            var failure: NSError?
+            var result: Result<URL?, Error>?
+            func change(_ source: URL, _ target: URL?) {
+                result = Result {
+                    try connection?.validate()
+                    if let account = entry.account {
+                        guard let connection, account == connection.account else { throw CloudFailure.accountChanged }
+                        try CloudPaths.rejectLinks(source, under: connection.inbox)
+                    }
+                    var source = source
+                    source.removeAllCachedResourceValues()
+                    let current = try InboxEntry(source)
+                    guard source.standardizedFileURL.path == entry.url.standardizedFileURL.path,
+                          current.fileNumber == entry.fileNumber, current.modified == entry.modified, current.size == entry.size,
+                          !((try source.resourceValues(forKeys: [.ubiquitousItemHasUnresolvedConflictsKey]))
+                            .ubiquitousItemHasUnresolvedConflicts ?? false) else {
+                        throw CloudFailure.message("The file changed. Refresh Inbox and try again.")
+                    }
+                    guard let target else {
+                        guard !copy else { throw CloudFailure.unsafe }
+                        try manager.removeItem(at: source)
+                        return nil
+                    }
+                    if let connection, target.pathComponents.starts(with: connection.root.pathComponents) {
+                        try CloudPaths.rejectLinks(target, under: connection.root)
+                        if target.pathComponents.starts(with: connection.root.appendingPathComponent("Documents/Reading Copies").pathComponents) {
+                            throw CloudFailure.message("Choose a folder outside Reading Copies.")
+                        }
+                    }
+                    guard target.standardizedFileURL.path == directory?.standardizedFileURL.path else { throw CloudFailure.stale }
+                    let original = target.appendingPathComponent(entry.name)
+                    var url = original
+                    var suffix = 2
+                    while manager.fileExists(atPath: url.path) {
+                        let ext = original.pathExtension
+                        let name = original.deletingPathExtension().lastPathComponent + " (\(suffix))"
+                        url = target.appendingPathComponent(ext.isEmpty ? name : name + "." + ext)
+                        suffix += 1
+                    }
+                    if copy {
+                        try manager.copyItem(at: source, to: url)
+                        try? manager.setAttributes([.creationDate: Date()], ofItemAtPath: url.path)
+                    } else {
+                        try manager.moveItem(at: source, to: url)
+                        coordinator.item(at: source, didMoveTo: url)
+                    }
+                    return url
+                }
+            }
+            if let directory {
+                if copy {
+                    coordinator.coordinate(readingItemAt: entry.url, options: [], writingItemAt: directory,
+                                           options: [], error: &failure) { change($0, $1) }
+                } else {
+                    coordinator.coordinate(writingItemAt: entry.url, options: .forMoving, writingItemAt: directory,
+                                           options: [], error: &failure) { change($0, $1) }
+                }
+            } else {
+                coordinator.coordinate(writingItemAt: entry.url, options: .forDeleting, error: &failure) { change($0, nil) }
+            }
+            if let failure { throw failure }
+            guard let result else { throw CocoaError(.fileWriteUnknown) }
+            return try result.get()
+        }.value
+    }
+}

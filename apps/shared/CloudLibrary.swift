@@ -113,6 +113,20 @@ final class CloudLibrary {
         }
     }
 
+    private(set) var sharedFolders: [URL] = []
+    private var folderRevision = UUID()
+
+    func refreshFolders(creating name: String? = nil) async throws {
+        guard let connection else { throw CloudFailure.unavailable }
+        let revision = UUID()
+        folderRevision = revision
+        let urls = try await InboxIO.folders(in: connection, creating: name)
+        try validate(connection)
+        if folderRevision == revision { sharedFolders = urls }
+    }
+
+    var inboxConnection: CloudConnection? { connection }
+    var localInbox: URL { storage.appendingPathComponent("Inbox", isDirectory: true) }
     var available: Bool { connection != nil }
     var testOnly: Bool { connection?.testOnly == true }
     var items: [CloudItem] { cache.items }
@@ -163,6 +177,7 @@ final class CloudLibrary {
         refreshID = nil
         readingTasks.values.forEach { $0.cancel() }
         readingTasks = [:]
+        sharedFolders = []
         connection = nil
         documents?.stop()
         documents = nil
@@ -212,6 +227,8 @@ final class CloudLibrary {
                 readingVersions = [:]
             }
             connection = next
+            try? await refreshFolders()
+            guard version == sessionVersion else { return }
             files = CloudFiles(connection: next, local: localDirectory(next.account))
             if !next.testOnly, documents == nil {
                 documents = CloudDocumentsObserver(root: next.root) { [weak self] in
@@ -247,6 +264,7 @@ final class CloudLibrary {
             if (error as? CloudFailure) == .unavailable || (error as? CloudFailure) == .notEnabled || (error as? CloudFailure) == .accountChanged {
                 account = nil
                 cache = Cache()
+                sharedFolders = []
                 connection = nil
                 documents?.stop()
                 documents = nil

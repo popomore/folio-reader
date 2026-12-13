@@ -3,6 +3,8 @@ import SwiftUI
 struct LibrarySidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
+    @State private var creating = false
+    @State private var name = ""
     @State private var managing = false
 
     var body: some View {
@@ -21,7 +23,8 @@ struct LibrarySidebar: View {
             }.padding(6)
             WorkspaceRule()
             switch model.libraryDestination {
-            case .files: FolderSidebar(model: model, width: width)
+            case .inbox: InboxSidebar(model: model)
+            case .files: FolderSidebar(model: model, width: width, creating: $creating)
             case .recent: recent
             }
             WorkspaceRule()
@@ -29,6 +32,19 @@ struct LibrarySidebar: View {
                 .font(.callout).buttonStyle(.borderless).padding(12)
         }
         .background(WorkspaceStyle.surface)
+        .onChange(of: model.cloud.sharedFolders, initial: true) { _, urls in model.updateSharedFolders(urls) }
+        .alert("New iCloud Folder", isPresented: $creating) {
+            TextField("Folder name", text: $name)
+            Button("Create") {
+                let title = name
+                name = ""
+                Task {
+                    do { try await model.cloud.refreshFolders(creating: title) }
+                    catch { model.error = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) { name = "" }
+        } message: { Text("This folder will appear in Files on your other devices.") }
         .sheet(isPresented: $managing) {
             NavigationStack {
                 CloudCopyManager(cloud: model.cloud)

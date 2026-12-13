@@ -44,10 +44,10 @@ no automatic iOS release/upload workflow.
 
 ## Reading and editing
 
-- iPhone has **Recent** and **Files** tabs, retaining independent browsing and
+- iPhone has **Recent**, **Inbox**, and **Files** tabs, retaining independent browsing and
   reading state. iPad uses an adaptive sidebar, file browser, and reading detail.
   Recent records successful opens on this device from every source. Files unifies
-  added project folders, imported files, web clips, linked iCloud originals, and
+  added project folders, imported files, linked iCloud originals, and
   read-only reading copies from your devices. Source and Downloaded Only filters
   compose with search and offer Clear Filters. Each row identifies its source
   and original/copy relationship; downloads show item-level status and cancellation.
@@ -108,9 +108,10 @@ formats retain a system share action. Git remains a macOS feature.
 
 Choose **Folio** in the system share sheet, then **Save**. The Share Extension
 copies the selected files into an App Group inbox while the provider's temporary
-URLs remain valid. Open Folio to find the imported items in **Files**. A single
-received file opens directly. A batch is kept locally across relaunches and is acknowledged only after
-its library bookmark is saved. It is not automatically uploaded to iCloud.
+URLs remain valid. Open Folio to find received items in **Inbox**. A single local
+file opens directly when no document is selected. A batch is kept locally across relaunches and is acknowledged only after
+its library bookmark is saved. The default destination is local. See
+[Inbox and folders](icloud-sharing.md#inbox-and-folders) for opt-in synchronization.
 
 A share accepts up to 20 files, with a 128 MiB per-file and 512 MiB total limit.
 Duplicate filenames receive a numeric suffix. Text has a 1 MiB limit. Web links
@@ -120,7 +121,7 @@ title, source URL, headings, and paragraphs with bundled Mozilla Readability, an
 saves Markdown for offline reading. Page scripts and parser network requests are
 blocked; image references remain source links. Login-only, dynamic-only, failed,
 or unsupported pages retain their links and offer Retry Web Import. Edited files
-are preserved. Imported content stays local until explicitly offered to devices.
+are preserved. A failed web import stays local for review and retry.
 Sharing directories
 is not supported; use **Add Folder** or share a ZIP instead. Original files stay
 unchanged.

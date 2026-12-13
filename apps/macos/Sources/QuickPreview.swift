@@ -41,6 +41,8 @@ struct QuickPreview: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var tab: ReaderTab?
     @State private var error: String?
+    @State private var inboxMessage: String?
+    @State private var saving = false
     @State private var chooser: NSOpenPanel?
     @State private var currentRequest = UUID()
 
@@ -70,12 +72,28 @@ struct QuickPreview: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Choose File", systemImage: "folder", action: choose)
                 if let url = tab?.location.url {
+                    Button("Save to Inbox", systemImage: "tray.and.arrow.down") {
+                        saving = true
+                        Task {
+                            defer { saving = false }
+                            do {
+                                try await model.addToInbox([url])
+                                inboxMessage = "Saved to Inbox"
+                            } catch { inboxMessage = error.localizedDescription }
+                        }
+                    }.disabled(saving || tab?.dirty == true).help("Save a copy to Inbox")
+                    Button("Add Containing Folder", systemImage: "folder.badge.plus") {
+                        openInWorkspace(url.deletingLastPathComponent())
+                    }.help("Add Containing Folder")
                     Button("Open in Folio", systemImage: "arrow.up.right.square") {
                         openInWorkspace(url)
                         dismissWindow(id: QuickPreviewRequest.windowID)
                     }
                 }
             }
+        }
+        .alert(inboxMessage ?? "", isPresented: Binding(get: { inboxMessage != nil }, set: { if !$0 { inboxMessage = nil } })) {
+            Button("OK") { inboxMessage = nil }
         }
         .focusedSceneValue(\.quickPreviewActive, true)
         .handlesExternalEvents(preferring: [QuickPreviewRequest.route], allowing: [QuickPreviewRequest.route])

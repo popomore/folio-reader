@@ -19,6 +19,8 @@ struct LibraryLooseFile: Codable, Hashable, Identifiable {
     var clipState: String?
     var clipError: String?
     var title: String?
+    var received: Date?
+    var destination: String?
     var id: String { "\(folderID)/\(path)" }
     var name: String { title ?? URL(fileURLWithPath: path).lastPathComponent }
 }
@@ -66,13 +68,18 @@ final class LibraryStore {
             for folder in folders {
                 guard let root = try? FolderAccess.bookmarkLocation(folder), root == imports || root == shared else { continue }
                 state.hidden = (state.hidden ?? []).union([folder.id])
+                if root == shared {
+                    for index in looseFiles.indices where looseFiles[index].folderID == folder.id && looseFiles[index].received == nil {
+                        state.loose?[index].received = .distantPast
+                    }
+                }
                 if needsMigration, let files = manager.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]) {
                     for case let file as URL in files {
                         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                         if values.isSymbolicLink == true { files.skipDescendants(); continue }
                         if values.isRegularFile == true {
                             let path = file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
-                            addLoose(folder, path: path)
+                            addLoose(folder, path: path, received: root == shared ? .distantPast : nil)
                         }
                     }
                 }
@@ -113,18 +120,19 @@ final class LibraryStore {
         persist()
     }
 
-    func record(_ folder: SavedFolder, path: String, cloud: CloudItem? = nil, account: String? = nil) {
-        let value = RecentFile(folderID: folder.id, path: path, opened: Date(), cloud: cloud?.identity, account: cloud == nil ? nil : account)
+    func record(_ folder: SavedFolder, path: String, cloud: CloudItem? = nil, account: String? = nil, managed: Bool = false) {
+        let value = RecentFile(folderID: folder.id, path: path, opened: Date(), cloud: cloud?.identity, account: cloud == nil && !managed ? nil : account)
         state.recent.removeAll { $0.id == value.id }
         state.recent.insert(value, at: 0)
         state.recent = Array(state.recent.prefix(50))
         persist()
     }
 
-    private func addLoose(_ folder: SavedFolder, path: String, webURL: URL? = nil) {
+    private func addLoose(_ folder: SavedFolder, path: String, webURL: URL? = nil, received: Date? = nil, destination: String? = nil) {
         if state.loose == nil { state.loose = [] }
         guard !looseFiles.contains(where: { $0.folderID == folder.id && $0.path == path }) else { return }
-        state.loose?.append(LibraryLooseFile(folderID: folder.id, path: path, webURL: webURL, clipState: webURL == nil ? nil : "pending"))
+        state.loose?.append(LibraryLooseFile(folderID: folder.id, path: path, webURL: webURL, clipState: webURL == nil ? nil : "pending",
+                                             received: received, destination: destination))
     }
 
     func importFiles(_ urls: [URL]) async throws -> SavedFolder {
@@ -154,7 +162,7 @@ final class LibraryStore {
             for name in receipt.names {
                 let path = "\(receipt.directory)/\(name)"
                 let url = WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(path))
-                addLoose(folder, path: path, webURL: url)
+                addLoose(folder, path: path, webURL: url, received: receipt.created, destination: receipt.account)
             }
         }
         do { try saveState() }
@@ -162,6 +170,60 @@ final class LibraryStore {
         // Payloads stay in the app group after their library entries are durable.
         for receipt in receipts { try inbox.acknowledge(receipt) }
         return ReceivedFiles(folder: folder, path: latest.directory, count: receipts.reduce(0) { $0 + $1.names.count })
+    }
+
+    var inboxFiles: [LibraryLooseFile] {
+        looseFiles.filter { $0.received != nil }.reversed()
+    }
+
+    func entry(_ file: LibraryLooseFile) throws -> InboxEntry {
+        guard file.received != nil, let folder = folders.first(where: { $0.id == file.folderID }) else { throw CloudFailure.stale }
+        let root = try FolderAccess.bookmarkLocation(folder)
+        let url = root.appendingPathComponent(try CloudPaths.relative(file.path))
+        try CloudPaths.rejectLinks(url, under: root)
+        return try InboxEntry(url, received: file.received)
+    }
+
+    func syncInbox(_ connection: CloudConnection, inUse: @MainActor (InboxEntry) -> Bool) async throws -> String? {
+        try InboxIO.prepare(connection.inbox, connection: connection)
+        var failure: String?
+        for file in inboxFiles where file.destination == connection.account &&
+            (file.clipState == nil || file.clipState == "saved") {
+            try Task.checkCancellation()
+            do {
+                let source = try entry(file)
+                if inUse(source) { continue }
+                _ = try await relocate(source, file: file, to: connection.inbox, connection: connection) { inUse(source) }
+            } catch { failure = error.localizedDescription }
+        }
+        return failure
+    }
+
+    private var moving = Set<URL>()
+
+    func relocate(_ entry: InboxEntry, file: LibraryLooseFile?, to destination: URL?,
+                  connection: CloudConnection?, protected: @MainActor () -> Bool) async throws -> URL? {
+        guard moving.insert(entry.url).inserted else { throw CloudFailure.message("This file is being moved.") }
+        defer { moving.remove(entry.url) }
+        if let file {
+            guard looseFiles.contains(file), try self.entry(file).url == entry.url,
+                  file.clipState != "fetching" else { throw CloudFailure.stale }
+        }
+        let drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
+        var keys = Set<String>()
+        for folder in folders {
+            guard let root = try? FolderAccess.bookmarkLocation(folder),
+                  let path = try? CloudPaths.relative(entry.url, in: root) else { continue }
+            let key = "\(folder.id)/\(path)"
+            guard try await drafts.read(key) == nil else { throw CloudFailure.protectedDraft }
+            keys.insert(key)
+        }
+        guard !protected() else { throw CloudFailure.protectedDraft }
+        let result = try await InboxIO.transfer(entry, to: destination, connection: connection)
+        state.recent.removeAll { keys.contains("\($0.folderID)/\($0.path)") }
+        if let file { state.loose?.removeAll { $0.id == file.id } }
+        try saveState()
+        return result
     }
 
     func retryClip(_ file: LibraryLooseFile) {

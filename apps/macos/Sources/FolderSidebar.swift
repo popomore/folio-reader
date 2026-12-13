@@ -4,6 +4,7 @@ import SwiftUI
 struct FolderSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
+    @Binding var creating: Bool
     @State private var keyboardFocus = false
     @State private var cursor: FileLocation?
 
@@ -27,6 +28,7 @@ struct FolderSidebar: View {
                 LibraryFilterMenu(filter: $model.fileFilter).labelStyle(.iconOnly).help(model.fileFilter.title)
                 Menu {
                     Button("Add Folders") { model.choose(foldersOnly: true) }
+                    Button("New iCloud Folder…") { creating = true }.disabled(!model.cloud.available)
                     Button("Add Files") { model.choose(keep: true) }
                 } label: { Label("Add", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
             }
@@ -181,7 +183,7 @@ struct FolderSidebar: View {
                 }
             }
         }
-        for folder in model.folders where model.fileFilter.includes(LibraryLocation.source(folder.url), downloaded: LibraryLocation.downloaded(folder.url), name: folder.name) {
+        for folder in model.folders where model.fileFilter.includes(folder.shared ? .iCloud : LibraryLocation.source(folder.url), downloaded: LibraryLocation.downloaded(folder.url), name: folder.name) {
             append(folder, path: "", title: folder.name, depth: 0)
         }
         return result
@@ -200,7 +202,7 @@ struct FolderSidebar: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.system(size: WorkspaceStyle.navigationTextSize, weight: item.path.isEmpty ? .semibold : .regular))
                     if item.path.isEmpty {
-                        Text(LibraryLocation.source(item.folder.url) == .iCloud ? "iCloud Drive · Original Folder" : "On This Mac · Original Folder")
+                        Text(item.folder.shared || LibraryLocation.source(item.folder.url) == .iCloud ? "iCloud Drive · Original Folder" : "On This Mac · Original Folder")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -215,8 +217,10 @@ struct FolderSidebar: View {
             if item.path.isEmpty {
                 Button("Reload Folder") { model.refreshFolder(item.folder.url) }
                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.folder.url]) }
-                Divider()
-                Button("Remove Library Entry") { model.removeFolder(item.folder.url) }
+                if !item.folder.shared {
+                    Divider()
+                    Button("Remove Library Entry") { model.removeFolder(item.folder.url) }
+                }
             }
         }
     }

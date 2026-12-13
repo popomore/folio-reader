@@ -9,6 +9,7 @@ Folio is an open-source reader for local project files. Browse saved folders, re
 ## Highlights
 
 - **Read local files.** Preview Markdown, text, static HTML, RTF, PDF, EPUB books, images, audio, video, and 3D models. Browse archives, view CSV and TSV as tables, and render Mermaid or Vega-Lite diagrams.
+- **Collect in Inbox.** Share files, links and text from iPhone or iPad, or save a copy from Quick Preview on Mac. Move an Inbox file into a saved folder when you are ready to organize it.
 - **Keep related files together.** Save multiple folders, open tabs and split panes, jump to Markdown headings, and inspect Git history and diffs.
 - **Customize reading.** Choose a light or dark appearance and edit the JSON palettes in **Settings → Appearance → Themes**.
 - **Edit in place.** Switch between reading, source, and source with live preview. Use Command-S to save.

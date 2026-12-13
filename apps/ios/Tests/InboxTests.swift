@@ -1,0 +1,91 @@
+import Foundation
+import XCTest
+@testable import Folio
+
+@MainActor
+final class InboxTests: XCTestCase {
+    func testSharedFoldersAndInboxUseOriginalFilesAndIsolateAccounts() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let first = try CloudFixture.library(storage: base, device: "Phone")
+        let second = try CloudFixture.library(storage: base, device: "Mac")
+        await first.refresh()
+        let connection = try XCTUnwrap(first.inboxConnection)
+        try await first.refreshFolders(creating: "Notes")
+        await second.refresh()
+        XCTAssertEqual(second.sharedFolders.map(\.lastPathComponent), ["Notes"])
+        do {
+            try await first.refreshFolders(creating: "../escape")
+            XCTFail("Invalid folder created")
+        } catch {}
+        let folder = try XCTUnwrap(second.sharedFolders.first)
+        let source = base.appendingPathComponent("note.md")
+        try Data("First".utf8).write(to: source)
+        try InboxIO.prepare(connection.inbox, connection: connection)
+        try await InboxIO.transfer(InboxEntry(source), to: connection.inbox, copy: true, connection: connection)
+        let entries = try await InboxIO.list(connection.inbox, connection: connection)
+        let entry = try XCTUnwrap(entries.first)
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "First")
+        let wrong = CloudConnection(account: "Other", root: connection.root, metadata: connection.metadata, isCurrent: { true })
+        do {
+            try await InboxIO.transfer(entry, to: nil, connection: wrong)
+            XCTFail("Deleted across accounts")
+        } catch CloudFailure.accountChanged {}
+        try Data("Other".utf8).write(to: folder.appendingPathComponent("note.md"))
+        try await InboxIO.transfer(entry, to: folder, connection: connection)
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("note (2).md"), encoding: .utf8), "First")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("note.md"), encoding: .utf8), "Other")
+        let remaining = try await InboxIO.list(connection.inbox, connection: connection)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testOnlyQueuedSharesMoveAfterRelaunchWithTheMatchingAccountAndClosedReader() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let cloud = try CloudFixture.library(storage: base.appendingPathComponent("Cloud"), device: "Phone")
+        await cloud.refresh()
+        let connection = try XCTUnwrap(cloud.inboxConnection)
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        for (name, account) in [("Private", nil), ("Queued", connection.account), ("Other", "OtherAccount")] {
+            let stage = try inbox.stage()
+            try stage.text(name, name: name + ".md")
+            try inbox.commit(stage, account: account)
+        }
+        _ = try await LibraryStore(base: base).receiveShares(in: inbox)
+        let store = LibraryStore(base: base)
+        _ = try await store.syncInbox(connection) { _ in true }
+        XCTAssertEqual(store.inboxFiles.count, 3)
+        let failure = try await store.syncInbox(connection) { _ in false }
+        XCTAssertNil(failure)
+        let files = try await InboxIO.list(connection.inbox, connection: connection)
+        XCTAssertEqual(files.map(\.name), ["Queued.md"])
+        XCTAssertEqual(try String(contentsOf: files[0].url, encoding: .utf8), "Queued")
+        XCTAssertEqual(LibraryStore(base: base).inboxFiles.map(\.name).sorted(), ["Other.md", "Private.md"])
+    }
+
+    func testSharesRetainDestinationAndProtectDraftsAndChangedFiles() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try stage.text("Original", name: "Test.md")
+        try inbox.commit(stage, account: "DeviceAccount")
+        let store = LibraryStore(base: base)
+        _ = try await store.receiveShares(in: inbox)
+        let file = try XCTUnwrap(LibraryStore(base: base).inboxFiles.first)
+        XCTAssertEqual(file.destination, "DeviceAccount")
+        let entry = try store.entry(file)
+        do {
+            _ = try await store.relocate(entry, file: file, to: nil, connection: nil) { true }
+            XCTFail("Deleted protected draft")
+        } catch CloudFailure.protectedDraft {}
+        try Data("Edited after confirmation".utf8).write(to: entry.url)
+        do {
+            try await InboxIO.transfer(entry, to: nil)
+            XCTFail("Deleted changed file")
+        } catch {}
+        _ = try await store.relocate(store.entry(file), file: file, to: nil, connection: nil) { false }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: entry.url.path))
+        XCTAssertTrue(LibraryStore(base: base).inboxFiles.isEmpty)
+    }
+}
