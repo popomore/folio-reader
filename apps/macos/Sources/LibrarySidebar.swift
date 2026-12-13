@@ -13,8 +13,11 @@ struct LibrarySources: View {
                 shortcut(.shared)
                 shortcut(.files)
                 HStack {
-                    Text("Folders").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                    Text("FOLDERS")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(WorkspaceStyle.secondaryText)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Menu {
                         Button("Add Folders") { model.choose(foldersOnly: true) }
@@ -28,11 +31,14 @@ struct LibrarySources: View {
                     let selected = model.browsingRoot == folder.url
                     Button { model.browse(.files, root: folder.url) } label: {
                         HStack(spacing: 7) {
-                            Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 16)
-                            Text(folder.name).lineLimit(1).truncationMode(.middle)
+                            FolioFileIcon(name: folder.name, kind: nil, isDirectory: true, isExpanded: selected, style: .compact)
+                            Text(folder.name)
+                                .fontWeight(selected ? .medium : .regular)
+                                .foregroundStyle(selected ? FolioPalette.ink : FolioPalette.ink.opacity(0.9))
+                                .lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 0)
                             StorageIcon(source: folder.shared ? .iCloud : LibraryLocation.source(folder.url))
-                        }.padding(.horizontal, 8).frame(height: 27).contentShape(Rectangle())
+                        }.padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(WorkspaceButton(selected: selected))
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -80,12 +86,16 @@ struct LibrarySources: View {
         return Button { model.browse(destination) } label: {
             HStack(spacing: 7) {
                 Image(systemName: destination == .files ? "doc.on.doc" : destination.icon)
-                    .foregroundStyle(Color.accentColor).frame(width: 16)
-                Text(title).fontWeight(selected ? .medium : .regular).lineLimit(1)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? FolioPalette.accent : WorkspaceStyle.secondaryText)
+                    .frame(width: 16)
+                Text(title)
+                    .fontWeight(selected ? .medium : .regular)
+                    .foregroundStyle(FolioPalette.ink)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
                 if destination == .shared, model.cloud.unreadShares > 0 {
-                    Text(model.cloud.unreadShares, format: .number).font(.caption.weight(.semibold))
-                        .monospacedDigit().foregroundStyle(Color.accentColor)
+                    FolioBadge(text: "\(model.cloud.unreadShares)", prominent: true)
                 }
             }
             .padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
@@ -136,7 +146,7 @@ struct LibrarySidebar: View {
                             Button("Add Files", systemImage: "plus") { model.choose(keep: true) }
                                 .labelStyle(.iconOnly).buttonStyle(.plain)
                         }
-                    }.padding(.horizontal, 10).frame(height: 37)
+                    }.padding(.horizontal, 10).frame(height: 34)
                     WorkspaceRule()
                     Group {
                         switch model.libraryDestination {
@@ -188,9 +198,16 @@ struct LibrarySidebar: View {
         return ScrollView {
             LazyVStack(spacing: 1) {
                 if files.isEmpty {
-                    Text(model.fileFilter.active ? "No matching files." : "Use + to add individual files.")
-                        .font(.callout).foregroundStyle(.secondary).padding(12)
-                    if model.fileFilter.active { Button("Clear Filters") { model.fileFilter = LibraryFilter() } }
+                    FolioEmptyState(
+                        model.fileFilter.active ? "No Matching Files" : "No Saved Files",
+                        systemImage: model.fileFilter.active ? "line.3.horizontal.decrease.circle" : "doc.on.doc",
+                        description: model.fileFilter.active ? "Choose another source or clear the filters." : "Use + to add individual files to your library."
+                    ) {
+                        if model.fileFilter.active {
+                            Button("Clear Filters") { model.fileFilter = LibraryFilter() }
+                                .buttonStyle(.bordered).controlSize(.small)
+                        }
+                    }
                 }
                 ForEach(files, id: \.self) { location in
                     Button { model.open(location) } label: {
@@ -210,7 +227,8 @@ struct LibrarySidebar: View {
         ScrollView {
             LazyVStack(spacing: 1) {
                 if model.visibleRecent.isEmpty {
-                    Text("Files opened on this Mac appear here.").font(.callout).foregroundStyle(.secondary).padding(12)
+                    FolioEmptyState("Nothing Read Yet", systemImage: "clock",
+                                    description: "Files opened on this Mac appear here.")
                 }
                 ForEach(model.visibleRecent, id: \.self) { entry in
                     let item = entry.cloud.flatMap { model.cloud.item($0.id) }

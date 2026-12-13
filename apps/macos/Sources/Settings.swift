@@ -97,11 +97,20 @@ struct ReaderSettings: View {
     private var appearance: some View {
         Form {
             Section("Workspace") {
-                Picker("Appearance", selection: $model.appearance.workspace) {
-                    ForEach(WorkspaceAppearance.allCases) { mode in Text(mode.rawValue.capitalized).tag(mode) }
+                HStack(spacing: 12) {
+                    ForEach(FolioAppearanceSwatch.Mode.allCases) { mode in
+                        FolioAppearanceSwatch(mode: mode, selected: model.appearance.workspace.rawValue == mode.rawValue) {
+                            if let next = WorkspaceAppearance(rawValue: mode.rawValue) {
+                                model.appearance.workspace = next
+                            }
+                        }
+                    }
                 }
+                .padding(.vertical, 4)
             }
             Section("Reading") {
+                FolioTypographyPreview(size: model.appearance.size, serif: model.appearance.serif)
+                    .padding(.vertical, 2)
                 Picker("Typeface", selection: $model.appearance.serif) {
                     Text("Serif").tag(true)
                     Text("Sans Serif").tag(false)
