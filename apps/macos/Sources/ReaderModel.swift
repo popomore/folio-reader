@@ -274,6 +274,7 @@ final class ReaderModel: ObservableObject {
 
     struct Folder: Identifiable {
         let url: URL
+        var shared = false
         var entries: [String: [Entry]] = [:]
         var expanded: Set<String> = []
         var failures: [String: String] = [:]
@@ -288,6 +289,16 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var selectedRoot: URL?
     @Published var error: String?
     @Published var sidebar = true
+    @Published var browsingRoot: URL?
+    @Published var showingSources = false
+    @Published var hideSources = false
+    @Published var hideFileList = false
+
+    func toggleFileList() {
+        hideFileList.toggle()
+        hideSources = false
+        showingSources = false
+    }
     @Published var libraryDestination: LibraryDestination = .recent
     @Published private(set) var recent: [RecentReading] = []
     @Published private(set) var savedFiles: [FileLocation] = []
@@ -314,11 +325,31 @@ final class ReaderModel: ObservableObject {
     func setMediaActivity(_ id: UUID, active: Bool) {
         if active { activeMedia.insert(id) } else { activeMedia.remove(id) }
     }
+    var inboxDirectory: URL {
+        if ProcessInfo.processInfo.environment["FOLIO_CLOUD_QA_DIRECTORY"] != nil || cloud.testOnly { return cloud.localInbox }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "org.popomore.folio.tests").appendingPathComponent("Inbox")
+    }
+
+    @Published var inboxRevision = UUID()
+    @Published var inboxAccount: String {
+        didSet { if !InstanceMode.isSeparate { defaults.set(inboxAccount, forKey: "inboxAccount") } }
+    }
+
+    func forgetInboxEntry(_ url: URL) {
+        for (pane, group) in groups {
+            for tab in group.tabs where tab.location.url == url && !tab.dirty { close(tab, in: pane) }
+        }
+        recent.removeAll { $0.location.url == url }
+        if !InstanceMode.isSeparate, let data = try? JSONEncoder().encode(recent) { defaults.set(data, forKey: "recentReadingFiles") }
+    }
+
     private let defaults: UserDefaults
     let cloud: CloudLibrary
 
     init(defaults: UserDefaults = .standard, cloud: CloudLibrary? = nil) {
         self.defaults = defaults
+        inboxAccount = ProcessInfo.processInfo.environment["FOLIO_CLOUD_QA_DIRECTORY"] != nil ? "" : defaults.string(forKey: "inboxAccount") ?? ""
         if let cloud { self.cloud = cloud }
         else {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -351,9 +382,23 @@ final class ReaderModel: ObservableObject {
         active?.location ?? selectedRoot.map { FileLocation(root: $0, path: "") }
     }
 
+    func browse(_ destination: LibraryDestination, root: URL? = nil) {
+        hideFileList = false
+        libraryDestination = destination
+        browsingRoot = root
+        showingSources = false
+        if let root {
+            selectedRoot = root
+            if !folders.contains(where: { $0.url == root && $0.expanded.contains("") }) {
+                expand(root: root, path: "")
+            }
+        }
+    }
+
     func focusFolderTree() {
         sidebar = true
-        libraryDestination = .files
+        let root = folders.first { $0.url == active?.location.root }?.url ?? browsingRoot ?? folders.first?.url
+        browse(.files, root: root)
         folderTreeFocus = UUID()
     }
 
@@ -432,7 +477,8 @@ final class ReaderModel: ObservableObject {
     }
 
     private func recordRecent(_ location: FileLocation, item: CloudItem? = nil) {
-        let value = RecentReading(location: location, cloud: item?.identity, account: item == nil ? nil : cloud.account)
+        let managed = location.url.map { cloud.inboxConnection?.manages($0) == true } ?? false
+        let value = RecentReading(location: location, cloud: item?.identity, account: item == nil && !managed ? nil : cloud.account)
         recent.removeAll { $0 == value }
         recent.insert(value, at: 0)
         recent = Array(recent.prefix(50))
@@ -441,7 +487,7 @@ final class ReaderModel: ObservableObject {
 
     var visibleRecent: [RecentReading] {
         recent.filter { entry in
-            guard let identity = entry.cloud else { return true }
+            guard let identity = entry.cloud else { return entry.account == nil || entry.account == cloud.account }
             return entry.account == cloud.account && cloud.item(identity.id)?.identity == identity && cloud.item(identity.id)?.state == .active
         }
     }
@@ -498,8 +544,19 @@ final class ReaderModel: ObservableObject {
     }
 
     func sendActiveToCloud(folder: Bool = false) {
-        guard let tab = active, !tab.dirty, !tab.loading, !tab.cloudReadOnly else { return }
-        let linked = FileManager.default.isUbiquitousItem(at: tab.location.root.appendingPathComponent(tab.location.path))
+        guard let tab = active else { return }
+        sendToCloud(tab.location, folder: folder)
+    }
+
+    func sendToCloud(_ location: FileLocation, folder: Bool = false) {
+        guard let url = location.url else { return }
+        let tabs = groups.values.flatMap(\.tabs).filter { $0.location.url == url }
+        guard !tabs.contains(where: { $0.dirty || $0.loading || $0.cloudReadOnly }) else {
+            error = "Finish loading or save your changes first. Reading copies cannot be sent again."
+            return
+        }
+        let tab = tabs.first { $0.location == location }
+        let linked = FileManager.default.isUbiquitousItem(at: url)
         let alert = NSAlert()
         alert.messageText = linked ? "Read this iCloud original on your other devices?" : (folder ? "Read this folder on your other devices?" : "Create a reading copy?")
         alert.informativeText = linked ? "The original stays in iCloud Drive and remains editable. Choose its iCloud folder on another device to grant access." :
@@ -509,9 +566,10 @@ final class ReaderModel: ObservableObject {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task {
             do {
-                let item = try await cloud.send(root: tab.location.root, path: tab.location.path, folder: folder, position: tab.readingPosition)
-                tab.cloud = cloud
-                tab.cloudItem = item
+                let item = try await cloud.send(root: location.root, path: location.path, folder: folder,
+                                                position: tab?.readingPosition ?? CloudPosition())
+                tab?.cloud = cloud
+                tab?.cloudItem = item
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -699,8 +757,8 @@ final class ReaderModel: ObservableObject {
             let canonical = url.resolvingSymlinksInPath().standardizedFileURL
             do {
                 if try canonical.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
-                    libraryDestination = .files
                     addFolder(canonical)
+                    browse(.files, root: canonical)
                     continue
                 }
                 let parent = canonical.deletingLastPathComponent()
@@ -709,7 +767,7 @@ final class ReaderModel: ObservableObject {
                     .max { $0.pathComponents.count < $1.pathComponents.count } ?? parent
                 let relative = canonical.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
                 let location = FileLocation(root: root, path: relative)
-                if keep { keepFile(location); libraryDestination = .files }
+                if keep { keepFile(location); browse(.files) }
                 open(location)
             } catch { self.error = error.localizedDescription }
         }
@@ -736,6 +794,7 @@ final class ReaderModel: ObservableObject {
         for (pane, tab) in tabs { close(tab, in: pane) }
         folders.removeAll { $0.url == root }
         if selectedRoot == root { selectedRoot = folders.first?.url }
+        if browsingRoot == root { browse(.files, root: folders.first?.url) }
         persistFolders()
     }
 
@@ -781,9 +840,18 @@ final class ReaderModel: ObservableObject {
         }
     }
 
+    func updateSharedFolders(_ urls: [URL]) {
+        var next = folders.filter { !$0.shared }
+        for url in urls where !next.contains(where: { $0.url == url }) {
+            next.append(folders.first { $0.url == url } ?? Folder(url: url, shared: true))
+        }
+        if next.map(\.url) != folders.map(\.url) { folders = next }
+        if let browsingRoot, !next.contains(where: { $0.url == browsingRoot }) { browse(.recent) }
+    }
+
     private func persistFolders() {
         guard !InstanceMode.isSeparate else { return }
-        defaults.set(folders.map(\.url.path), forKey: Self.foldersKey)
+        defaults.set(folders.filter { !$0.shared }.map(\.url.path), forKey: Self.foldersKey)
     }
 
     private func expand(root: URL, path: String) {

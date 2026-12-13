@@ -3,6 +3,8 @@ import SwiftUI
 
 struct ReaderWindow: View {
     @ObservedObject var model: ReaderModel
+    @State private var sourcesWidth = WorkspaceColumns.defaultSources
+    @GestureState private var sourcesOffset: CGFloat = 0
     @State private var foldersWidth = WorkspaceColumns.defaultFolders
     @State private var outlineWidth = WorkspaceColumns.defaultOutline
     @GestureState private var foldersOffset: CGFloat = 0
@@ -11,20 +13,32 @@ struct ReaderWindow: View {
     var body: some View {
         GeometryReader { geometry in
             let contentHeight = max(0, geometry.size.height - StatusBar.height - 1)
-            let folders = model.sidebar ? foldersWidth + foldersOffset : nil
+            let folders = model.sidebar && !model.hideFileList ? foldersWidth + foldersOffset : nil
             let outline = model.inspector && !model.showingGit ? outlineWidth + outlineOffset : nil
+            let automaticWidth = WorkspaceColumns.sourceWidth(
+                sourcesWidth + sourcesOffset, window: geometry.size.width, outline: outline != nil, split: model.split)
+            let sources = !model.sidebar || model.hideSources ? 0 :
+                (model.hideFileList ? WorkspaceColumns.clamp(sourcesWidth + sourcesOffset, to: WorkspaceColumns.sourceWidths) : automaticWidth)
+            let available = geometry.size.width - (sources > 0 ? sources + WorkspaceColumns.dividerThickness : 0)
             let target = ReaderSplitStyle.workspace.sideBySideWidth
-            let columns = WorkspaceColumns(width: geometry.size.width, folders: folders, outline: outline,
+            let columns = WorkspaceColumns(width: available, folders: folders, outline: outline,
                                            contentTarget: model.showingGit ? 480 : (model.split ? target : 350))
-            let splitColumns = model.split ? columns : WorkspaceColumns(width: geometry.size.width,
+            let splitColumns = model.split ? columns : WorkspaceColumns(width: available,
                 folders: folders, outline: outline, contentTarget: target)
             let splitDirection = ReaderSplitStyle.workspace.direction(
                 for: CGSize(width: splitColumns.content, height: contentHeight)
             )
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
+                    if sources > 0 {
+                        LibrarySources(model: model)
+                            .frame(width: sources, height: contentHeight).clipped()
+                        PaneDivider(label: "Resize Sources", value: "\(Int(sources)) points", offset: $sourcesOffset) { movement in
+                            sourcesWidth = WorkspaceColumns.clamp(sourcesWidth + movement, to: WorkspaceColumns.sourceWidths)
+                        } reset: { sourcesWidth = WorkspaceColumns.defaultSources }
+                    }
                     if folders != nil {
-                        LibrarySidebar(model: model, width: columns.folders)
+                        LibrarySidebar(model: model, width: columns.folders, compact: automaticWidth == 0)
                             .frame(width: columns.folders, height: contentHeight)
                             .clipped()
                         PaneDivider(label: "Resize Sidebar", value: "\(Int(columns.folders.rounded())) points",
@@ -61,6 +75,7 @@ struct ReaderWindow: View {
                 StatusBar(model: model, splitDirection: splitDirection)
             }
         }
+        .onChange(of: model.cloud.sharedFolders, initial: true) { _, urls in model.updateSharedFolders(urls) }
         .background(WorkspaceStyle.surface)
         .toolbarBackground(WorkspaceStyle.surface, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
@@ -155,7 +170,7 @@ struct ReaderPane: View {
     private func tabBar(_ group: ReaderModel.Group) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 0) {
+                HStack(spacing: 3) {
                     ForEach(group.tabs) { tab in
                         TabButton(model: model, pane: pane, tab: tab, selected: group.selected == tab.id,
                                   focused: model.focusedPane == pane)
@@ -165,10 +180,8 @@ struct ReaderPane: View {
                                     Color.clear.preference(key: TabFrames.self, value: [tab.id: geometry.frame(in: .named(pane))])
                                 }
                             }
-                        WorkspaceRule(vertical: true)
-                            .frame(height: 30)
                     }
-                }
+                }.padding(.horizontal, 5)
             }
             .scrollIndicators(.hidden)
             .onChange(of: group.selected, initial: true) { _, selected in
@@ -209,6 +222,7 @@ private struct TabButton: View {
     @ObservedObject var tab: ReaderTab
     let selected: Bool
     let focused: Bool
+    @State private var hovered = false
 
     var body: some View {
         let weight: Font.Weight = selected ? .medium : .regular
@@ -238,21 +252,20 @@ private struct TabButton: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .accessibilityLabel("Close \(tab.title)")
+            .opacity(selected || tab.dirty || hovered ? 1 : 0.25)
         }
         .font(.system(size: 12, weight: weight))
         .frame(maxWidth: 218)
-        .frame(height: 30)
-        .background(selected ? (focused ? WorkspaceStyle.selection : WorkspaceStyle.hover) : .clear)
-        .overlay(alignment: .bottom) {
-            if selected && focused {
-                Rectangle().fill(WorkspaceStyle.focus).frame(height: 2)
-                    .accessibilityHidden(true).allowsHitTesting(false)
-            }
-        }
+        .frame(height: 26)
+        .background(selected && focused ? WorkspaceStyle.selection :
+                    (selected || hovered ? WorkspaceStyle.hover : .clear), in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
         .help(tab.location.displayPath)
         .contextMenu {
             Button("Move to Other Pane") { model.move(tab, from: pane, to: pane.other) }
             if let file = tab.location.url {
+                FileActions(location: tab.location, model: model, readOnly: tab.cloudReadOnly)
                 OpenWithMenu(file: file, model: model)
             }
             Divider()
@@ -403,7 +416,7 @@ struct StatusBar: View {
 
     private var workspaceControls: some View {
         HStack(spacing: 4) {
-            iconButton(model.sidebar ? "Hide Folder Tree" : "Show Folder Tree", selected: model.sidebar,
+            iconButton(model.sidebar ? "Hide Sidebar" : "Show Sidebar", selected: model.sidebar,
                        action: { model.sidebar.toggle() }) {
                 WorkspaceIcon.folderTree
             }

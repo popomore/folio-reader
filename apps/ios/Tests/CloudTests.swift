@@ -33,6 +33,53 @@ final class CloudTests: XCTestCase {
         if let base { try? FileManager.default.removeItem(at: base) }
     }
 
+    func testSharedVersionsAndLocalCopies() async throws {
+        let first = try await mac.send(root: source, path: "Notes.md", folder: false)
+        let duplicate = try await mac.send(root: source, path: "Notes.md", folder: false)
+        XCTAssertEqual(first.id, duplicate.id)
+        XCTAssertEqual(mac.copies.count, 1)
+        XCTAssertEqual(mac.unreadShares, 0)
+        await phone.refresh()
+        XCTAssertEqual(phone.sharedBadge(first), "New")
+        let opened = try await phone.open(first)
+        let url = opened.access.root.appendingPathComponent(opened.path)
+        let original = try Data(contentsOf: url)
+        phone.recordPosition(first.identity, position: CloudPosition(path: "Notes.md", progress: 0.4))
+        await phone.flushPositions()
+        XCTAssertEqual(phone.unreadShares, 0)
+        let changed = Data("# Changed".utf8)
+        try changed.write(to: source.appendingPathComponent("Notes.md"))
+        let next = try await mac.send(root: source, path: "Notes.md", folder: false)
+        await phone.refresh()
+        XCTAssertEqual(phone.sharedItems.map(\.id), [next.id])
+        XCTAssertEqual(phone.update(for: first)?.id, next.id)
+        XCTAssertEqual(phone.sharedBadge(next), "Updated")
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        let updated = try await phone.open(next)
+        XCTAssertEqual(updated.position?.progress, 0.4)
+        XCTAssertNil(phone.update(for: first))
+        let copy = try await phone.copyToLocal(next, directory: base)
+        let second = try await phone.copyToLocal(next, directory: base)
+        XCTAssertEqual(second.lastPathComponent, "Notes (2).md")
+        XCTAssertEqual(try Data(contentsOf: copy), changed)
+        XCTAssertTrue(phone.sentCopies(next).isEmpty)
+        XCTAssertEqual(mac.sentCopies(next).count, 2)
+        await mac.delete(mac.sentCopies(next))
+        await phone.refresh()
+        XCTAssertTrue(phone.sharedItems.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: second), changed)
+    }
+
+    func testSharedFolderExportKeepsAssetsAndSeparateSources() async throws {
+        let item = try await mac.send(root: source, path: "Notes.md", folder: true)
+        await phone.refresh()
+        let folder = try await phone.copyToLocal(item, directory: base)
+        XCTAssertNotEqual(folder.path, source.path)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("Images/image.png")), Data([1, 2, 3, 4]))
+        _ = try await mac.send(root: folder, path: "Notes.md", folder: true)
+        XCTAssertEqual(mac.sharedItems.count, 2)
+    }
+
     func testSendContinueAndDeleteAcrossDevicesPreservesOriginalAndAssets() async throws {
         let original = try Data(contentsOf: source.appendingPathComponent("Notes.md"))
         let item = try await mac.send(root: source, path: "Notes.md", folder: true)
@@ -430,7 +477,7 @@ final class CloudTests: XCTestCase {
         await remote.setOffline(false)
         await mac.refresh()
         XCTAssertFalse(mac.uploading(item))
-        XCTAssertEqual(mac.notice, "Available in Files on your other devices after iCloud finishes synchronizing.")
+        XCTAssertEqual(mac.notice, "Available in Shared on your other devices after iCloud finishes synchronizing.")
     }
 
     func testFailedActiveCopyDeletionCanBeRetriedExplicitly() async throws {
@@ -461,7 +508,7 @@ final class CloudTests: XCTestCase {
 
     func testCancelledQueuedCopyIsSkippedWhileAnotherBatchDeletionIsInFlight() async throws {
         let first = try await mac.send(root: source, path: "Notes.md", folder: false)
-        let second = try await mac.send(root: source, path: "Notes.md", folder: false)
+        let second = try await mac.send(root: source, path: "Images/image.png", folder: false)
         let gate = PausedDeletionMetadata(base: remote, item: first.id)
         let connection = CloudConnection(account: self.connection.account, root: self.connection.root,
             metadata: gate, isCurrent: { true }, testOnly: true)

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class ShareViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+    private let destination = ShareInbox.destination
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private let status = UILabel()
     private let progress = UIProgressView(progressViewStyle: .default)
@@ -41,7 +42,7 @@ final class ShareViewController: UIViewController, UITableViewDataSource, UITabl
         status.numberOfLines = 0
         status.textColor = .secondaryLabel
         status.accessibilityIdentifier = "share-status"
-        status.text = "Save in Files on this device. Open Folio to read."
+        status.text = destination == nil ? "Open Folio to read your saved items." : "Open Folio to sync these items to iCloud."
         progress.isHidden = true
         progress.accessibilityLabel = "Saving shared items"
         view.addSubview(navigation)
@@ -87,9 +88,10 @@ final class ShareViewController: UIViewController, UITableViewDataSource, UITabl
             content.image = UIImage(systemName: preview.icon)
             cell.accessibilityIdentifier = "share-preview-\(indexPath.row)"
         } else {
-            content.text = "Files"
-            content.secondaryText = UIDevice.current.userInterfaceIdiom == .pad ? "On This iPad" : "On This iPhone"
-            content.image = UIImage(systemName: "folder")
+            content.text = "Inbox"
+            content.secondaryText = destination != nil ? "iCloud Drive" :
+                (UIDevice.current.userInterfaceIdiom == .pad ? "On This iPad" : "On This iPhone")
+            content.image = UIImage(systemName: "tray")
         }
         content.textProperties.font = .preferredFont(forTextStyle: .body)
         content.textProperties.numberOfLines = 3
@@ -147,7 +149,7 @@ final class ShareViewController: UIViewController, UITableViewDataSource, UITabl
                     progress.progress = Float(index + 1) / Float(providers.count)
                 }
                 try Task.checkCancellation()
-                try inbox.commit(stage)
+                try inbox.commit(stage, account: destination)
                 extensionContext?.completeRequest(returningItems: nil)
             } catch is CancellationError { return }
             catch {

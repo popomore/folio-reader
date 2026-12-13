@@ -69,6 +69,7 @@ struct FolioApp: App {
 }
 
 struct ReadingSettings: View {
+    @AppStorage(ShareInbox.accountKey, store: UserDefaults(suiteName: ShareInbox.group)) private var inboxAccount: String?
     @Environment(ReaderPreferences.self) private var preferences
     @Environment(CloudLibrary.self) private var cloud: CloudLibrary?
     @Environment(\.dismiss) private var dismiss
@@ -79,7 +80,7 @@ struct ReadingSettings: View {
             Form {
                 if let cloud {
                     Section("iCloud") {
-                        NavigationLink { CloudSettingsPane(cloud: cloud) } label: {
+                        NavigationLink { CloudSettingsPane(cloud: cloud, inboxAccount: $inboxAccount) } label: {
                             Label("iCloud", systemImage: "icloud")
                         }.accessibilityIdentifier("icloud-settings")
                     }

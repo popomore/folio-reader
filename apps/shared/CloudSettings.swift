@@ -53,6 +53,11 @@ struct CloudLibraryPane: View {
 
 struct CloudSettingsPane: View {
     @Bindable var cloud: CloudLibrary
+    @Binding var inboxAccount: String?
+
+    private var inboxSync: Binding<Bool> {
+        Binding(get: { inboxAccount != nil }, set: { inboxAccount = $0 ? cloud.account : nil })
+    }
 
     var body: some View {
         Form {
@@ -67,6 +72,23 @@ struct CloudSettingsPane: View {
                     CloudCopyManager(cloud: cloud)
                 } label: { Label("Manage Reading Copies", systemImage: "externaldrive.badge.icloud") }
                     .accessibilityIdentifier("manage-reading-copies")
+            }
+            Section {
+                Toggle("Save new files to iCloud", isOn: inboxSync)
+                    .disabled(inboxAccount == nil && !cloud.available)
+                    .accessibilityIdentifier("icloud-inbox")
+            } header: {
+                Text("Inbox")
+            } footer: {
+                if let inboxAccount, let current = cloud.account, inboxAccount != current {
+                    Text("This setting belongs to a different Apple account. Turn it off and on again to use the current account.")
+                } else {
+                    #if os(macOS)
+                    Text("Applies to new files added to Inbox on this Mac. Existing files stay where they are.")
+                    #else
+                    Text("Open Folio to sync new shares from this device. Existing files stay where they are.")
+                    #endif
+                }
             }
             Section("Storage") {
                 Text("Reading copies stay in iCloud until you delete them. Your original files stay in their original folders.")

@@ -33,7 +33,11 @@ struct LibraryFilterMenu: View {
     var body: some View {
         Menu {
             Picker("Source", selection: $filter.source) {
+                #if os(macOS)
+                ForEach([LibrarySource.all, .local, .iCloud]) { source in Text(source.title).tag(source) }
+                #else
                 ForEach(LibrarySource.allCases) { source in Text(source.title).tag(source) }
+                #endif
             }
             Toggle("Downloaded Only", isOn: $filter.downloadedOnly)
             if filter.active { Button("Clear Filters") { filter = LibraryFilter() } }

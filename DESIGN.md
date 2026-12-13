@@ -22,21 +22,29 @@ setting follows the existing reader's New York/Georgia font stack.
 
 ## Navigation and layout
 
-Use two destinations: **Recent** and **Files**. Recent contains successful opens
+Use **Recent**, **Inbox**, **Shared**, and **Files**. Recent contains successful opens
 on this device, including cloud originals and read-only copies, without importing
-other devices' unread activity. Files contains explicitly added project folders,
-individual imports, web clips, and cross-device reading items. Keep each project's
+other devices' unread activity. Inbox collects shares, web clips, and files
+saved from Quick Preview. Files contains saved folders and individual imports. Shared shows the latest version of each cross-device reading item, with All, Sent, and Received filters. Keep each project's
 directory structure and each original/copy identity. A temporary single-file open
 does not add its parent folder to the library.
 
 Give iPhone a native bottom tab bar with independent navigation and reading
-sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses the
-existing sidebar and retains reading tabs, split panes, and drafts across changes.
+sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses three
+columns. The first contains Recent, Inbox, Shared, Saved Files and folder roots.
+The second lists only the chosen source, including expandable subfolders.
+The third keeps reading tabs, split panes and drafts across source changes.
+Use compact single-line rows with a type icon on the left and a storage icon
+on the right for mixed sources. Keep unread markers visible and provide
+secondary details on hover. Drop the Inbox date when space is tight.
+In narrow windows the source list and file browser share a column with a back
+button. Keep the default destination
+for new Inbox items in Settings → iCloud on each platform.
 Files supports source filtering, a Downloaded Only filter, search, and Clear
 Filters. Rows disclose original/imported-copy/reading-copy relationships and named
 source devices. Download progress and cancellation belong to the affected item.
 Cloud connection status lives in Settings, while failures appear near the item.
-Expose explicit **Manage Reading Copies** from Files and Settings.
+Expose explicit **Manage Reading Copies** from Shared and Settings.
 
 ## Reading
 
@@ -63,7 +71,7 @@ extension of the established native product.
 
 ## iCloud copy management
 
-Provide **Files > Manage Reading Copies** directly from the library on iPhone,
+Provide **Shared > Manage Reading Copies** directly from the library on iPhone,
 iPad, and Mac in iCloud-enabled builds. Retain the same entry in Settings. Show the copies Folio created for
 cross-device reading, their sizes, source devices, and last-read dates. Support
 selection and explicit cloud deletion, with a confirmation that names the scope
@@ -81,16 +89,16 @@ acceptance. Local fixtures do not establish live cloud synchronization.
 
 Use a native Share Extension with a short Save to Folio confirmation. Show native
 grouped item previews with a supplied title or filename, a web URL or file type,
-and an explicit Files destination on this iPhone or iPad. Show future-tense copy
+and the current local or iCloud Inbox destination. Show future-tense copy
 before Save. Inset the confirmation header 16 points below the host's safe area
 so its actions clear the rounded sheet edge. Keep both actions inside the sheet
 and separate from its title on iPhone, in landscape, and on iPad. Show
 progress during copying and a recoverable inline failure. Save files,
-text, and web links durably into Files on this device, then dismiss the host's
+text, and web links durably on this device, then dismiss the host's
 share sheet. Read the saved files after opening Folio; do not use private APIs to
 force a foreground launch. Retain source files, resolve naming collisions, and
 publish each batch only after all selected items have copied successfully. Share
-receipt does not send files to iCloud automatically.
+receipt stays local unless the user enabled iCloud for new Inbox items.
 
 ## Web import
 

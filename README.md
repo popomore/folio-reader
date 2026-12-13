@@ -9,10 +9,13 @@ Folio is an open-source reader for local project files. Browse saved folders, re
 ## Highlights
 
 - **Read local files.** Preview Markdown, text, static HTML, RTF, PDF, EPUB books, images, audio, video, and 3D models. Browse archives, view CSV and TSV as tables, and render Mermaid or Vega-Lite diagrams.
+- **Collect in Inbox.** Share files, links and text from iPhone or iPad, or save a copy from Quick Preview on Mac. Move an Inbox file into a saved folder when you are ready to organize it.
+- **Copy paths and share files on Mac.** Press Option-Command-C or choose **File → Copy File Path** for the absolute path on this Mac. Right-click a file to copy its path without opening it. Use **Share File…** for the macOS share sheet or **Read on Other Devices** for your own iCloud devices.
+- **Browse on Mac.** Choose a source or folder on the left, browse its files in the middle and read on the right. Narrow windows show a back button for switching sources.
 - **Keep related files together.** Save multiple folders, open tabs and split panes, jump to Markdown headings, and inspect Git history and diffs.
 - **Customize reading.** Choose a light or dark appearance and edit the JSON palettes in **Settings → Appearance → Themes**.
 - **Edit in place.** Switch between reading, source, and source with live preview. Use Command-S to save.
-- **Continue on another device.** In an [iCloud-enabled build](docs/icloud-setup.md), send a document or folder as a reading copy, resume it on your other devices, and manage copies in Settings.
+- **Continue on another device.** In an [iCloud-enabled build](docs/icloud-setup.md), choose **Read on Other Devices** and open **Shared** on the receiving device. Filter by **Sent** or **Received**, resume reading, or choose **Copy to Local Folder** for an independent copy.
 - **Preview from Finder or Raycast.** Press Space in Finder for Quick Look, or use the bundled CLI to open a floating Folio preview.
 
 ## Install on macOS

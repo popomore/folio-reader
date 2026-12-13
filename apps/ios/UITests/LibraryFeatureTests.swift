@@ -16,7 +16,40 @@ final class LibraryFeatureTests: XCTestCase {
         super.tearDown()
     }
 
-    func testTabsKeepTheirReadingStateAndExposeCleanupWithoutAThirdDestination() throws {
+    func testInboxAndSharedFolderNavigation() {
+        app.launch()
+        func destination(_ title: String) {
+            if app.tabBars.buttons[title].exists { app.tabBars.buttons[title].tap() }
+            else {
+                if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+                app.staticTexts[title].firstMatch.tap()
+            }
+        }
+        destination("Inbox")
+        XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.switches["icloud-inbox"].exists)
+        screenshot("Inbox")
+        app.buttons["Settings"].tap()
+        app.buttons["icloud-settings"].tap()
+        XCTAssertTrue(app.switches["icloud-inbox"].waitForExistence(timeout: 5))
+        app.navigationBars["iCloud"].buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
+        destination("Files")
+        app.buttons["Add"].firstMatch.tap()
+        app.buttons["New iCloud Folder"].firstMatch.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Journal")
+        app.alerts.buttons["Create"].tap()
+        let folder = app.buttons["Journal"].firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 10))
+        folder.tap()
+        XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 10))
+        screenshot("Shared folder")
+    }
+
+    func testTabsKeepTheirReadingStateAndExposeCleanup() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses bottom tabs.")
         sample()
         tapFile("Welcome.md")
@@ -34,12 +67,14 @@ final class LibraryFeatureTests: XCTestCase {
         reveal(app.buttons["manage-reading-copies"])
         app.buttons["manage-reading-copies"].tap()
         XCTAssertTrue(app.navigationBars["Reading Copies"].waitForExistence(timeout: 10))
-        screenshot("Two destinations and explicit reading-copy cleanup")
+        screenshot("Three destinations and explicit reading-copy cleanup")
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         XCTAssertTrue(app.tabBars.buttons["Files"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.tabBars.buttons["Recent"].exists)
         XCTAssertFalse(app.tabBars.buttons["iCloud"].exists)
+        app.tabBars.buttons["Inbox"].tap()
+        XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 5))
     }
 
     func testAllSixModelFormatsRenderAndExposeTouchControls() {

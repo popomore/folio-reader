@@ -76,7 +76,12 @@ struct ReaderSettings: View {
     var body: some View {
         TabView(selection: $navigation.page) {
             appearance.tabItem { Label("Appearance", systemImage: "textformat") }.tag(SettingsNavigation.Page.appearance)
-            NavigationStack { CloudSettingsPane(cloud: model.cloud) }
+            NavigationStack {
+                CloudSettingsPane(cloud: model.cloud, inboxAccount: Binding(
+                    get: { model.inboxAccount.isEmpty ? nil : model.inboxAccount },
+                    set: { model.inboxAccount = $0 ?? "" }
+                ))
+            }
                 .tabItem { Label("iCloud", systemImage: "icloud") }.tag(SettingsNavigation.Page.iCloud)
             QuickLookSettings(isSelected: navigation.page == .quickLook)
                 .tabItem { Label("Quick Look", systemImage: "eye") }.tag(SettingsNavigation.Page.quickLook)

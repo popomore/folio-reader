@@ -4,6 +4,7 @@ import SwiftUI
 struct FolderSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
+    let root: URL
     @State private var keyboardFocus = false
     @State private var cursor: FileLocation?
 
@@ -21,39 +22,15 @@ struct FolderSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Files").font(.callout.weight(.semibold))
-                Spacer()
-                LibraryFilterMenu(filter: $model.fileFilter).labelStyle(.iconOnly).help(model.fileFilter.title)
-                Menu {
-                    Button("Add Folders") { model.choose(foldersOnly: true) }
-                    Button("Add Files") { model.choose(keep: true) }
-                } label: { Label("Add", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
-            }
-            .padding(.horizontal, 12)
-            .workspaceHeader()
-            if rows.isEmpty && visibleFiles.isEmpty && visibleCloud.isEmpty {
-                Text(model.fileFilter.active ? "No matching files. Clear the filters or choose another source." : "Add files or a project folder. Reading copies from your devices also appear here.")
-                    .font(.callout).foregroundStyle(.secondary).padding(12)
-                if model.fileFilter.active { Button("Clear Filters") { model.fileFilter = LibraryFilter() }.padding(.horizontal, 12) }
+            let visibleRows = rows
+            if visibleRows.isEmpty {
+                Text("No visible files").font(.callout).foregroundStyle(.secondary).padding(12)
                 Spacer()
             } else {
-                let visibleRows = rows
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 1) {
                             ForEach(visibleRows) { item in rowView(item).id(item.id) }
-                            ForEach(visibleFiles, id: \.self) { location in
-                                Button { model.open(location) } label: {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Label(location.name, systemImage: "doc.text").lineLimit(1)
-                                        Text(LibraryLocation.source(location.root) == .iCloud ? "iCloud Original" : "On This Mac · Original")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
-                                }.buttonStyle(WorkspaceButton(selected: model.active?.location == location))
-                                    .contextMenu { Button("Remove Library Entry") { model.removeFile(location) } }
-                            }
-                            ForEach(visibleCloud) { item in cloudRow(item) }
                         }
                         .padding(.vertical, 5)
                         .padding(.horizontal, 6)
@@ -79,32 +56,6 @@ struct FolderSidebar: View {
             }
         }
         .background(WorkspaceStyle.surface)
-    }
-
-    private var visibleFiles: [FileLocation] {
-        model.savedFiles.filter { model.fileFilter.includes(LibraryLocation.source($0.root), downloaded: $0.url.map(LibraryLocation.downloaded) ?? false, name: $0.name) }
-    }
-    private var visibleCloud: [CloudItem] {
-        model.cloud.continuing.filter { model.fileFilter.includes($0.storage == .copy ? .readingCopy : .iCloud, downloaded: model.cloud.downloaded($0), name: $0.libraryName + " " + $0.name) }
-    }
-    private func cloudRow(_ item: CloudItem) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button { model.beginCloudOpen(item) } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(item.libraryName, systemImage: item.folderCopy ? "folder" : "doc.text").lineLimit(2)
-                        Text(model.cloud.description(item)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                        if let status = model.cloud.status(item) { Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
-                    }
-                    Spacer(minLength: 0)
-                    if model.cloud.openingItems.contains(item.id) { ProgressView().controlSize(.small) }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
-            }
-            .buttonStyle(WorkspaceButton())
-            .disabled(model.cloud.uploading(item) || model.openingCloudID != nil)
-            .accessibilityIdentifier("icloud-\(item.name)")
-            if model.openingCloudID == item.id { Button("Cancel Download") { model.cancelCloudOpen() }.font(.caption).padding(.horizontal, 8) }
-        }
     }
 
     @ViewBuilder
@@ -167,7 +118,9 @@ struct FolderSidebar: View {
     private var rows: [Row] {
         var result: [Row] = []
         func append(_ folder: ReaderModel.Folder, path: String, title: String, depth: Int) {
-            result.append(Row(folder: folder, path: path, title: title, depth: depth, directory: true))
+            if !path.isEmpty {
+                result.append(Row(folder: folder, path: path, title: title, depth: depth, directory: true))
+            }
             guard folder.expanded.contains(path) else { return }
             let entries = folder.entries[path] ?? []
             if let message = folder.failures[path] ?? (entries.isEmpty ? "No visible files" : nil) {
@@ -181,8 +134,8 @@ struct FolderSidebar: View {
                 }
             }
         }
-        for folder in model.folders where model.fileFilter.includes(LibraryLocation.source(folder.url), downloaded: LibraryLocation.downloaded(folder.url), name: folder.name) {
-            append(folder, path: "", title: folder.name, depth: 0)
+        if let folder = model.folders.first(where: { $0.url == root }) {
+            append(folder, path: "", title: folder.name, depth: -1)
         }
         return result
     }
@@ -197,28 +150,15 @@ struct FolderSidebar: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.system(size: WorkspaceStyle.navigationTextSize, weight: item.path.isEmpty ? .semibold : .regular))
-                    if item.path.isEmpty {
-                        Text(LibraryLocation.source(item.folder.url) == .iCloud ? "iCloud Drive · Original Folder" : "On This Mac · Original Folder")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                Text(item.title).font(.system(size: WorkspaceStyle.navigationTextSize))
             }
         }
         .buttonStyle(WorkspaceButton())
         .overlay { cursorBorder(item) }
         .accessibilityLabel(item.title)
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-        .help(item.path.isEmpty ? item.folder.url.path : item.path)
-        .contextMenu {
-            if item.path.isEmpty {
-                Button("Reload Folder") { model.refreshFolder(item.folder.url) }
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.folder.url]) }
-                Divider()
-                Button("Remove Library Entry") { model.removeFolder(item.folder.url) }
-            }
-        }
+        .help(item.id.url?.path ?? item.path)
+        .contextMenu { CopyPathButton(url: item.id.url, folder: true) }
     }
 
     private func file(_ item: Row) -> some View {
@@ -241,10 +181,11 @@ struct FolderSidebar: View {
         .buttonStyle(WorkspaceButton(selected: selected))
         .overlay { cursorBorder(item) }
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(item.path)
+        .help(item.id.url?.path ?? item.path)
         .contextMenu {
             Button("Open in Other Pane") { model.open(location, in: model.focusedPane.other) }
             if let url = location.url {
+                FileActions(location: location, model: model)
                 OpenWithMenu(file: url, model: model)
                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             }
@@ -268,7 +209,7 @@ struct FolderSidebar: View {
         .lineLimit(1).truncationMode(.middle)
         .padding(.leading, 5 + indentation(for: depth))
         .padding(.trailing, 4)
-        .frame(minHeight: 23)
+        .frame(minHeight: 26)
         .contentShape(Rectangle())
     }
 

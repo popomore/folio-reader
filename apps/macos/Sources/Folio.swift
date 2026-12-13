@@ -31,7 +31,7 @@ struct Folio: App {
                     .disabled(!model.cloud.available || model.cloud.sharing || model.active == nil ||
                               model.active?.dirty == true || model.active?.cloudReadOnly == true)
                 Divider()
-                ForEach(model.cloud.continuing.prefix(20)) { item in
+                ForEach(model.cloud.sharedItems.prefix(20)) { item in
                     Button(item.name) { Task { await model.openCloud(item) } }
                         .disabled(model.cloud.uploading(item))
                 }
@@ -57,6 +57,8 @@ struct Folio: App {
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { model.active?.save() }.keyboardShortcut("s").disabled(!workspaceFocused || model.active?.editing != true || model.showingGit)
+                CopyPathButton(url: workspaceFocused && model.showingGit ? nil : findTab?.location.url)
+                    .keyboardShortcut("c", modifiers: [.command, .option])
                 Button("Reload from Disk", action: model.reload).keyboardShortcut("r").disabled(!workspaceFocused || model.gitLocation == nil)
             }
             CommandGroup(after: .textEditing) {
@@ -73,6 +75,8 @@ struct Folio: App {
                     .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!workspaceFocused)
                 Button(model.sidebar ? "Hide Sidebar" : "Show Sidebar") { model.sidebar.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .control]).disabled(!workspaceFocused)
+                Button(model.hideFileList ? "Show File List" : "Hide File List", action: model.toggleFileList)
+                    .disabled(!workspaceFocused || !model.sidebar)
                 Button(model.inspector ? "Hide Inspector" : "Show Inspector") { model.inspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option]).disabled(!workspaceFocused)
                 Button("Focus Reading") {
@@ -150,6 +154,12 @@ private struct WorkspaceSceneContent: View {
         ReaderWindow(model: model)
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
+                    if let tab = model.active, tab.cloudReadOnly, let previous = tab.cloudItem,
+                       let update = model.cloud.update(for: previous) {
+                        SharedUpdateNotice(item: update) {
+                            model.beginCloudOpen(update, position: tab.readingPosition)
+                        }
+                    }
                     if model.active?.cloudReadOnly == true {
                         Label("iCloud reading copy. Edit the original file to make changes.", systemImage: "icloud")
                             .font(.caption).foregroundStyle(.secondary)

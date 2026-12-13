@@ -67,6 +67,8 @@ final class CloudLibrary {
         var deletions: [CloudDeletion] = []
         var bindings: [UUID: Data] = [:]
         var protected: Set<UUID> = []
+        var sourceSeries: [String: UUID]?
+        var openedShares: Set<CloudIdentity>?
         var protectionPaths: [UUID: Set<String>]?
     }
 
@@ -113,6 +115,20 @@ final class CloudLibrary {
         }
     }
 
+    private(set) var sharedFolders: [URL] = []
+    private var folderRevision = UUID()
+
+    func refreshFolders(creating name: String? = nil) async throws {
+        guard let connection else { throw CloudFailure.unavailable }
+        let revision = UUID()
+        folderRevision = revision
+        let urls = try await InboxIO.folders(in: connection, creating: name)
+        try validate(connection)
+        if folderRevision == revision { sharedFolders = urls }
+    }
+
+    var inboxConnection: CloudConnection? { connection }
+    var localInbox: URL { storage.appendingPathComponent("Inbox", isDirectory: true) }
     var available: Bool { connection != nil }
     var testOnly: Bool { connection?.testOnly == true }
     var items: [CloudItem] { cache.items }
@@ -120,6 +136,40 @@ final class CloudLibrary {
         cache.items.filter { item in item.state == .active && !cache.deletions.contains(where: { $0.id == item.id }) }
             .sorted { lastRead($0) > lastRead($1) }
     }
+    // Keep immutable generations available for open readers and explicit cleanup.
+    var sharedItems: [CloudItem] {
+        var latest: [UUID: CloudItem] = [:]
+        for item in cache.items {
+            if let old = latest[item.shareID], (old.version ?? 0) >= (item.version ?? 0) { continue }
+            latest[item.shareID] = item
+        }
+        return latest.values.filter { $0.state == .active && pending($0) == nil }
+            .sorted { $0.created > $1.created }
+    }
+
+    func sentHere(_ item: CloudItem) -> Bool {
+        if let sender = item.senderID { return sender == deviceID }
+        return item.sourceDevice == deviceName
+    }
+
+    func sentCopies(_ item: CloudItem) -> [CloudItem] {
+        guard sentHere(item), item.storage == .copy else { return [] }
+        return copies.filter { $0.shareID == item.shareID && $0.senderID == item.senderID && $0.state == .active }
+    }
+
+    func sharedBadge(_ item: CloudItem) -> String? {
+        guard !sentHere(item), cache.openedShares?.contains(item.identity) != true else { return nil }
+        return (item.version ?? 1) > 1 ? "Updated" : "New"
+    }
+
+    var unreadShares: Int { sharedItems.filter { sharedBadge($0) != nil }.count }
+
+    func update(for item: CloudItem) -> CloudItem? {
+        guard item.storage == .copy else { return nil }
+        return sharedItems.first { $0.shareID == item.shareID && ($0.version ?? 0) > (item.version ?? 0)
+            && !uploading($0) && sharedBadge($0) != nil }
+    }
+
     var copies: [CloudItem] {
         cache.items.filter { $0.storage == .copy && ($0.state != .deleted || pending($0) != nil || protected($0)) }
     }
@@ -163,6 +213,7 @@ final class CloudLibrary {
         refreshID = nil
         readingTasks.values.forEach { $0.cancel() }
         readingTasks = [:]
+        sharedFolders = []
         connection = nil
         documents?.stop()
         documents = nil
@@ -212,6 +263,8 @@ final class CloudLibrary {
                 readingVersions = [:]
             }
             connection = next
+            try? await refreshFolders()
+            guard version == sessionVersion else { return }
             files = CloudFiles(connection: next, local: localDirectory(next.account))
             if !next.testOnly, documents == nil {
                 documents = CloudDocumentsObserver(root: next.root) { [weak self] in
@@ -247,6 +300,7 @@ final class CloudLibrary {
             if (error as? CloudFailure) == .unavailable || (error as? CloudFailure) == .notEnabled || (error as? CloudFailure) == .accountChanged {
                 account = nil
                 cache = Cache()
+                sharedFolders = []
                 connection = nil
                 documents?.stop()
                 documents = nil
@@ -268,13 +322,32 @@ final class CloudLibrary {
         let access = CloudAccess(root)
         defer { withExtendedLifetime(access) {} }
         let path = try CloudPaths.relative(path)
-        let item: CloudItem
+        let source = try CloudPaths.contained(root.appendingPathComponent(path), in: root)
+        let sourceKey = CloudPaths.digest(Data(((folder ? "folder/" + root.path : "file") + "\0" + source.path).utf8))
+        let series = cache.sourceSeries?[sourceKey] ?? UUID()
+        let previous = sharedItems.first { $0.seriesID == series && $0.senderID == deviceID }
+        var item: CloudItem
         if !connection.testOnly, FileManager.default.isUbiquitousItem(at: root.appendingPathComponent(path)),
            !root.pathComponents.starts(with: connection.root.appendingPathComponent("Documents/Reading Copies").pathComponents) {
             item = try await files.link(root: root, path: path, device: deviceName)
             try await bind(item, to: root, connection: connection)
-        } else { item = try await files.create(root: root, path: path, folder: folder, device: deviceName) }
+        } else {
+            item = try await files.create(root: root, path: path, folder: folder, device: deviceName, reusing: previous)
+        }
         try validate(connection)
+        if let previous, item.identity == previous.identity {
+            guard self.item(previous.id) == previous, pending(previous) == nil else { throw CloudFailure.stale }
+            if position != CloudPosition() { recordPosition(previous.identity, position: position) }
+            notice = uploading(previous) ? "Waiting to publish the reading copy to iCloud." : "This version is already in Shared."
+            return previous
+        }
+        item.senderID = deviceID
+        item.seriesID = series
+        let last = cache.items.filter { $0.seriesID == series }.compactMap(\.version).max() ?? 0
+        guard last < Int.max else { throw CloudFailure.stale }
+        item.version = last + 1
+        if cache.sourceSeries == nil { cache.sourceSeries = [:] }
+        cache.sourceSeries?[sourceKey] = series
         cache.uploads.append(item)
         cache.items.append(item)
         mark(item: item.id)
@@ -283,14 +356,20 @@ final class CloudLibrary {
         try validate(connection)
         recordPosition(item.identity, position: position)
         notice = uploading(item) ? "Waiting to publish the reading copy to iCloud." :
-            "Available in Files on your other devices after iCloud finishes synchronizing."
+            "Available in Shared on your other devices after iCloud finishes synchronizing."
         return item
     }
 
     func open(_ requested: CloudItem) async throws -> CloudOpened {
         let version = sessionVersion
         itemErrors[requested.id] = nil
-        do { return try await openItem(requested) }
+        do {
+            let opened = try await openItem(requested)
+            if cache.openedShares == nil { cache.openedShares = [] }
+            cache.openedShares?.insert(requested.identity)
+            try persist()
+            return opened
+        }
         catch is CancellationError { throw CancellationError() }
         catch {
             if version == sessionVersion, item(requested.id)?.identity == requested.identity { itemErrors[requested.id] = error.localizedDescription }
@@ -323,7 +402,22 @@ final class CloudLibrary {
         try validate(connection)
         guard let current = self.item(item.id), current.identity == item.identity, current.state == .active,
               pending(current) == nil, !uploading(current) else { throw CloudFailure.stale }
-        return CloudOpened(item: current, access: access, position: latestReading(current)?.position)
+        let prior = cache.items.filter { $0.shareID == current.shareID && $0.id != current.id &&
+            ($0.version ?? 0) < (current.version ?? 0) && $0.path == current.path }
+        let priorIDs = Set(prior.map(\.identity))
+        let previousPosition = cache.readings.filter { priorIDs.contains($0.item) && $0.deviceID == deviceID }
+            .max { $0.modified < $1.modified }?.position
+        let currentReading = latestReading(current)
+        let resume = currentReading?.deviceID == deviceID ? currentReading?.position : previousPosition ?? currentReading?.position
+        return CloudOpened(item: current, access: access, position: resume)
+    }
+
+    func copyToLocal(_ requested: CloudItem, directory: URL) async throws -> URL {
+        guard let connection, let files else { throw CloudFailure.unavailable }
+        let opened = try await openItem(requested)
+        defer { withExtendedLifetime(opened.access) {} }
+        try validate(connection)
+        return try await files.export(opened.item, from: opened.access.root, to: directory)
     }
 
     func downloaded(_ item: CloudItem) -> Bool {
@@ -349,12 +443,12 @@ final class CloudLibrary {
         return "\(kind) · Added from \(item.sourceDevice)"
     }
 
-    func status(_ item: CloudItem) -> String? {
+    func status(_ item: CloudItem, includeAvailability: Bool = true) -> String? {
         if uploading(item) { return "Uploading from \(deviceName)…" }
         if openingItems.contains(item.id) { return downloaded(item) ? "Opening…" : "Downloading…" }
         if needsFolder(item) { return "Choose Folder to Grant Access" }
         if let error = itemErrors[item.id] { return error }
-        if item.storage == .copy && !downloaded(item) { return "Not Downloaded" }
+        if includeAvailability && item.storage == .copy && !downloaded(item) { return "Not Downloaded" }
         return nil
     }
 
@@ -532,7 +626,7 @@ final class CloudLibrary {
                 itemErrors[item.id] = nil
                 try persist()
                 if cache.uploads.isEmpty, notice == "Waiting to publish the reading copy to iCloud." {
-                    notice = "Available in Files on your other devices after iCloud finishes synchronizing."
+                    notice = "Available in Shared on your other devices after iCloud finishes synchronizing."
                 }
             } catch {
                 if account == connection.account {
