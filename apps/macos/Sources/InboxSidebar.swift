@@ -17,31 +17,64 @@ extension ReaderModel {
 
 struct InboxSidebar: View {
     @ObservedObject var model: ReaderModel
+    let width: CGFloat
+    @FocusState private var searching: Bool
     @State private var files: [InboxEntry] = []
     @State private var deleting: InboxEntry?
     @State private var query = ""
 
+    private var visibleFiles: [InboxEntry] {
+        files.filter { ($0.account == nil || $0.account == model.cloud.account) &&
+            (query.isEmpty || $0.name.localizedStandardContains(query)) }
+    }
+
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                TextField("Search Inbox", text: $query).textFieldStyle(.roundedBorder)
-                Button("Add Files", systemImage: "plus") {
+        let entries = visibleFiles
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField(width < 190 ? "Search" : "Search Inbox", text: $query)
+                        .textFieldStyle(.plain).focused($searching).accessibilityLabel("Search Inbox")
+                    if !query.isEmpty {
+                        Button("Clear Search", systemImage: "xmark.circle.fill") { searching = false; query = "" }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout)
+                .padding(.horizontal, 7).frame(height: 26)
+                .background(WorkspaceStyle.hover, in: RoundedRectangle(cornerRadius: 6))
+                Button {
                     let panel = NSOpenPanel()
                     panel.allowsMultipleSelection = true
                     guard panel.runModal() == .OK else { return }
                     add(panel.urls)
-                }.labelStyle(.iconOnly)
-            }.padding(.horizontal, 8)
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 14, weight: .medium))
+                        .frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(WorkspaceButton()).accessibilityLabel("Add Files").help("Add Files")
+            }
+            .padding(.horizontal, 10).padding(.vertical, 10)
             List {
-                ForEach(files.filter { ($0.account == nil || $0.account == model.cloud.account) && (query.isEmpty || $0.name.localizedStandardContains(query)) }) { entry in
+                ForEach(entries) { entry in
+                    let selected = model.active?.location.url == entry.url
                     Button { model.openURLs([entry.url]) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label(entry.name, systemImage: "doc").lineLimit(2)
-                            Text(entry.account == nil ? "On This Mac" : "iCloud Drive")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        LibraryFileLabel(name: entry.name) {
+                            HStack(spacing: 4) {
+                                Text(entry.account == nil ? "On This Mac" : "iCloud Drive")
+                                Spacer(minLength: 0)
+                                if width >= 210 && entry.received != .distantPast {
+                                    Text(entry.received, format: .dateTime.month(.abbreviated).day())
+                                }
+                            }.lineLimit(1)
+                        }
                     }
-                    .buttonStyle(WorkspaceButton(selected: model.active?.location.url == entry.url))
+                    .buttonStyle(WorkspaceButton(selected: selected))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .help(entry.name)
+                    .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
+                    .listRowSeparator(.hidden)
                     .contextMenu {
                         Menu("Move to Folder") {
                             ForEach(model.folders) { folder in
@@ -59,12 +92,18 @@ struct InboxSidebar: View {
                     }
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .overlay {
-                if files.isEmpty { Text("Drop files here or save them from Quick Preview.").foregroundStyle(.secondary).padding().allowsHitTesting(false) }
+                if entries.isEmpty {
+                    VStack(spacing: 7) {
+                        Image(systemName: query.isEmpty ? "tray" : "magnifyingglass").font(.title2)
+                        Text(query.isEmpty ? "Inbox Is Empty" : "No Matching Files").font(.headline)
+                        Text(query.isEmpty ? "Drop files here or save them from Quick Preview." : "Try a different file name.")
+                            .font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }.foregroundStyle(.secondary).padding(16).allowsHitTesting(false)
+                }
             }
-            Toggle("Save new files to iCloud", isOn: Binding(get: { !model.inboxAccount.isEmpty }, set: {
-                model.inboxAccount = $0 ? model.cloud.account ?? "" : ""
-            })).disabled(!model.cloud.available && model.inboxAccount.isEmpty).padding(8)
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }

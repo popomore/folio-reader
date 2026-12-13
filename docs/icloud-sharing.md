@@ -12,7 +12,7 @@ and copies from **Save to Inbox**, file selection, or drag and drop on Mac.
 Opening a Quick Preview alone does not add an Inbox item. **Files** keeps
 long-lived folders and explicitly imported files.
 
-- Start locally. To send future items to iCloud, enable the Inbox switch on
+- Start locally. To send future items to iCloud, turn on **Settings → iCloud → Inbox → Save new files to iCloud** on
   each collecting device. Existing local files stay local. Other devices with
   the same account and build environment can read the iCloud Inbox even if
   their own default destination is local.

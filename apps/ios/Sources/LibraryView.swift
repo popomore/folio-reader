@@ -22,7 +22,6 @@ struct LibraryView: View {
     @State private var deletingFile: LibraryLooseFile?
     @State private var syncing = false
     @State private var syncError: String?
-    @AppStorage(ShareInbox.accountKey, store: UserDefaults(suiteName: ShareInbox.group)) private var inboxAccount: String?
     @State private var filter = LibraryFilter()
     @State private var cloudTask: Task<Void, Never>?
     @State private var openingCloudID: UUID?
@@ -309,14 +308,6 @@ struct LibraryView: View {
         let local = library.inboxFiles.filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
         let shared = cloudInbox.filter { $0.account == cloud.account && (inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery)) }
         return List {
-            Section {
-                Toggle("Save new shares to iCloud", isOn: Binding(get: { inboxAccount != nil }, set: {
-                    inboxAccount = $0 ? cloud.account : nil
-                })).disabled(inboxAccount == nil && !cloud.available)
-            } footer: {
-                Text(inboxAccount == nil ? "New shares stay on this device." :
-                     "New shares are saved locally first. Open Folio to sync them to your iCloud Inbox.")
-            }
             if let syncError { Text(syncError).font(.footnote).foregroundStyle(.secondary) }
             if local.isEmpty && shared.isEmpty {
                 ContentUnavailableView(inboxQuery.isEmpty ? "Inbox Is Empty" : "No Matching Files", systemImage: "tray",

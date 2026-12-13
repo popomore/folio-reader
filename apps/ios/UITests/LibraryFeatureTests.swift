@@ -27,7 +27,13 @@ final class LibraryFeatureTests: XCTestCase {
         }
         destination("Inbox")
         XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.switches["icloud-inbox"].exists)
         screenshot("Inbox")
+        app.buttons["Settings"].tap()
+        app.buttons["icloud-settings"].tap()
+        XCTAssertTrue(app.switches["icloud-inbox"].waitForExistence(timeout: 5))
+        app.navigationBars["iCloud"].buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
         destination("Files")
         app.buttons["Add"].firstMatch.tap()
         app.buttons["New iCloud Folder"].firstMatch.tap()

@@ -23,17 +23,17 @@ struct FolderSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Files").font(.callout.weight(.semibold))
+                Text("Library").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
-                LibraryFilterMenu(filter: $model.fileFilter).labelStyle(.iconOnly).help(model.fileFilter.title)
+                LibraryFilterMenu(filter: $model.fileFilter).labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(model.fileFilter.title)
                 Menu {
                     Button("Add Folders") { model.choose(foldersOnly: true) }
                     Button("New iCloud Folder…") { creating = true }.disabled(!model.cloud.available)
                     Button("Add Files") { model.choose(keep: true) }
-                } label: { Label("Add", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+                } label: { Label("Add", systemImage: "plus") }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
-            .padding(.horizontal, 12)
-            .workspaceHeader()
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
             if rows.isEmpty && visibleFiles.isEmpty && visibleCloud.isEmpty {
                 Text(model.fileFilter.active ? "No matching files. Clear the filters or choose another source." : "Add files or a project folder. Reading copies from your devices also appear here.")
                     .font(.callout).foregroundStyle(.secondary).padding(12)
@@ -45,16 +45,16 @@ struct FolderSidebar: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 1) {
                             ForEach(visibleRows) { item in rowView(item).id(item.id) }
+                            if !visibleFiles.isEmpty { LibraryHeading("Saved Files").padding(.horizontal, -6) }
                             ForEach(visibleFiles, id: \.self) { location in
                                 Button { model.open(location) } label: {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Label(location.name, systemImage: "doc.text").lineLimit(1)
+                                    LibraryFileLabel(name: location.name) {
                                         Text(LibraryLocation.source(location.root) == .iCloud ? "iCloud Original" : "On This Mac · Original")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                                    }
                                 }.buttonStyle(WorkspaceButton(selected: model.active?.location == location))
                                     .contextMenu { Button("Remove Library Entry") { model.removeFile(location) } }
                             }
+                            if !visibleCloud.isEmpty { LibraryHeading("From Your Devices").padding(.horizontal, -6) }
                             ForEach(visibleCloud) { item in cloudRow(item) }
                         }
                         .padding(.vertical, 5)
@@ -93,14 +93,12 @@ struct FolderSidebar: View {
         VStack(alignment: .leading, spacing: 4) {
             Button { model.beginCloudOpen(item) } label: {
                 HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(item.libraryName, systemImage: item.folderCopy ? "folder" : "doc.text").lineLimit(2)
-                        Text(model.cloud.description(item)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                        if let status = model.cloud.status(item) { Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                    LibraryFileLabel(name: item.libraryName, folder: item.folderCopy) {
+                        Text(model.cloud.description(item)).lineLimit(3)
+                        if let status = model.cloud.status(item) { Text(status).lineLimit(2) }
                     }
-                    Spacer(minLength: 0)
                     if model.cloud.openingItems.contains(item.id) { ProgressView().controlSize(.small) }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(WorkspaceButton())
             .disabled(model.cloud.uploading(item) || model.openingCloudID != nil)
@@ -202,7 +200,7 @@ struct FolderSidebar: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.system(size: WorkspaceStyle.navigationTextSize, weight: item.path.isEmpty ? .semibold : .regular))
                     if item.path.isEmpty {
-                        Text(item.folder.shared || LibraryLocation.source(item.folder.url) == .iCloud ? "iCloud Drive · Original Folder" : "On This Mac · Original Folder")
+                        Text(item.folder.shared || LibraryLocation.source(item.folder.url) == .iCloud ? "iCloud Drive" : "On This Mac")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -272,7 +270,7 @@ struct FolderSidebar: View {
         .lineLimit(1).truncationMode(.middle)
         .padding(.leading, 5 + indentation(for: depth))
         .padding(.trailing, 4)
-        .frame(minHeight: 23)
+        .frame(minHeight: depth == 0 && disclosure != nil ? 46 : 25)
         .contentShape(Rectangle())
     }
 
