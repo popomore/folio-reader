@@ -289,6 +289,16 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var selectedRoot: URL?
     @Published var error: String?
     @Published var sidebar = true
+    @Published var browsingRoot: URL?
+    @Published var showingSources = false
+    @Published var hideSources = false
+    @Published var hideFileList = false
+
+    func toggleFileList() {
+        hideFileList.toggle()
+        hideSources = false
+        showingSources = false
+    }
     @Published var libraryDestination: LibraryDestination = .recent
     @Published private(set) var recent: [RecentReading] = []
     @Published private(set) var savedFiles: [FileLocation] = []
@@ -372,9 +382,23 @@ final class ReaderModel: ObservableObject {
         active?.location ?? selectedRoot.map { FileLocation(root: $0, path: "") }
     }
 
+    func browse(_ destination: LibraryDestination, root: URL? = nil) {
+        hideFileList = false
+        libraryDestination = destination
+        browsingRoot = root
+        showingSources = false
+        if let root {
+            selectedRoot = root
+            if !folders.contains(where: { $0.url == root && $0.expanded.contains("") }) {
+                expand(root: root, path: "")
+            }
+        }
+    }
+
     func focusFolderTree() {
         sidebar = true
-        libraryDestination = .files
+        let root = folders.first { $0.url == active?.location.root }?.url ?? browsingRoot ?? folders.first?.url
+        browse(.files, root: root)
         folderTreeFocus = UUID()
     }
 
@@ -733,8 +757,8 @@ final class ReaderModel: ObservableObject {
             let canonical = url.resolvingSymlinksInPath().standardizedFileURL
             do {
                 if try canonical.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
-                    libraryDestination = .files
                     addFolder(canonical)
+                    browse(.files, root: canonical)
                     continue
                 }
                 let parent = canonical.deletingLastPathComponent()
@@ -743,7 +767,7 @@ final class ReaderModel: ObservableObject {
                     .max { $0.pathComponents.count < $1.pathComponents.count } ?? parent
                 let relative = canonical.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
                 let location = FileLocation(root: root, path: relative)
-                if keep { keepFile(location); libraryDestination = .files }
+                if keep { keepFile(location); browse(.files) }
                 open(location)
             } catch { self.error = error.localizedDescription }
         }
@@ -770,6 +794,7 @@ final class ReaderModel: ObservableObject {
         for (pane, tab) in tabs { close(tab, in: pane) }
         folders.removeAll { $0.url == root }
         if selectedRoot == root { selectedRoot = folders.first?.url }
+        if browsingRoot == root { browse(.files, root: folders.first?.url) }
         persistFolders()
     }
 
@@ -821,6 +846,7 @@ final class ReaderModel: ObservableObject {
             next.append(folders.first { $0.url == url } ?? Folder(url: url, shared: true))
         }
         if next.map(\.url) != folders.map(\.url) { folders = next }
+        if let browsingRoot, !next.contains(where: { $0.url == browsingRoot }) { browse(.recent) }
     }
 
     private func persistFolders() {

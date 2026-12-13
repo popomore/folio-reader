@@ -75,6 +75,8 @@ struct Folio: App {
                     .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!workspaceFocused)
                 Button(model.sidebar ? "Hide Sidebar" : "Show Sidebar") { model.sidebar.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .control]).disabled(!workspaceFocused)
+                Button(model.hideFileList ? "Show File List" : "Hide File List", action: model.toggleFileList)
+                    .disabled(!workspaceFocused || !model.sidebar)
                 Button(model.inspector ? "Hide Inspector" : "Show Inspector") { model.inspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option]).disabled(!workspaceFocused)
                 Button("Focus Reading") {

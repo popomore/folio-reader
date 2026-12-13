@@ -18,8 +18,6 @@ extension ReaderModel {
 struct InboxSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
-    let heightLimit: CGFloat
-    @State private var listHeight: CGFloat = 120
     @FocusState private var searching: Bool
     @State private var files: [InboxEntry] = []
     @State private var deleting: InboxEntry?
@@ -63,19 +61,15 @@ struct InboxSidebar: View {
                     ForEach(entries) { entry in
                         let selected = model.active?.location.url == entry.url
                         Button { model.openURLs([entry.url]) } label: {
-                            LibraryFileLabel(name: entry.name) {
-                                HStack(spacing: 4) {
-                                    Text(entry.account == nil ? "On This Mac" : "iCloud Drive")
-                                    Spacer(minLength: 0)
-                                    if width >= 210 && entry.received != .distantPast {
-                                        Text(entry.received, format: .dateTime.month(.abbreviated).day())
-                                    }
-                                }.lineLimit(1)
+                            LibraryFileLabel(name: entry.name, storage: entry.account == nil ? .local : .iCloud) {
+                                if width >= 210 && entry.received != .distantPast {
+                                    Text(entry.received, format: .dateTime.month(.abbreviated).day())
+                                }
                             }
                         }
                         .buttonStyle(WorkspaceButton(selected: selected))
                         .accessibilityAddTraits(selected ? .isSelected : [])
-                        .help(entry.name)
+                        .help(entry.url.path)
                         .contextMenu {
                             Menu("Move to Folder") {
                                 ForEach(model.folders) { folder in
@@ -95,9 +89,7 @@ struct InboxSidebar: View {
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 8)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { listHeight = $0 }
             }
-            .frame(height: min(max(60, heightLimit - 44), entries.isEmpty ? 112 : listHeight))
             .overlay {
                 if entries.isEmpty {
                     VStack(spacing: 7) {

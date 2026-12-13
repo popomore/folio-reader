@@ -4,6 +4,14 @@ import Foundation
 struct WorkspaceLayoutCheck {
     static func main() {
         let split = ReaderSplitStyle.workspace
+        let sources = WorkspaceColumns.sourceWidth(176, window: 1120, outline: false, split: false)
+        let library = WorkspaceColumns(width: 1120 - sources - WorkspaceColumns.dividerThickness,
+                                       folders: WorkspaceColumns.defaultFolders, outline: nil, contentTarget: 350)
+        precondition(sources == 176 && library.folders == 250 && library.content == 678)
+        precondition(WorkspaceColumns.sourceWidth(176, window: 700, outline: false, split: false) == 0)
+        precondition(WorkspaceColumns.sourceWidth(176, window: 870, outline: true, split: false) == 0)
+        precondition(WorkspaceColumns.sourceWidth(176, window: 870, outline: false, split: true) == 0)
+        precondition(WorkspaceColumns.sourceWidth(500, window: 1400, outline: false, split: false) == 290)
         let wide = columns(1_130, target: split.sideBySideWidth)
         precondition(wide.folders == 224 && wide.outline == 192 && wide.content == 698)
 

@@ -30,10 +30,15 @@ directory structure and each original/copy identity. A temporary single-file ope
 does not add its parent folder to the library.
 
 Give iPhone a native bottom tab bar with independent navigation and reading
-sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses the
-existing sidebar and retains reading tabs, split panes, and drafts across changes.
-The Mac sidebar keeps folders visible below collapsible Recent, Inbox, and Shared lists. Align file names and sources in a single column.
-Hide the Inbox date before truncating the source. Keep the default destination
+sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses three
+columns. The first contains Recent, Inbox, Shared, Saved Files and folder roots.
+The second lists only the chosen source, including expandable subfolders.
+The third keeps reading tabs, split panes and drafts across source changes.
+Use compact single-line rows with a type icon on the left and a storage icon
+on the right for mixed sources. Keep unread markers visible and provide
+secondary details on hover. Drop the Inbox date when space is tight.
+In narrow windows the source list and file browser share a column with a back
+button. Keep the default destination
 for new Inbox items in Settings → iCloud on each platform.
 Files supports source filtering, a Downloaded Only filter, search, and Clear
 Filters. Rows disclose original/imported-copy/reading-copy relationships and named

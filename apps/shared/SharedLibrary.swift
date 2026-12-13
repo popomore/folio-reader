@@ -8,6 +8,9 @@ enum SharedScope: String, CaseIterable, Identifiable {
 struct SharedLibrary: View {
     @Bindable var cloud: CloudLibrary
     let opening: UUID?
+    #if os(macOS)
+    var selected: UUID? = nil
+    #endif
     let open: (CloudItem) -> Void
     let cancel: () -> Void
     let copy: (CloudItem) -> Void
@@ -27,7 +30,10 @@ struct SharedLibrary: View {
         let visible = items
         VStack(spacing: 6) {
             #if os(macOS)
-            picker.pickerStyle(.segmented).controlSize(.small).padding(.horizontal, 12)
+            ViewThatFits(in: .horizontal) {
+                picker.pickerStyle(.segmented).controlSize(.small).fixedSize()
+                picker.pickerStyle(.menu)
+            }.padding(.horizontal, 8)
             #else
             ViewThatFits(in: .horizontal) {
                 picker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
@@ -79,6 +85,23 @@ struct SharedLibrary: View {
         ForEach(items) { item in
             HStack(alignment: .top, spacing: 4) {
                 Button { open(item) } label: {
+                    #if os(macOS)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 7) {
+                            Image(systemName: item.folderCopy ? "folder" : "doc.text")
+                                .foregroundStyle(.secondary).frame(width: 16)
+                            Text(item.libraryName).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 0)
+                            if let badge = cloud.sharedBadge(item) {
+                                Text(badge).font(.caption.weight(.medium)).foregroundStyle(Color.accentColor).fixedSize()
+                            }
+                        }.frame(height: 27)
+                        if let status = cloud.status(item, includeAvailability: false) {
+                            Text(status).font(.caption).foregroundStyle(.secondary).padding(.leading, 23)
+                        }
+                    }
+                    .padding(.horizontal, 8).contentShape(Rectangle())
+                    #else
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: item.folderCopy ? "folder" : "doc.text").foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 3) {
@@ -96,9 +119,12 @@ struct SharedLibrary: View {
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(.vertical, 7).padding(.leading, 6).contentShape(Rectangle())
+                    #endif
                 }
                 #if os(macOS)
-                .buttonStyle(WorkspaceButton())
+                .buttonStyle(WorkspaceButton(selected: selected == item.id))
+                .help("\(item.sourceDevice) · \(item.created.formatted())")
+                .accessibilityValue(item.sourceDevice)
                 #else
                 .buttonStyle(.plain)
                 #endif
@@ -113,7 +139,7 @@ struct SharedLibrary: View {
                             .labelStyle(.iconOnly).frame(minWidth: 24, minHeight: 28)
                     }
                     #if os(macOS)
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(height: 27)
                     #else
                     .frame(minWidth: 44, minHeight: 44)
                     #endif

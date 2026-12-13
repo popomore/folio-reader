@@ -1,54 +1,162 @@
 import SwiftUI
 
-struct LibrarySidebar: View {
+struct LibrarySources: View {
     @ObservedObject var model: ReaderModel
-    let width: CGFloat
     @State private var creating = false
     @State private var name = ""
-    @State private var managing = false
-    @State private var recentHeight: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geometry in
-            VStack(spacing: 0) {
-                VStack(spacing: 2) {
-                    shortcut(.recent)
-                    shortcut(.inbox)
-                    shortcut(.shared)
-                }.padding(7)
-                let limit = min(geometry.size.height * 0.45, 380)
-                switch model.libraryDestination {
-                case .recent:
-                    recent.frame(height: min(limit, max(76, recentHeight)))
-                case .inbox:
-                    InboxSidebar(model: model, width: width, heightLimit: limit)
-                case .shared:
-                    SharedLibrary(cloud: model.cloud, opening: model.openingCloudID,
-                                  open: { model.beginCloudOpen($0) }, cancel: model.cancelCloudOpen,
-                                  copy: copyToLocal, manage: { managing = true })
-                        .frame(height: min(geometry.size.height * 0.55, 480))
-                case .files:
-                    EmptyView()
+        ScrollView {
+            VStack(spacing: 1) {
+                shortcut(.recent)
+                shortcut(.inbox)
+                shortcut(.shared)
+                shortcut(.files)
+                HStack {
+                    Text("Folders").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Menu {
+                        Button("Add Folders") { model.choose(foldersOnly: true) }
+                        Button("New iCloud Folder…") { creating = true }.disabled(!model.cloud.available)
+                        Button("Add Files") { model.choose(keep: true) }
+                    } label: { Label("Add", systemImage: "plus") }
+                    .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }
-                WorkspaceRule()
-                FolderSidebar(model: model, width: width, creating: $creating)
-                    .frame(maxHeight: .infinity)
-            }
+                .padding(.horizontal, 9).padding(.top, 18).padding(.bottom, 5)
+                ForEach(model.folders) { folder in
+                    let selected = model.browsingRoot == folder.url
+                    Button { model.browse(.files, root: folder.url) } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 16)
+                            Text(folder.name).lineLimit(1).truncationMode(.middle)
+                            Spacer(minLength: 0)
+                            StorageIcon(source: folder.shared ? .iCloud : LibraryLocation.source(folder.url))
+                        }.padding(.horizontal, 8).frame(height: 27).contentShape(Rectangle())
+                    }
+                    .buttonStyle(WorkspaceButton(selected: selected))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("source-\(folder.name)")
+                    .help(folder.url.path)
+                    .contextMenu {
+                        CopyPathButton(url: folder.url, folder: true)
+                        Button("Reload Folder") { model.refreshFolder(folder.url) }
+                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+                        if !folder.shared {
+                            Divider()
+                            Button("Remove Library Entry") { model.removeFolder(folder.url) }
+                        }
+                    }
+                }
+                if model.folders.isEmpty {
+                    Button("Add Folder…") { model.choose(foldersOnly: true) }
+                        .buttonStyle(.link).font(.callout).padding(.top, 6)
+                }
+            }.font(.system(size: WorkspaceStyle.navigationTextSize)).padding(7)
         }
         .background(WorkspaceStyle.surface)
-        .onChange(of: model.cloud.sharedFolders, initial: true) { _, urls in model.updateSharedFolders(urls) }
         .alert("New iCloud Folder", isPresented: $creating) {
             TextField("Folder name", text: $name)
             Button("Create") {
                 let title = name
                 name = ""
                 Task {
-                    do { try await model.cloud.refreshFolders(creating: title) }
-                    catch { model.error = error.localizedDescription }
+                    do {
+                        try await model.cloud.refreshFolders(creating: title)
+                        if let folder = model.cloud.sharedFolders.first(where: { $0.lastPathComponent == title }) {
+                            model.updateSharedFolders(model.cloud.sharedFolders)
+                            model.browse(.files, root: folder)
+                        }
+                    } catch { model.error = error.localizedDescription }
                 }
             }
             Button("Cancel", role: .cancel) { name = "" }
         } message: { Text("This folder will appear in Files on your other devices.") }
+    }
+
+    private func shortcut(_ destination: LibraryDestination) -> some View {
+        let selected = model.libraryDestination == destination && model.browsingRoot == nil
+        let title = destination == .files ? "Saved Files" : destination.title
+        return Button { model.browse(destination) } label: {
+            HStack(spacing: 7) {
+                Image(systemName: destination == .files ? "doc.on.doc" : destination.icon)
+                    .foregroundStyle(Color.accentColor).frame(width: 16)
+                Text(title).fontWeight(selected ? .medium : .regular).lineLimit(1)
+                Spacer(minLength: 0)
+                if destination == .shared, model.cloud.unreadShares > 0 {
+                    Text(model.cloud.unreadShares, format: .number).font(.caption.weight(.semibold))
+                        .monospacedDigit().foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(.horizontal, 8).frame(height: 29).contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceButton(selected: selected))
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("library-\(destination.rawValue)")
+    }
+}
+
+struct LibrarySidebar: View {
+    @ObservedObject var model: ReaderModel
+    let width: CGFloat
+    let compact: Bool
+    @State private var managing = false
+
+    private var sourcesAction: String { compact || model.hideSources ? "Show Sources" : "Hide Sources" }
+    private var folder: ReaderModel.Folder? { model.folders.first { $0.url == model.browsingRoot } }
+    private var title: String {
+        folder?.name ?? (model.libraryDestination == .files ? "Saved Files" : model.libraryDestination.title)
+    }
+
+    var body: some View {
+        Group {
+            if compact && model.showingSources {
+                LibrarySources(model: model)
+            } else {
+                VStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        Button {
+                            if compact { model.showingSources = true }
+                            else { model.hideSources.toggle() }
+                        } label: {
+                            Label(sourcesAction, systemImage: compact ? "chevron.left" : "sidebar.left")
+                                .labelStyle(.iconOnly).frame(width: 22, height: 24)
+                        }.buttonStyle(WorkspaceButton()).foregroundStyle(.secondary)
+                            .help(sourcesAction)
+                        Text(title).font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        if let folder {
+                            Button("Reload Folder", systemImage: "arrow.clockwise") { model.refreshFolder(folder.url) }
+                                .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                        } else if model.libraryDestination == .files {
+                            LibraryFilterMenu(filter: $model.fileFilter).labelStyle(.iconOnly)
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            Button("Add Files", systemImage: "plus") { model.choose(keep: true) }
+                                .labelStyle(.iconOnly).buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 10).frame(height: 37)
+                    WorkspaceRule()
+                    Group {
+                        switch model.libraryDestination {
+                        case .recent: recent
+                        case .inbox: InboxSidebar(model: model, width: width)
+                        case .shared:
+                            SharedLibrary(cloud: model.cloud, opening: model.openingCloudID, selected: model.active?.cloudItem?.id,
+                                          open: { model.beginCloudOpen($0) }, cancel: model.cancelCloudOpen,
+                                          copy: copyToLocal, manage: { managing = true })
+                        case .files:
+                            if let folder {
+                                FolderSidebar(model: model, width: width, root: folder.url).id(folder.url)
+                            } else { saved }
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.top, 6)
+                }
+            }
+        }
+        .background(WorkspaceStyle.surface)
+        .onChange(of: compact) { _, _ in model.showingSources = false }
         .sheet(isPresented: $managing) {
             NavigationStack {
                 CloudCopyManager(cloud: model.cloud)
@@ -72,62 +180,83 @@ struct LibrarySidebar: View {
         }
     }
 
-    private func shortcut(_ destination: LibraryDestination) -> some View {
-        let expanded = model.libraryDestination == destination
-        return Button {
-            model.libraryDestination = expanded ? .files : destination
-        } label: {
-            HStack(spacing: 9) {
-                Image(systemName: destination.icon).foregroundStyle(Color.accentColor).frame(width: 17)
-                Text(destination.title).fontWeight(expanded ? .semibold : .regular)
-                Spacer(minLength: 0)
-                if destination == .shared, model.cloud.unreadShares > 0 {
-                    Text(model.cloud.unreadShares, format: .number).font(.caption.weight(.medium))
-                        .monospacedDigit().foregroundStyle(Color.accentColor)
-                }
-                Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-            }
-            .font(.system(size: WorkspaceStyle.navigationTextSize))
-            .padding(.horizontal, 9)
-            .frame(height: 30).contentShape(Rectangle())
+    private var saved: some View {
+        let files = model.savedFiles.filter {
+            model.fileFilter.includes(LibraryLocation.source($0.root),
+                                      downloaded: $0.url.map(LibraryLocation.downloaded) ?? false, name: $0.name)
         }
-        .buttonStyle(WorkspaceButton(selected: expanded))
-        .accessibilityLabel(destination.title)
-        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-        .accessibilityIdentifier("library-\(destination.rawValue)")
+        return ScrollView {
+            LazyVStack(spacing: 1) {
+                if files.isEmpty {
+                    Text(model.fileFilter.active ? "No matching files." : "Use + to add individual files.")
+                        .font(.callout).foregroundStyle(.secondary).padding(12)
+                    if model.fileFilter.active { Button("Clear Filters") { model.fileFilter = LibraryFilter() } }
+                }
+                ForEach(files, id: \.self) { location in
+                    Button { model.open(location) } label: {
+                        LibraryFileLabel(name: location.name, storage: LibraryLocation.source(location.root)) { EmptyView() }
+                    }.buttonStyle(WorkspaceButton(selected: model.active?.location == location))
+                        .help(location.url?.path ?? location.displayPath)
+                        .contextMenu {
+                            FileActions(location: location, model: model)
+                            Button("Remove Library Entry") { model.removeFile(location) }
+                        }
+                }
+            }.padding(.horizontal, 6)
+        }
     }
 
     private var recent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if model.visibleRecent.isEmpty {
-                Text("Files opened on this Mac appear here, whatever their source.").font(.callout).foregroundStyle(.secondary).padding(12)
-            }
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(model.visibleRecent, id: \.self) { entry in
-                        Button { model.openRecent(entry) } label: {
-                            LibraryFileLabel(name: entry.name) {
-                                if let identity = entry.cloud, let item = model.cloud.item(identity.id) {
-                                    Text(model.cloud.description(item)).lineLimit(2)
-                                    if let status = model.cloud.status(item) { Text(status).lineLimit(2) }
-                                } else {
-                                    Text(model.libraryFolderName(entry.location.root)).lineLimit(1)
-                                }
-                            }
-                        }
-                        .buttonStyle(WorkspaceButton(selected: model.active?.location == entry.location))
-                        .help(entry.location.displayPath)
-                        .contextMenu {
-                            FileActions(location: entry.location, model: model, readOnly: entry.cloud.flatMap { model.cloud.item($0.id) }?.storage == .copy)
-                            if entry.cloud == nil { Button("Keep in Files") { model.keepFile(entry.location) } }
-                        }
+        ScrollView {
+            LazyVStack(spacing: 1) {
+                if model.visibleRecent.isEmpty {
+                    Text("Files opened on this Mac appear here.").font(.callout).foregroundStyle(.secondary).padding(12)
+                }
+                ForEach(model.visibleRecent, id: \.self) { entry in
+                    let item = entry.cloud.flatMap { model.cloud.item($0.id) }
+                    let storage: LibrarySource = item?.storage == .copy ? .readingCopy :
+                        (item != nil || entry.location.root.pathComponents == model.cloud.inboxConnection?.inbox.pathComponents ?
+                         .iCloud : LibraryLocation.source(entry.location.root))
+                    Button { model.openRecent(entry) } label: {
+                        LibraryFileLabel(name: entry.name, storage: storage) { EmptyView() }
+                    }
+                    .buttonStyle(WorkspaceButton(selected: model.active?.location == entry.location))
+                    .help(item.map { model.cloud.description($0) } ?? entry.location.url?.path ?? entry.location.displayPath)
+                    .contextMenu {
+                        FileActions(location: entry.location, model: model, readOnly: item?.storage == .copy)
+                        if entry.cloud == nil { Button("Keep in Saved Files") { model.keepFile(entry.location) } }
                     }
                 }
-                .padding(.horizontal, 6).padding(.bottom, 8)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { recentHeight = $0 }
-            }
+            }.padding(.horizontal, 6)
         }
+    }
+}
+
+struct StorageIcon: View {
+    let source: LibrarySource
+    var body: some View {
+        let title = source == .readingCopy ? "Shared reading copy" : source == .iCloud ? "iCloud Drive" : "On This Mac"
+        Image(systemName: source == .readingCopy ? "person.2" : source == .iCloud ? "icloud" : "desktopcomputer")
+            .font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 16)
+            .accessibilityLabel(title).help(title)
+    }
+}
+
+struct LibraryFileLabel<Detail: View>: View {
+    let name: String
+    let storage: LibrarySource
+    @ViewBuilder var detail: () -> Detail
+
+    var body: some View {
+        HStack(spacing: 7) {
+            FileIcon(name: name, kind: nil)
+            Text(name).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            detail().font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+            StorageIcon(source: storage)
+        }
+        .font(.system(size: WorkspaceStyle.navigationTextSize))
+        .padding(.horizontal, 8).frame(height: 27).contentShape(Rectangle())
     }
 }
 
@@ -136,46 +265,5 @@ extension ReaderModel {
         if url.pathComponents == cloud.inboxConnection?.inbox.pathComponents { return "Inbox · iCloud Drive" }
         if url.pathComponents == inboxDirectory.pathComponents { return "Inbox · On This Mac" }
         return url.lastPathComponent
-    }
-}
-
-struct LibraryHeading: View {
-    let title: String
-    init(_ title: String) { self.title = title }
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 6)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-struct LibraryFileLabel<Detail: View>: View {
-    let name: String
-    var folder = false
-    @ViewBuilder var detail: () -> Detail
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Group {
-                if folder { Image(systemName: "folder").foregroundStyle(.secondary).accessibilityHidden(true) }
-                else { FileIcon(name: name, kind: nil) }
-            }.font(.system(size: 14)).frame(width: 16).padding(.top, 1)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name)
-                    .font(.system(size: WorkspaceStyle.navigationTextSize, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2).truncationMode(.middle)
-                detail().font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(8)
-        .contentShape(Rectangle())
     }
 }

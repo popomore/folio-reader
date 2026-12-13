@@ -2,7 +2,15 @@ import Foundation
 
 struct WorkspaceColumns {
     static let dividerThickness: CGFloat = 8
-    static let defaultFolders: CGFloat = 224
+    static let sourceWidths: ClosedRange<CGFloat> = 148...290
+    static let defaultSources: CGFloat = 176
+    static func sourceWidth(_ desired: CGFloat, window: CGFloat, outline: Bool, split: Bool) -> CGFloat {
+        let reading: CGFloat = split ? 540 : 390
+        let available = window - reading - 202 - 2 * dividerThickness - (outline ? 136 + dividerThickness : 0)
+        return available < sourceWidths.lowerBound ? 0 : min(available, clamp(desired, to: sourceWidths))
+    }
+
+    static let defaultFolders: CGFloat = 250
     static let defaultOutline: CGFloat = 192
     static let folderWidths: ClosedRange<CGFloat> = 152...420
     static let outlineWidths: ClosedRange<CGFloat> = 136...340
