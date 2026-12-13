@@ -146,10 +146,7 @@ struct FolderSidebar: View {
             toggle(item)
         } label: {
             row(depth: item.depth, disclosure: expanded) {
-                Image(systemName: expanded ? "folder.fill" : "folder")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
+                FolioFileIcon(name: item.title, kind: nil, isDirectory: true, isExpanded: expanded, style: .compact)
                 Text(item.title).font(.system(size: WorkspaceStyle.navigationTextSize))
             }
         }
@@ -279,27 +276,7 @@ struct FileIcon: View {
     let kind: FileKind?
 
     var body: some View {
-        Image(systemName: symbol)
-            .foregroundStyle(.secondary)
-            .frame(width: 16)
-            .accessibilityHidden(true)
-    }
-
-    private var symbol: String {
-        let lower = name.lowercased()
-        let ext = (lower as NSString).pathExtension
-        if ["cargo.toml", "package.json", "makefile", "dockerfile"].contains(lower) {
-            return "gearshape"
-        }
-        switch ext {
-        case "rs", "swift", "py", "go", "java", "kt", "js", "ts", "tsx", "jsx", "sh", "zsh", "c", "h", "cpp", "css":
-            return "chevron.left.forwardslash.chevron.right"
-        case "toml", "yaml", "yml", "ini", "json", "xml": return "list.bullet.rectangle"
-        case "zip", "gz", "tar", "rar", "7z": return "archivebox"
-        case "stl", "3mf", "obj", "step": return "cube"
-        case "md", "markdown", "mdown", "mkd": return "text.book.closed"
-        default: return (kind ?? .other).icon
-        }
+        FolioFileIcon(name: name, kind: kind, style: .compact)
     }
 }
 

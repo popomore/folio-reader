@@ -28,17 +28,17 @@ struct SharedLibrary: View {
 
     var body: some View {
         let visible = items
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             #if os(macOS)
             ViewThatFits(in: .horizontal) {
                 picker.pickerStyle(.segmented).controlSize(.small).fixedSize()
                 picker.pickerStyle(.menu)
-            }.padding(.horizontal, 8)
+            }.padding(.horizontal, 10)
             #else
             ViewThatFits(in: .horizontal) {
-                picker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                picker.pickerStyle(.segmented)
                 picker.pickerStyle(.menu)
-            }.padding(.horizontal, 8)
+            }.padding(.horizontal, 16).padding(.top, 4)
             #endif
             #if os(macOS)
             ScrollView {
@@ -46,14 +46,22 @@ struct SharedLibrary: View {
             }
             #else
             List { rows(visible) }
-                .listStyle(.plain)
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .background(FolioPalette.surface)
                 .searchable(text: $query, prompt: "Search Shared")
                 .refreshable { await cloud.refresh() }
             #endif
             Button("Manage Reading Copies", systemImage: "externaldrive.badge.icloud", action: manage)
                 .accessibilityIdentifier("manage-shared-copies")
-                .buttonStyle(.borderless).font(.callout).padding(.bottom, 8)
+                .buttonStyle(.borderless)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(FolioPalette.accent)
+                .padding(.bottom, 10)
         }
+        #if !os(macOS)
+        .background(FolioPalette.surface)
+        #endif
         .alert("Stop sharing \(deleting.first?.libraryName ?? "this copy")?",
                isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
                presenting: deleting) { copies in
@@ -73,52 +81,74 @@ struct SharedLibrary: View {
     @ViewBuilder
     private func rows(_ items: [CloudItem]) -> some View {
         if items.isEmpty {
-            VStack(spacing: 8) {
-                Image(systemName: "icloud").font(.title2)
-                Text(query.isEmpty ? (scope == .received ? "Nothing Received Yet" : "Nothing Shared Yet") : "No Matching Files").font(.headline)
-                Text(cloud.error ?? (!query.isEmpty ? "Try another name or device." : scope == .received ?
-                     "Choose Read on Other Devices on another device." : "Choose Read on Other Devices to share a file through iCloud."))
-                    .font(.callout).foregroundStyle(.secondary)
-                Button("Refresh") { Task { await cloud.refresh() } }.disabled(cloud.refreshing)
-            }.multilineTextAlignment(.center).padding(12)
+            FolioEmptyState(
+                query.isEmpty ? (scope == .received ? "Nothing Received Yet" : "Nothing Shared Yet") : "No Matching Files",
+                systemImage: "icloud",
+                description: cloud.error ?? (!query.isEmpty ? "Try another name or device." : scope == .received ?
+                     "Choose Read on Other Devices on another device." : "Choose Read on Other Devices to share a file through iCloud.")
+            ) {
+                Button("Refresh") { Task { await cloud.refresh() } }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(cloud.refreshing)
+            }
+            #if !os(macOS)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            #endif
         }
         ForEach(items) { item in
-            HStack(alignment: .top, spacing: 4) {
+            HStack(alignment: .center, spacing: 6) {
                 Button { open(item) } label: {
                     #if os(macOS)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 7) {
-                            Image(systemName: item.folderCopy ? "folder" : "doc.text")
-                                .foregroundStyle(.secondary).frame(width: 16)
-                            Text(item.libraryName).lineLimit(1).truncationMode(.middle)
+                            FolioFileIcon(name: item.libraryName, kind: nil, isDirectory: item.folderCopy, style: .compact)
+                            Text(item.libraryName)
+                                .font(.system(size: WorkspaceStyle.navigationTextSize, weight: selected == item.id ? .medium : .regular))
+                                .foregroundStyle(FolioPalette.ink)
+                                .lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 0)
                             if let badge = cloud.sharedBadge(item) {
-                                Text(badge).font(.caption.weight(.medium)).foregroundStyle(Color.accentColor).fixedSize()
+                                FolioBadge(text: badge, prominent: true)
                             }
                         }.frame(height: 27)
                         if let status = cloud.status(item, includeAvailability: false) {
-                            Text(status).font(.caption).foregroundStyle(.secondary).padding(.leading, 23)
+                            Text(status).font(.caption).foregroundStyle(FolioPalette.secondaryInk).padding(.leading, 23)
                         }
                     }
                     .padding(.horizontal, 8).contentShape(Rectangle())
                     #else
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: item.folderCopy ? "folder" : "doc.text").foregroundStyle(.secondary)
+                    HStack(alignment: .center, spacing: 12) {
+                        FolioFileIcon(name: item.libraryName, kind: nil, isDirectory: item.folderCopy, style: .badge)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(item.libraryName).fontWeight(.medium).lineLimit(2).truncationMode(.middle)
-                            Text(item.sourceDevice).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            HStack(spacing: 4) {
-                                if let badge = cloud.sharedBadge(item) {
-                                    Text(badge).fontWeight(.semibold).foregroundStyle(Color.accentColor)
-                                }
-                                Text(item.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated)).foregroundStyle(.secondary)
-                            }.font(.caption)
+                            Text(item.libraryName)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(FolioPalette.ink)
+                                .lineLimit(2).truncationMode(.middle)
+                            HStack(spacing: 6) {
+                                Text(item.sourceDevice)
+                                    .font(.caption)
+                                    .foregroundStyle(FolioPalette.secondaryInk)
+                                    .lineLimit(1)
+                                Text("·")
+                                    .font(.caption)
+                                    .foregroundStyle(FolioPalette.secondaryInk.opacity(0.6))
+                                Text(item.created, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(FolioPalette.secondaryInk)
+                            }
+                            if let badge = cloud.sharedBadge(item) {
+                                FolioBadge(text: badge, prominent: true)
+                                    .padding(.top, 1)
+                            }
                             if let status = cloud.status(item, includeAvailability: false) {
-                                Text(status).font(.caption).foregroundStyle(.secondary)
+                                Text(status).font(.caption).foregroundStyle(FolioPalette.secondaryInk)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.vertical, 7).padding(.leading, 6).contentShape(Rectangle())
+                    .padding(.vertical, 4).contentShape(Rectangle())
                     #endif
                 }
                 #if os(macOS)
@@ -132,20 +162,27 @@ struct SharedLibrary: View {
                 .disabled(cloud.uploading(item) || opening != nil)
                 .contextMenu { actions(item) }
                 if opening == item.id {
-                    Button("Cancel Download", systemImage: "xmark.circle", action: cancel).labelStyle(.iconOnly)
+                    Button("Cancel Download", systemImage: "xmark.circle", action: cancel)
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(FolioPalette.secondaryInk)
                 } else {
                     Menu { actions(item) } label: {
                         Label("Actions for \(item.libraryName)", systemImage: "ellipsis")
-                            .labelStyle(.iconOnly).frame(minWidth: 24, minHeight: 28)
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(FolioPalette.secondaryInk)
+                            .frame(minWidth: 24, minHeight: 28)
                     }
                     #if os(macOS)
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(height: 27)
                     #else
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 36, minHeight: 44)
                     #endif
                     .accessibilityLabel("Actions for \(item.libraryName)")
                 }
             }
+            #if !os(macOS)
+            .listRowBackground(FolioPalette.paper)
+            #endif
         }
     }
 
@@ -171,12 +208,28 @@ struct SharedUpdateNotice: View {
 
     var body: some View {
         if dismissed != item.id {
-            HStack {
-                Text("New version from \(item.sourceDevice)").font(.callout)
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                    .foregroundStyle(FolioPalette.accent)
+                    .accessibilityHidden(true)
+                Text("New version from \(item.sourceDevice)")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(FolioPalette.ink)
                 Spacer()
                 Button("Update and Continue", action: open)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 Button("Later") { dismissed = item.id }
-            }.padding(8).background(.bar)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(FolioPalette.secondaryInk)
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(FolioPalette.surface)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(FolioPalette.line).frame(height: 1)
+            }
         }
     }
 }

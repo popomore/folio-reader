@@ -33,8 +33,8 @@ struct ReaderBreadcrumbs: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.trailing, 9)
         }
-        .font(.system(size: 11))
-        .frame(height: 26)
+        .font(.system(size: 11.5))
+        .frame(height: 29)
         .background(WorkspaceStyle.surface)
     }
 
@@ -108,13 +108,17 @@ struct ReaderBreadcrumbs: View {
 
     private var modeSwitch: some View {
         // Updating the native segmented picker can trigger an AppKit accessibility crash.
-        HStack(spacing: 1) {
+        HStack(spacing: 2) {
             modeButton(.reading, title: "Reading", icon: "doc")
             modeButton(.source, title: "Source", icon: "chevron.left.forwardslash.chevron.right")
             modeButton(.split, title: "Source and Preview", icon: "rectangle.split.2x1")
         }
         .padding(2)
-        .background(WorkspaceStyle.line.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+        .background(WorkspaceStyle.inset, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(WorkspaceStyle.line.opacity(0.8), lineWidth: 1)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Document Mode")
         .disabled(!tab.canEdit)
@@ -127,11 +131,19 @@ struct ReaderBreadcrumbs: View {
             tab.setMode(mode)
         } label: {
             Image(systemName: icon)
+                .font(.system(size: 11, weight: selected ? .semibold : .regular))
                 .foregroundStyle(selected ? WorkspaceStyle.focus : WorkspaceStyle.secondaryText)
-                .frame(width: 25, height: 18)
+                .frame(width: 26, height: 19)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(WorkspaceStyle.paper)
+                            .shadow(color: Color.black.opacity(0.06), radius: 1, y: 0.5)
+                    }
+                }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(WorkspaceButton(selected: selected))
+        .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(tab.canEdit ? Text(title) : Text("This file is read-only in Folio"))

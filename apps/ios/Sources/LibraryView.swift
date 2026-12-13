@@ -84,8 +84,10 @@ struct LibraryView: View {
                         if let selected = navigation.selected {
                             document(selected)
                         } else {
-                            ContentUnavailableView("Choose a File", systemImage: "doc.text",
-                                                   description: Text("Open a folder, then select a document to read."))
+                            FolioEmptyState("Choose a File", systemImage: "doc.text",
+                                            description: "Open a folder, then select a document to read.")
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(FolioPalette.paper)
                         }
                     }
                 }
@@ -104,12 +106,23 @@ struct LibraryView: View {
                 }
             }
             if let received {
-                HStack {
+                HStack(spacing: 10) {
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .foregroundStyle(FolioPalette.accent)
+                        .accessibilityHidden(true)
                     Text("\(received.count) shared \(received.count == 1 ? "file" : "files") saved")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(FolioPalette.ink)
                     Spacer()
                     Button("View") { showReceived(received) }
-                    Button("Dismiss", systemImage: "xmark") { self.received = nil }.labelStyle(.iconOnly)
-                }.font(.subheadline).padding().background(.bar)
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                    Button("Dismiss", systemImage: "xmark") { self.received = nil }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(FolioPalette.secondaryInk)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(FolioPalette.surface)
+                .overlay(alignment: .bottom) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
         }
         .fileImporter(isPresented: $showingPicker,
@@ -330,10 +343,18 @@ struct LibraryView: View {
         let local = library.inboxFiles.filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
         let shared = cloudInbox.filter { $0.account == cloud.account && (inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery)) }
         return List {
-            if let syncError { Text(syncError).font(.footnote).foregroundStyle(.secondary) }
+            if let syncError {
+                Text(syncError).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
+                    .listRowBackground(FolioPalette.paper)
+            }
             if local.isEmpty && shared.isEmpty {
-                ContentUnavailableView(inboxQuery.isEmpty ? "Inbox Is Empty" : "No Matching Files", systemImage: "tray",
-                    description: Text("Choose Folio in the share sheet to save files, text, or web links."))
+                FolioEmptyState(
+                    inboxQuery.isEmpty ? "Inbox Is Empty" : "No Matching Files",
+                    systemImage: inboxQuery.isEmpty ? "tray" : "magnifyingglass",
+                    description: "Choose Folio in the share sheet to save files, text, or web links."
+                )
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             if !local.isEmpty { Section("On This Device") { looseRows(local) } }
             if !shared.isEmpty {
@@ -346,12 +367,34 @@ struct LibraryView: View {
                                 open(folder, entry.name)
                             }
                         } label: {
-                            Label(entry.name, systemImage: "doc").frame(minHeight: 44)
-                        }.contextMenu { inboxActions(file: nil, entry: entry) }
+                            HStack(spacing: 12) {
+                                FolioFileIcon(name: entry.name, kind: nil, style: .badge)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(entry.name)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(FolioPalette.ink)
+                                        .lineLimit(2)
+                                    HStack(spacing: 6) {
+                                        FolioBadge(text: "iCloud", prominent: true)
+                                        if entry.received != .distantPast {
+                                            Text(entry.received, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                                                .font(.caption).monospacedDigit()
+                                                .foregroundStyle(FolioPalette.secondaryInk)
+                                        }
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }.frame(minHeight: 44)
+                        }
+                        .listRowBackground(FolioPalette.paper)
+                        .contextMenu { inboxActions(file: nil, entry: entry) }
                     }
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(FolioPalette.surface)
         .searchable(text: $inboxQuery, prompt: "Search Inbox")
         .refreshable { await cloud.refresh(); await refreshInbox() }
         .alert("Delete \(deleting?.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
@@ -450,21 +493,27 @@ struct LibraryView: View {
         ForEach(files) { file in
             if let folder = library.folders.first(where: { $0.id == file.folderID }) {
                 Button { open(folder, file.path) } label: {
-                    Label {
+                    HStack(spacing: 12) {
+                        FolioFileIcon(name: file.name, kind: nil, isWebClip: file.webURL != nil, style: .badge)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(file.name).foregroundStyle(.primary).lineLimit(2)
+                            Text(file.name)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(FolioPalette.ink)
+                                .lineLimit(2)
                             if let account = file.destination {
                                 Text(account == cloud.account ? "Waiting for iCloud" : "Waiting for the original iCloud account")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
                             }
                             Text(file.webURL == nil ? "Imported Copy · On This Device" : "Web Clip · \(file.webURL?.host ?? "Saved Link")")
-                                .font(.caption).foregroundStyle(.secondary)
-                            if file.clipState == "fetching" { Text("Saving Web Content…").font(.caption).foregroundStyle(.secondary) }
-                            if let error = file.clipError { Text(error).font(.caption).foregroundStyle(.secondary) }
+                                .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
+                            if file.clipState == "fetching" { Text("Saving Web Content…").font(.caption).foregroundStyle(FolioPalette.accent) }
+                            if let error = file.clipError { Text(error).font(.caption).foregroundStyle(FolioPalette.secondaryInk) }
                         }
-                    } icon: { Image(systemName: file.webURL == nil ? "doc" : "globe").foregroundStyle(.tint) }
+                        Spacer(minLength: 0)
+                    }
                     .frame(minHeight: 44)
                 }
+                .listRowBackground(FolioPalette.paper)
                 .accessibilityIdentifier("library-file:\(file.path)")
                 .contextMenu {
                     if file.webURL != nil && ["failed", "verification"].contains(file.clipState ?? "") { Button("Retry Web Import") { library.retryClip(file) } }
@@ -484,77 +533,142 @@ struct LibraryView: View {
 
     private var libraryList: some View {
         List {
-            ForEach(sharedFolders, id: \.self) { url in
-                Button {
-                    perform {
-                        guard cloud.sharedFolders.contains(url) else { throw CloudFailure.accountChanged }
-                        show(try await library.add(url, listed: false))
-                    }
-                } label: {
-                    Label(url.lastPathComponent, systemImage: "icloud").frame(minHeight: 44)
-                }
-            }
-            ForEach(visibleFolders) { folder in
-                NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(folder.name).foregroundStyle(.primary).lineLimit(2)
-                            Text(folderDescription(folder)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    } icon: { Image(systemName: "folder").foregroundStyle(.tint) }
-                    .frame(minHeight: 44)
-                }
-                .contextMenu { Button("Remove Library Entry", systemImage: "minus.circle") { remove(folder) } }
-            }
-            looseRows(visibleFiles)
-            ForEach(visibleCloud) { item in
-                VStack(alignment: .leading, spacing: 6) {
-                    Button { beginCloudOpen(item) } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: item.folderCopy ? "folder" : "doc.text").foregroundStyle(.tint)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.libraryName).foregroundStyle(.primary).lineLimit(2)
-                                Text(cloud.description(item)).font(.caption).foregroundStyle(.secondary)
-                                if let status = cloud.status(item) { Text(status).font(.caption).foregroundStyle(.secondary) }
+            if !sharedFolders.isEmpty || !visibleFolders.isEmpty {
+                Section("Folders") {
+                    ForEach(sharedFolders, id: \.self) { url in
+                        Button {
+                            perform {
+                                guard cloud.sharedFolders.contains(url) else { throw CloudFailure.accountChanged }
+                                show(try await library.add(url, listed: false))
                             }
-                            Spacer(minLength: 0)
-                            if cloud.openingItems.contains(item.id) { ProgressView() }
-                        }.frame(minHeight: 44)
+                        } label: {
+                            HStack(spacing: 12) {
+                                FolioFileIcon(name: url.lastPathComponent, kind: nil, isDirectory: true, style: .badge)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(url.lastPathComponent)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(FolioPalette.ink)
+                                        .lineLimit(2)
+                                    Text("iCloud Drive · Shared Folder")
+                                        .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
+                                }
+                                Spacer(minLength: 0)
+                                FolioBadge(text: "iCloud", prominent: true)
+                            }.frame(minHeight: 44)
+                        }
+                        .listRowBackground(FolioPalette.paper)
                     }
-                    .disabled(cloud.uploading(item) || openingCloudID != nil)
-                    .accessibilityIdentifier("icloud-\(item.name)")
-                    if openingCloudID == item.id {
-                        Button("Cancel Download") { cloudTask?.cancel() }.font(.caption)
+                    ForEach(visibleFolders) { folder in
+                        NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
+                            HStack(spacing: 12) {
+                                FolioFileIcon(name: folder.name, kind: nil, isDirectory: true, style: .badge)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(folder.name)
+                                        .font(.body.weight(.medium))
+                                        .foregroundStyle(FolioPalette.ink)
+                                        .lineLimit(2)
+                                    Text(folderDescription(folder))
+                                        .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                        }
+                        .listRowBackground(FolioPalette.paper)
+                        .contextMenu { Button("Remove Library Entry", systemImage: "minus.circle") { remove(folder) } }
                     }
                 }
-                .contextMenu {
-                    if item.storage == .linked { Button("Choose iCloud Folder") { pick(.folder, connecting: item) } }
-                    if item.storage == .copy {
-                        Button("Manage Reading Copies") { managingCopies = true }
+            }
+            if !visibleFiles.isEmpty {
+                Section("Imported Files") {
+                    looseRows(visibleFiles)
+                }
+            }
+            if !visibleCloud.isEmpty {
+                Section("Shared") {
+                    ForEach(visibleCloud) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Button { beginCloudOpen(item) } label: {
+                                HStack(spacing: 12) {
+                                    FolioFileIcon(name: item.libraryName, kind: nil, isDirectory: item.folderCopy, style: .badge)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.libraryName)
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(FolioPalette.ink)
+                                            .lineLimit(2)
+                                        Text(cloud.description(item)).font(.caption).foregroundStyle(FolioPalette.secondaryInk)
+                                        if let status = cloud.status(item) { Text(status).font(.caption).foregroundStyle(FolioPalette.secondaryInk) }
+                                    }
+                                    Spacer(minLength: 0)
+                                    if cloud.openingItems.contains(item.id) { ProgressView() }
+                                }.frame(minHeight: 44)
+                            }
+                            .disabled(cloud.uploading(item) || openingCloudID != nil)
+                            .accessibilityIdentifier("icloud-\(item.name)")
+                            if openingCloudID == item.id {
+                                Button("Cancel Download") { cloudTask?.cancel() }.font(.caption)
+                            }
+                        }
+                        .listRowBackground(FolioPalette.paper)
+                        .contextMenu {
+                            if item.storage == .linked { Button("Choose iCloud Folder") { pick(.folder, connecting: item) } }
+                            if item.storage == .copy {
+                                Button("Manage Reading Copies") { managingCopies = true }
+                            }
+                        }
                     }
                 }
             }
             if sharedFolders.isEmpty && visibleFolders.isEmpty && visibleFiles.isEmpty && visibleCloud.isEmpty {
                 if filter.active {
-                    ContentUnavailableView("No Matching Files", systemImage: "line.3.horizontal.decrease.circle",
-                        description: Text("Choose another source or clear the filters."))
-                    Button("Clear Filters") { filter = LibraryFilter() }
+                    FolioEmptyState("No Matching Files", systemImage: "line.3.horizontal.decrease.circle",
+                                    description: "Choose another source or clear the filters.") {
+                        Button("Clear Filters") { filter = LibraryFilter() }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 } else {
-                    ContentUnavailableView("Your Files, Ready to Read", systemImage: "folder",
-                        description: Text("Add a project folder or import files. See Shared for files sent from other devices."))
-                    Button("Add Folder", systemImage: "folder.badge.plus") { pick(.folder) }
-                    Button("Import Files", systemImage: "square.and.arrow.down") { pick(.files) }
+                    FolioEmptyState("Your Files, Ready to Read", systemImage: "folder",
+                                    description: "Add a project folder or import files. See Shared for files sent from other devices.") {
+                        HStack(spacing: 10) {
+                            Button { pick(.folder) } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "folder.badge.plus")
+                                    Text("Add Folder")
+                                }
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                            Button { pick(.files) } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "square.and.arrow.down")
+                                    Text("Import Files")
+                                }
+                            }
+                            .buttonStyle(.bordered).controlSize(.small)
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
             }
             if let error = cloud.error {
-                Section { Text(error).font(.footnote).foregroundStyle(.secondary) }
+                Section {
+                    Text(error).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
+                        .listRowBackground(FolioPalette.paper)
+                }
             }
             Section {
                 NavigationLink { CloudCopyManager(cloud: cloud) } label: {
                     Label("Manage Reading Copies", systemImage: "externaldrive.badge.icloud")
-                }.accessibilityIdentifier("manage-reading-copies")
+                        .foregroundStyle(FolioPalette.ink)
+                }
+                .listRowBackground(FolioPalette.paper)
+                .accessibilityIdentifier("manage-reading-copies")
             } footer: { Text("Removing a library entry keeps its files. Download and cloud-copy cleanup are separate actions.") }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(FolioPalette.surface)
         .searchable(text: $filter.query, prompt: "Search Files")
         .toolbar { ToolbarItem(placement: .primaryAction) { LibraryFilterMenu(filter: $filter) } }
         .refreshable { await cloud.refresh() }
@@ -601,31 +715,64 @@ struct LibraryView: View {
     private var recentList: some View {
         List {
             ForEach(visibleRecent) { entry in
+                let displayName = library.looseFiles.first { $0.folderID == entry.folderID && $0.path == entry.path }?.name ?? entry.name
                 Button {
                     if let identity = entry.cloud, let item = cloud.item(identity.id) {
                         beginCloudOpen(item, position: cloud.position(item, path: entry.path))
                     } else if let folder = library.folders.first(where: { $0.id == entry.folderID }) { open(folder, entry.path) }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(library.looseFiles.first { $0.folderID == entry.folderID && $0.path == entry.path }?.name ?? entry.name).foregroundStyle(.primary).lineLimit(2)
-                        if let identity = entry.cloud, let item = cloud.item(identity.id) {
-                            Text(cloud.description(item)).font(.caption).foregroundStyle(.secondary)
-                            if let status = cloud.status(item) { Text(status).font(.caption).foregroundStyle(.secondary) }
-                        } else {
-                            Text(library.folders.first { $0.id == entry.folderID }?.name ?? "On This Device").font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        FolioFileIcon(name: displayName, kind: nil, style: .badge)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(displayName)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(FolioPalette.ink)
+                                .lineLimit(2)
+                            HStack(spacing: 6) {
+                                if let identity = entry.cloud, let item = cloud.item(identity.id) {
+                                    Text(cloud.description(item)).font(.caption).foregroundStyle(FolioPalette.secondaryInk).lineLimit(1)
+                                } else {
+                                    Text(library.folders.first { $0.id == entry.folderID }?.name ?? "On This Device")
+                                        .font(.caption).foregroundStyle(FolioPalette.secondaryInk).lineLimit(1)
+                                }
+                                Text("·").font(.caption).foregroundStyle(FolioPalette.secondaryInk.opacity(0.6))
+                                Text(entry.opened, style: .relative)
+                                    .font(.caption).monospacedDigit()
+                                    .foregroundStyle(FolioPalette.secondaryInk)
+                            }
+                            if let identity = entry.cloud, let item = cloud.item(identity.id), let status = cloud.status(item) {
+                                Text(status).font(.caption).foregroundStyle(FolioPalette.secondaryInk)
+                            }
                         }
-                        Text(entry.opened, style: .relative).font(.caption2).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
                     }.frame(minHeight: 44)
                 }
+                .listRowBackground(FolioPalette.paper)
                 .accessibilityIdentifier("recent-\(entry.name)")
                 .disabled(openingCloudID != nil)
             }
             if visibleRecent.isEmpty {
-                ContentUnavailableView("Nothing Read Yet", systemImage: "clock",
-                    description: Text("Files opened on this device appear here, whatever their source."))
-                Button("Browse Files", systemImage: "folder") { tabs.destination = .files }
+                FolioEmptyState("Nothing Read Yet", systemImage: "clock",
+                                description: "Files opened on this device appear here, whatever their source.") {
+                    Button { tabs.destination = .files } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "folder")
+                            Text("Browse Files")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(FolioPalette.surface)
     }
 
     private func beginCloudOpen(_ item: CloudItem, position: CloudPosition? = nil) {
@@ -721,23 +868,29 @@ struct FolderBrowser: View {
         List(filtered) { entry in
             if entry.directory {
                 NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: entry.path, cloudItem: cloudItem, readOnly: readOnly))) { row(entry) }
+                .listRowBackground(FolioPalette.paper)
                 .accessibilityIdentifier("file:\(entry.path)")
             } else {
                 Button { open(folder, entry.path) } label: { row(entry) }
+                    .listRowBackground(FolioPalette.paper)
                     .accessibilityIdentifier("file:\(entry.path)")
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(FolioPalette.surface)
         .overlay {
             if listing.loading {
                 ProgressView("Opening Folder…")
             } else if let failure = listing.failure {
-                ContentUnavailableView {
-                    Label("Folder Unavailable", systemImage: "folder.badge.questionmark")
-                } description: { Text(failure) } actions: { Button("Try Again") { Task { await reload() } } }
+                FolioEmptyState("Folder Unavailable", systemImage: "folder.badge.questionmark", description: failure) {
+                    Button("Try Again") { Task { await reload() } }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                }
             } else if filtered.isEmpty {
                 if query.isEmpty {
-                    ContentUnavailableView("This Folder Is Empty", systemImage: "folder",
-                                           description: Text("Files added to this folder will appear after a refresh."))
+                    FolioEmptyState("This Folder Is Empty", systemImage: "folder",
+                                    description: "Files added to this folder will appear after a refresh.")
                 } else { ContentUnavailableView.search(text: query) }
             }
         }
@@ -756,13 +909,14 @@ struct FolderBrowser: View {
 
     private func row(_ entry: Entry) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: entry.directory ? "folder" : (entry.kind ?? .other).icon)
-                .foregroundStyle(entry.directory ? Color.accentColor : .secondary)
-                .font(.title3).frame(width: 28).accessibilityHidden(true)
+            FolioFileIcon(name: entry.name, kind: entry.kind, isDirectory: entry.directory, style: .badge)
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.name).foregroundStyle(.primary).lineLimit(2)
+                Text(entry.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(FolioPalette.ink)
+                    .lineLimit(2)
                 Text(entry.directory ? "Folder" : (entry.kind ?? .other).label)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
             }
             Spacer(minLength: 0)
             if !entry.directory { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }

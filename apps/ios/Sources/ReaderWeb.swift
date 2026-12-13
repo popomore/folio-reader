@@ -33,8 +33,8 @@ struct ReaderWeb: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.isOpaque = false
-        view.backgroundColor = .systemBackground
-        view.scrollView.backgroundColor = .systemBackground
+        view.backgroundColor = FolioPalette.paperUIColor
+        view.scrollView.backgroundColor = FolioPalette.paperUIColor
         view.allowsLinkPreview = false
         view.accessibilityIdentifier = "document-preview"
         return view

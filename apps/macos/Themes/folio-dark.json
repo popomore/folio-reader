@@ -1,51 +1,51 @@
 {
   "workspace": {
-    "surface": "#1d2129",
-    "line": "#353d4b",
-    "selection": "#303b4c",
-    "hover": "#282f3c",
-    "focus": "#9cb7ee",
-    "secondary-text": "#ebebf599"
+    "surface": "#181c24",
+    "line": "#2b3240",
+    "selection": "#273247",
+    "hover": "#212835",
+    "focus": "#7fa8e8",
+    "secondary-text": "#8d97a8"
   },
   "editor": {
-    "background": "#24273a",
-    "foreground": "#cad3f5",
-    "line-number": "#8087a2",
-    "active-line-number": "#c6a0f6",
-    "active-line": "#cad3f512",
-    "cursor": "#f4dbd6",
-    "selection": "#939ab740"
+    "background": "#151922",
+    "foreground": "#dce3ee",
+    "line-number": "#687387",
+    "active-line-number": "#7fa8e8",
+    "active-line": "#7fa8e814",
+    "cursor": "#7fa8e8",
+    "selection": "#7fa8e838"
   },
   "editor-syntax": {
-    "comment": "#939ab7",
-    "keyword": "#c6a0f6",
-    "string": "#a6da95",
-    "constant": "#f5a97f",
-    "type": "#eed49f",
-    "function": "#8aadf4",
-    "tag": "#8aadf4",
-    "added": "#a6da95",
-    "removed": "#ed8796"
+    "comment": "#7c879b",
+    "keyword": "#c49cf5",
+    "string": "#8fd19e",
+    "constant": "#eda47b",
+    "type": "#e5ca8f",
+    "function": "#7fa8e8",
+    "tag": "#7fa8e8",
+    "added": "#8fd19e",
+    "removed": "#eb8694"
   },
   "reader": {
-    "paper": "#0d1117",
-    "ink": "#f0f6fc",
-    "muted": "#9198a1",
-    "line": "#3d444d",
-    "line-muted": "#3d444db3",
-    "inset": "#151b23",
-    "inline-code": "#656c7633",
-    "link": "#4493f8"
+    "paper": "#12161d",
+    "ink": "#e6ebf2",
+    "muted": "#8d97a8",
+    "line": "#2b3240",
+    "line-muted": "#2b3240b8",
+    "inset": "#1a202b",
+    "inline-code": "#7fa8e81f",
+    "link": "#7fa8e8"
   },
   "reader-syntax": {
-    "comment": "#9198a1",
-    "keyword": "#ff7b72",
-    "string": "#a5d6ff",
+    "comment": "#7c879b",
+    "keyword": "#f28482",
+    "string": "#9ecbf7",
     "constant": "#79c0ff",
-    "type": "#d2a8ff",
-    "function": "#d2a8ff",
-    "tag": "#7ee787",
-    "added": "#aff5b4",
-    "removed": "#ffdcd7"
+    "type": "#c8a4f7",
+    "function": "#7fa8e8",
+    "tag": "#84d993",
+    "added": "#9be3a8",
+    "removed": "#f4b2b0"
   }
 }
