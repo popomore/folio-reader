@@ -2,23 +2,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-arch="$(uname -m)"
-case "$arch" in
-  arm64) target=aarch64-apple-darwin ;;
-  *) echo "Folio currently targets Apple Silicon." >&2; exit 1 ;;
-esac
-
 export MACOSX_DEPLOYMENT_TARGET=14.0
 export CARGO_TARGET_DIR="$PWD/target"
 rust_version="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
 build="$PWD/.build"
 mode="${1:-preview}"
+verify_only=false
+if [[ "$mode" == preview-check ]]; then
+  verify_only=true
+  mode=preview-release
+fi
 version="${FOLIO_VERSION:-0.1.0}"
 name=Folio
 identity=-
 case "$mode" in
   preview|preview-release)
-    build="$build/$mode"
+    build="$build/${1:-preview}"
     bundle_id=org.popomore.folio.preview
     if [[ "$mode" == preview-release ]]; then
       [[ "${FOLIO_UPDATE_FEED:-}" =~ ^https://github\.com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/releases/download/v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{7}/appcast\.xml$ ]] ||
@@ -40,13 +39,26 @@ case "$mode" in
       { echo "Release requires the HTTPS GitHub distribution appcast." >&2; exit 1; }
     : "${FOLIO_VERSION:?Set the release version from the verified source tag}"
     ;;
-  *) echo "Usage: scripts/build-macos [preview|preview-release|qa|release]" >&2; exit 1 ;;
+  *) echo "Usage: scripts/build-macos [preview|preview-release|preview-check|qa|release]" >&2; exit 1 ;;
 esac
+cloud_environment="$(scripts/icloud-environment "macos:$mode")"
+if [[ "$verify_only" == false && ( "$mode" == preview-release || "$mode" == release ) ]]; then
+  if [[ -z "${FOLIO_ICLOUD_PROFILE:-}" || "${FOLIO_APPLE_SIGNING_IDENTITY:-}" != "Developer ID Application: "* ]]; then
+    echo "Distribution requires a Developer ID Application identity and a Production iCloud profile." >&2
+    exit 1
+  fi
+fi
 if [[ "$mode" == preview-release ]]; then
   build_number="$(scripts/macos-version "$version" "${FOLIO_PREVIEW_SUFFIX:?Set the validated preview timestamp and SHA}")"
 else
   build_number="$(scripts/macos-version "$version")"
 fi
+arch="$(uname -m)"
+case "$arch" in
+  arm64) target=aarch64-apple-darwin ;;
+  *) echo "Folio currently targets Apple Silicon." >&2; exit 1 ;;
+esac
+
 bundle="$build/$name.app"
 sparkle="$(scripts/prepare-sparkle)"
 mkdir -p "$build"
@@ -70,16 +82,16 @@ ditto apps/macos/Themes "$quicklook/Contents/Resources/Themes"
 cp "$staged/Contents/Resources/reader.js" "$quicklook/Contents/Resources/"
 cp "$staged/Contents/Resources/"model-viewer.* "$quicklook/Contents/Resources/"
 ditto "$sparkle/Sparkle.framework" "$staged/Contents/Frameworks/Sparkle.framework"
-python3 - "$staged/Contents/Info.plist" "$quicklook/Contents/Info.plist" "$mode" "$name" "$bundle_id" "$version" "$build_number" <<'PLIST'
+python3 - "$staged/Contents/Info.plist" "$quicklook/Contents/Info.plist" "$mode" "$name" "$bundle_id" "$version" "$build_number" "$cloud_environment" <<'PLIST'
 import base64
 import os
 import plistlib
 import sys
 
-path, extension_path, mode, name, identifier, version, build = sys.argv[1:]
+path, extension_path, mode, name, identifier, version, build, environment = sys.argv[1:]
 with open(path, "rb") as file:
     info = plistlib.load(file)
-info.update(CFBundleDisplayName=name, CFBundleName=name, CFBundleIdentifier=identifier,
+info.update(FolioCloudEnvironment=environment, CFBundleDisplayName=name, CFBundleName=name, CFBundleIdentifier=identifier,
             CFBundleShortVersionString=version, CFBundleVersion=build)
 scheme = {"preview": "folio-reader-preview", "preview-release": "folio-reader-preview", "qa": "folio-reader-update-qa", "release": "folio-reader"}[mode]
 info.update(FolioPreviewScheme=scheme, CFBundleURLTypes=[
@@ -135,10 +147,9 @@ if [[ -n "${FOLIO_ICLOUD_PROFILE:-}" ]]; then
     identity="${FOLIO_APPLE_SIGNING_IDENTITY:?Set the signing identity for the iCloud profile}"
   fi
   security cms -D -i "$FOLIO_ICLOUD_PROFILE" > "$stage/icloud-profile.plist"
-  FOLIO_ICLOUD_BUILD_MODE="$mode" python3 - "$stage/icloud-profile.plist" apps/macos/iCloud.entitlements "$stage/icloud-entitlements.plist" "$bundle_id" "$identity" "$staged/Contents/Info.plist" <<'CLOUD'
+  python3 - "$stage/icloud-profile.plist" apps/macos/iCloud.entitlements "$stage/icloud-entitlements.plist" "$bundle_id" "$identity" "$staged/Contents/Info.plist" <<'CLOUD'
 import datetime
 import fnmatch
-import os
 import plistlib
 import sys
 
@@ -172,16 +183,11 @@ grant = granted.get("com.apple.developer.icloud-container-environment")
 values = [grant] if isinstance(grant, str) else grant
 if not isinstance(values, list) or not values or any(value not in ("Development", "Production") for value in values):
     sys.exit("The iCloud profile must specify its CloudKit environment.")
-preferred = "Production" if os.environ.get("FOLIO_ICLOUD_BUILD_MODE") in ("release", "preview-release") else "Development"
-environment = os.environ.get("FOLIO_ICLOUD_ENVIRONMENT") or (values[0] if len(set(values)) == 1 else preferred)
-if environment not in values:
-    sys.exit("The iCloud profile does not grant the requested CloudKit environment.")
-requested["com.apple.developer.icloud-container-environment"] = environment
 with open(info_path, "rb") as file:
-    info = plistlib.load(file)
-info["FolioCloudEnvironment"] = environment
-with open(info_path, "wb") as file:
-    plistlib.dump(info, file)
+    environment = plistlib.load(file)["FolioCloudEnvironment"]
+if environment not in values:
+    sys.exit(f"The iCloud profile does not grant {environment} for this build.")
+requested["com.apple.developer.icloud-container-environment"] = environment
 with open(output, "wb") as file:
     plistlib.dump(requested, file)
 CLOUD
@@ -210,6 +216,19 @@ else
   codesign "${sign[@]}" "$staged"
 fi
 codesign --verify --deep --strict "$staged"
+if [[ -n "$app_entitlements" ]]; then
+  codesign -d --entitlements :- "$staged" > "$stage/signed.plist" 2>/dev/null
+  python3 - "$app_entitlements" "$stage/signed.plist" <<'VERIFY'
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as template, open(sys.argv[2], "rb") as signed:
+    expected, actual = plistlib.load(template), plistlib.load(signed)
+for key, value in expected.items():
+    if actual.get(key) != value:
+        sys.exit(f"Signed entitlement differs from the validated iCloud profile: {key}")
+VERIFY
+fi
 rm -rf "$bundle"
 mv "$staged" "$bundle"
 printf '%s\n' "$bundle"
