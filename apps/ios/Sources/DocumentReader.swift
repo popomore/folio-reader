@@ -32,15 +32,32 @@ struct DocumentReader: View {
             .safeAreaInset(edge: .bottom) {
                 if let clip = library.looseFiles.first(where: { $0.folderID == selection.folder.id && $0.path == selection.path }), clip.webURL != nil {
                     if clip.clipState == "fetching" || clip.clipState == "pending" {
-                        HStack { ProgressView(); Text("Saving Web Content…") }.font(.footnote).padding().frame(maxWidth: .infinity).background(.bar)
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Saving Web Content…")
+                                .foregroundStyle(FolioPalette.secondaryInk)
+                        }
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity)
+                        .background(FolioPalette.surface)
+                        .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
                     } else if let error = clip.clipError {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(webImportError ?? error).font(.footnote).foregroundStyle(.secondary)
-                            HStack {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(webImportError ?? error).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
+                            HStack(spacing: 10) {
                                 Button("Open Page to Import") { openPage(clip) }
-                                if clip.clipState != "verification" { Button("Retry") { library.retryClip(clip) } }
+                                    .buttonStyle(.borderedProminent).controlSize(.small)
+                                if clip.clipState != "verification" {
+                                    Button("Retry") { library.retryClip(clip) }
+                                        .buttonStyle(.bordered).controlSize(.small)
+                                }
                             }
-                        }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.bar)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(FolioPalette.surface)
+                        .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
                     }
                 }
             }
@@ -105,15 +122,25 @@ private struct ReaderContent: View {
             if session.recovered {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Unsaved draft recovered", systemImage: "arrow.uturn.backward")
-                    HStack {
-                        if session.canEdit { Button("Review") { session.beginEditing() } }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(FolioPalette.ink)
+                    HStack(spacing: 10) {
+                        if session.canEdit {
+                            Button("Review") { session.beginEditing() }
+                                .buttonStyle(.borderedProminent).controlSize(.small)
+                        }
                         if session.readOnly {
                             ShareLink("Share Recovered Draft", item: session.draft)
+                                .buttonStyle(.bordered).controlSize(.small)
                             Button("Discard Draft", role: .destructive) { discardRecovered = true }
+                                .buttonStyle(.borderless).controlSize(.small)
                         }
                     }
                 }
-                .font(.subheadline).padding().background(.quaternary)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(FolioPalette.surface)
+                .overlay(alignment: .bottom) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
             if session.loading {
                 ProgressView("Opening Document…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,16 +170,36 @@ private struct ReaderContent: View {
                 }
             }
             if let error = session.error, session.opened != nil {
-                Text(error).font(.footnote).foregroundStyle(.red).padding().frame(maxWidth: .infinity, alignment: .leading)
+                Text(error)
+                    .font(.footnote).foregroundStyle(.red)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(FolioPalette.surface)
+                    .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
             if session.readOnly, cloudItem?.storage == .copy {
-                Text("iCloud reading copy. Edit the original file to make changes.")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+                HStack(spacing: 6) {
+                    Image(systemName: "icloud").font(.caption).foregroundStyle(FolioPalette.accent)
+                    Text("iCloud reading copy. Edit the original file to make changes.")
+                        .font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(FolioPalette.surface)
+                .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
             if didSend, let notice = cloud?.notice {
-                Text(notice).font(.footnote).foregroundStyle(.secondary).padding()
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(FolioPalette.accent)
+                    Text(notice).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(FolioPalette.surface)
+                .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
         }
+        .background(FolioPalette.paper)
         .navigationTitle(title ?? session.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -202,15 +249,28 @@ private struct ReaderContent: View {
         .sheet(isPresented: $outline) {
             NavigationStack {
                 List(session.opened?.document.preview?.headings ?? []) { item in
+                    let primary = item.level <= 2
                     Button {
                         heading = HeadingTarget(fragment: item.id)
                         outline = false
-                    } label: { Text(item.title).padding(.leading, CGFloat(max(0, item.level - 1)) * 12).frame(minHeight: 32) }
+                    } label: {
+                        Text(item.title)
+                            .font(primary ? .body.weight(.medium) : .subheadline)
+                            .foregroundStyle(primary ? FolioPalette.ink : FolioPalette.secondaryInk)
+                            .padding(.leading, CGFloat(max(0, item.level - 1)) * 12)
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    }
+                    .listRowBackground(FolioPalette.paper)
                 }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .background(FolioPalette.surface)
                 .navigationTitle("Contents")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { outline = false } } }
-            }.presentationDetents([.medium, .large])
+            }
+            .tint(FolioPalette.accent)
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $session.editing) { DocumentEditor(session: session) }
         .sheet(item: $export) { file in ShareSheet(file: file.url) }
@@ -299,8 +359,12 @@ private struct DocumentEditor: View {
                 }
                 TextEditor(text: $session.draft)
                     .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(FolioPalette.ink)
+                    .scrollContentBackground(.hidden)
+                    .background(FolioPalette.editorBackground)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(FolioPalette.editorBackground)
                     .accessibilityLabel("Document Source")
                     .accessibilityIdentifier("document-source")
                     .disabled(session.saving)

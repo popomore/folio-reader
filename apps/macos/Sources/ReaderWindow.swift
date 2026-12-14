@@ -76,6 +76,7 @@ struct ReaderWindow: View {
             }
         }
         .onChange(of: model.cloud.sharedFolders, initial: true) { _, urls in model.updateSharedFolders(urls) }
+        .tint(FolioPalette.accent)
         .background(WorkspaceStyle.surface)
         .toolbarBackground(WorkspaceStyle.surface, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
@@ -138,12 +139,14 @@ struct ReaderPane: View {
                         }
                     }
             } else {
-                ContentUnavailableView {
-                    Label(model.split ? "Open a file in this pane" : "Open a file", systemImage: "doc.text")
-                } description: {
-                    Text(model.sidebar ? "Choose a file in the sidebar, or open one from disk." : "Show the sidebar or open a file from disk.")
-                } actions: {
+                FolioEmptyState(
+                    model.split ? "Open a file in this pane" : "Open a file",
+                    systemImage: "doc.text",
+                    description: model.sidebar ? "Choose a file in the sidebar, or open one from disk." : "Show the sidebar or open a file from disk."
+                ) {
                     Button("Open File…") { model.focus(pane); model.choose() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.regular)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -162,7 +165,7 @@ struct ReaderPane: View {
         .background(alignment: .center) {
             PaneFocus { model.focus(pane) }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(WorkspaceStyle.paper)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(pane.label(in: model.split ? splitDirection : .horizontal)) Reader")
     }
@@ -246,19 +249,30 @@ private struct TabButton: View {
             Button { model.close(tab, in: pane) } label: {
                 Image(systemName: tab.dirty ? "circle.fill" : "xmark")
                     .font(.system(size: tab.dirty ? 6 : 8, weight: .semibold))
-                    .frame(width: 24, height: 24)
+                    .foregroundStyle(tab.dirty ? WorkspaceStyle.focus : WorkspaceStyle.secondaryText)
+                    .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
             .accessibilityLabel("Close \(tab.title)")
-            .opacity(selected || tab.dirty || hovered ? 1 : 0.25)
+            .opacity(selected || tab.dirty || hovered ? 1 : 0.0)
         }
         .font(.system(size: 12, weight: weight))
-        .frame(maxWidth: 218)
+        .frame(maxWidth: 224)
         .frame(height: 26)
-        .background(selected && focused ? WorkspaceStyle.selection :
-                    (selected || hovered ? WorkspaceStyle.hover : .clear), in: RoundedRectangle(cornerRadius: 6))
+        .background {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(selected ? (focused ? WorkspaceStyle.paper : WorkspaceStyle.selection.opacity(0.65)) : (hovered ? WorkspaceStyle.hover : .clear))
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(WorkspaceStyle.line, lineWidth: 1)
+                    }
+                }
+                .shadow(color: selected && focused ? Color.black.opacity(0.06) : .clear, radius: 1.5, y: 0.5)
+        }
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .animation(.easeOut(duration: 0.12), value: selected)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .help(tab.location.displayPath)
@@ -308,21 +322,45 @@ struct TabDocument: View {
     private var readingPane: some View {
         VStack(spacing: 0) {
             if tab.finding, tab.canFind {
-                HStack(spacing: 7) {
-                    TextField("Find in document", text: $tab.query)
-                        .textFieldStyle(.roundedBorder).focused($findFocus)
-                        .onAppear { findFocus = true }
-                        .onSubmit { tab.web?.find(tab.query) }
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(WorkspaceStyle.secondaryText)
+                        TextField("Find in document", text: $tab.query)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12.5))
+                            .focused($findFocus)
+                            .onAppear { findFocus = true }
+                            .onSubmit { tab.web?.find(tab.query) }
+                        if !tab.query.isEmpty {
+                            Button("Clear", systemImage: "xmark.circle.fill") { tab.query = "" }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(WorkspaceStyle.secondaryText)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(WorkspaceStyle.paper, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(WorkspaceStyle.line, lineWidth: 1)
+                    }
                     Button("Previous Match", systemImage: "chevron.up") { tab.web?.find(tab.query, backwards: true) }
-                        .labelStyle(.iconOnly).disabled(tab.query.isEmpty)
+                        .labelStyle(.iconOnly).buttonStyle(WorkspaceButton()).frame(width: 26, height: 24).disabled(tab.query.isEmpty)
                     Button("Next Match", systemImage: "chevron.down") { tab.web?.find(tab.query) }
-                        .labelStyle(.iconOnly).disabled(tab.query.isEmpty)
+                        .labelStyle(.iconOnly).buttonStyle(WorkspaceButton()).frame(width: 26, height: 24).disabled(tab.query.isEmpty)
                     Button("Done") { tab.finding = false }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(WorkspaceStyle.focus)
                 }
-                .padding(8)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
                 .background(WorkspaceStyle.surface)
                 .onExitCommand { tab.finding = false }
-                Divider()
+                WorkspaceRule()
             }
             readingContent.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -463,12 +501,12 @@ private struct DocumentStatus: View {
     var body: some View {
         HStack(spacing: 9) {
             if let state {
-                Text(state)
-                    .foregroundStyle(tab.dirty ? WorkspaceStyle.focus : Color.primary)
+                FolioBadge(text: state, prominent: tab.dirty || tab.editing)
             }
             if let document = tab.document {
                 Text(document.kind.label)
                 Text(ByteCountFormatter.string(fromByteCount: document.bytes, countStyle: .file))
+                    .monospacedDigit()
             }
             if let paneName { Text(paneName + " Pane") }
         }
