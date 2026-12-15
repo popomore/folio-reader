@@ -5,6 +5,15 @@ import { pathToFileURL } from 'node:url';
 
 const digest = input => createHash('sha256').update(input).digest('hex');
 
+export function verifyPreviewRun(plan, env) {
+  // Re-running a job keeps its run ID. A new push of the same commit does not.
+  if (!/^[1-9]\d*$/.test(env.GITHUB_RUN_ID ?? '') || plan.ci_run_id !== env.GITHUB_RUN_ID ||
+      !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '') || plan.source_sha !== env.GITHUB_SHA ||
+      plan.workflow_sha !== env.GITHUB_SHA || plan.workflow_sha !== env.GITHUB_WORKFLOW_SHA) {
+    throw new Error('Preview delivery requires the original CI run and workflow revision');
+  }
+}
+
 export function verifyPreview(env, cwd = process.cwd()) {
   const { FOLIO_TAG: tag, FOLIO_PLAN_SHA256: expected, GITHUB_SHA: sha } = env;
   if (env.GITHUB_EVENT_NAME !== 'push' || env.GITHUB_REF !== 'refs/heads/main' ||
@@ -20,15 +29,16 @@ export function verifyPreview(env, cwd = process.cwd()) {
     throw new Error('Expected the immutable annotated preview tag');
   }
   const plan = JSON.parse(git('for-each-ref', '--format=%(contents)', ref));
+  verifyPreviewRun(plan, env);
   const manifest = '.release/units/folio.json';
   const bytes = readFileSync(cwd + '/' + manifest);
   const unit = JSON.parse(bytes);
+  const semantic = /^(\d+\.\d+\.\d+)-preview\.[1-9]\d*$/.exec(plan.semantic_version);
   if (digest(JSON.stringify(plan)) !== expected || plan.kind !== 'semantic-release-compatibility' ||
-      plan.repository !== env.GITHUB_REPOSITORY || plan.unit !== 'folio' || plan.source_sha !== sha ||
+      plan.repository !== env.GITHUB_REPOSITORY || plan.unit !== 'folio' ||
       plan.manifest_path !== manifest || plan.manifest_sha !== digest(bytes) || unit.auto_on_main !== true ||
       plan.channel !== 'timestamp' || plan.tag !== tag || plan.version !== match[1] + '-' + match[2] + '.g' + match[3] ||
-      plan.semantic_tag !== 'v' + plan.semantic_version || !plan.semantic_version.startsWith(match[1] + '-preview.') ||
-      !/-preview\.[1-9]\d*$/.test(plan.semantic_version)) throw new Error('Preview differs from the original semantic plan');
+      plan.semantic_tag !== 'v' + plan.semantic_version || semantic?.[1] !== match[1]) throw new Error('Preview differs from the original semantic plan');
   return plan;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) verifyPreview(process.env);

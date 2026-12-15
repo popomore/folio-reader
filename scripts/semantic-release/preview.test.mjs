@@ -57,15 +57,44 @@ test('the called preview must match the exact tested source, channel, manifest a
   const sha = git('rev-parse', 'HEAD');
   const plan = previewCompatibilityPlan({ unit: 'folio', version: '1.1.0-preview.12', tag: 'v1.1.0-preview.12',
     repository: 'fixture/folio', manifest_sha: digest(bytes), manifest_path: manifest, channel: 'prerelease',
-    source_sha: sha, notes: 'Line one\nLine two' }, git('log', '-1', '--format=%ct'));
+    source_sha: sha, ci_run_id: '42', workflow_sha: sha, notes: 'Line one\nLine two' }, git('log', '-1', '--format=%ct'));
   git('tag', '-a', plan.tag, '-m', JSON.stringify(plan));
   const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: sha,
-    GITHUB_REPOSITORY: plan.repository, FOLIO_TAG: plan.tag, FOLIO_PLAN_SHA256: digest(JSON.stringify(plan)) };
+    GITHUB_RUN_ID: '42', GITHUB_WORKFLOW_SHA: sha, GITHUB_REPOSITORY: plan.repository, FOLIO_TAG: plan.tag, FOLIO_PLAN_SHA256: digest(JSON.stringify(plan)) };
   assert.deepEqual(verifyPreview(env, cwd), plan);
+  assert.deepEqual(verifyPreview({ ...env, GITHUB_RUN_ATTEMPT: '2' }, cwd), plan);
+  for (const patch of [{ GITHUB_RUN_ID: '43' }, { GITHUB_RUN_ID: undefined },
+    { GITHUB_WORKFLOW_SHA: 'a'.repeat(40) }, { GITHUB_WORKFLOW_SHA: undefined }]) {
+    assert.throws(() => verifyPreview({ ...env, ...patch }, cwd), /original CI run/);
+  }
   for (const patch of [{ GITHUB_EVENT_NAME: 'workflow_dispatch' }, { GITHUB_REF: 'refs/tags/' + plan.tag },
     { FOLIO_PLAN_SHA256: '0'.repeat(64) }, { GITHUB_REPOSITORY: 'other/repo' }, { GITHUB_SHA: 'a'.repeat(40) }]) {
     assert.throws(() => verifyPreview({ ...env, ...patch }, cwd));
   }
+  // Replay the actual tag step with no remote writes or signing tools.
+  const fixture = join(cwd, 'api.mjs'), output = join(cwd, 'outputs');
+  writeFileSync(fixture, `
+    globalThis.fetch = async (url, { method = 'GET' }) => {
+      if (method !== 'GET') throw new Error('Unexpected remote write');
+      if (url.endsWith('/git/ref/heads/main')) return Response.json({object:{type:'commit',sha:process.env.GITHUB_SHA}});
+      if (url.endsWith('/releases/tags/' + process.env.FOLIO_TAG)) {
+        if (!process.env.PUBLISHED) return new Response(null, {status:404});
+        return Response.json({tag_name:process.env.FOLIO_TAG,draft:false,prerelease:true,immutable:true});
+      }
+      throw new Error('Unexpected tag operation');
+    };
+  `);
+  const replay = published => spawnSync(process.execPath, ['--import', fixture, join(process.cwd(), 'scripts/semantic-release/preview.mjs')], {
+    cwd, encoding: 'utf8', env: { ...env, PATH: process.env.PATH, GITHUB_ACTIONS: 'true', GH_TOKEN: 'fixture',
+      SOURCE_SHA: sha, GITHUB_OUTPUT: output, GITHUB_RUN_ID: '43', PUBLISHED: published ? '1' : '' }
+  });
+  writeFileSync(output, '');
+  const pending = replay(false);
+  assert.notEqual(pending.status, 0);
+  assert.match(pending.stderr, /original CI run/);
+  const complete = replay(true);
+  assert.equal(complete.status, 0, complete.stderr);
+  assert.equal(readFileSync(output, 'utf8'), '');
   writeFileSync(join(cwd, manifest), '{}');
   assert.throws(() => verifyPreview(env, cwd), /original semantic plan/);
 });
