@@ -114,7 +114,8 @@ class TestFlightTests(unittest.TestCase):
                                     "get-task-allow": False, "beta-reports-active": True},
                    "TeamIdentifier": [TEAM], "DeveloperCertificates": [b"cert"],
                    "UUID": "9B977705-8E54-450F-823F-9094F95587A0"}
-        self.assertEqual(profile_id(profile, BUNDLE, identity), profile["UUID"])
+        for identifier in (profile["UUID"], profile["UUID"].lower()):
+            self.assertEqual(profile_id({**profile, "UUID": identifier}, BUNDLE, identity), identifier)
         with self.assertRaises(ValueError):
             profile_id(profile, BUNDLE + ".share", identity)
         for override in [{"DeveloperCertificates": [b"other"]}, {"TeamIdentifier": ["other"]},

@@ -89,7 +89,11 @@ def profile_id(profile, bundle, identity):
         raise ValueError(f"Expected an App Store profile for {bundle}")
     if not any(hashlib.sha1(cert).hexdigest().upper() == identity for cert in profile["DeveloperCertificates"]):
         raise ValueError(f"Distribution certificate mismatch for {bundle}")
-    return str(uuid.UUID(profile["UUID"])).upper()
+    # Xcode matches the UUID exactly, including the case used by Apple.
+    identifier = profile["UUID"]
+    if str(uuid.UUID(identifier)) != identifier.lower():
+        raise ValueError("Expected a canonical profile UUID")
+    return identifier
 
 
 def security(*args):
