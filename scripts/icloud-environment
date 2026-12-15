@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:?Supply a platform and build configuration}" in
+  macos:preview|ios:Debug) expected=Development ;;
+  macos:preview-release|macos:release|macos:qa|ios:Release) expected=Production ;;
+  *) echo "Unknown CloudKit build configuration: $1" >&2; exit 1 ;;
+esac
+
+if [[ "${FOLIO_ICLOUD_ENVIRONMENT:-$expected}" != "$expected" ]]; then
+  echo "CloudKit requires $expected for $1." >&2
+  exit 1
+fi
+printf '%s\n' "$expected"

@@ -18,26 +18,19 @@ profiles; the stable Mac identity remains `org.popomore.folio`. Handoff must use
 the same team and the `org.popomore.folio.reading` activity type already declared
 in each app's Info.plist.
 
-Both builds must use the same CloudKit environment. Development and Production
-databases are separate; the app also separates their local queues and content
-directories. iOS Debug defaults to Development and Release to Production.
-Choose a profile that grants the corresponding environment. For a production
-device check from Debug, explicitly set `FOLIO_ICLOUD_ENVIRONMENT=Production`.
-Do not infer the Mac environment from its build name: the signed profile decides
-it, and the build script writes the matching Info.plist value. If a profile grants
-multiple environments, `preview` selects Development, while `release` and
-`preview-release` select Production. Set `FOLIO_ICLOUD_ENVIRONMENT` to select another authorized environment;
-an explicit value outside the profile's grant is rejected. Scalar grants and
-single-value arrays select their sole environment.
-Wildcard iCloud service grants are accepted while the signed app still requests
-the concrete CloudKit and CloudDocuments services and its specific containers.
+Only local debugging uses Development (macOS `scripts/build-macos preview`
+and iOS Debug). Distributed macOS Preview, stable macOS, iOS Release and
+TestFlight use Production. Update QA is isolated and has no cloud access by
+default. A profile must authorize the selected environment. A conflicting
+`FOLIO_ICLOUD_ENVIRONMENT` override fails the build. The two databases, local
+queues and content directories remain separate. Existing development records
+are never migrated automatically.
 
 ## macOS
 
 Create an iCloud-enabled provisioning profile for the development Mac app ID,
-using the same team and certificate as the signing identity. An Apple Development
-profile can exercise the Development environment; a Developer ID profile uses
-the environment it grants. Pass its local path to the build script:
+using the same team and certificate as the signing identity. For local debugging, use an Apple Development
+profile granting Development. Pass its local path to the build script:
 
 ```sh
 FOLIO_ICLOUD_PROFILE=/path/to/Folio.provisionprofile \
@@ -50,10 +43,14 @@ environment, embeds the profile, and signs the app with the requested iCloud
 entitlements. Its default ad hoc build retains the existing preview identity and
 shows that iCloud is not enabled for that build.
 
-Stable packaging can use the same `FOLIO_ICLOUD_PROFILE` input alongside its
-existing Developer ID, version, appcast, notarization, and release-source checks.
-The release workflow does not supply a profile automatically. This change does
-not register identifiers, configure release secrets, notarize, or publish builds.
+For distribution, set `FOLIO_ICLOUD_PROFILE_BASE64` to the base64-encoded
+Developer ID provisioning profile in each GitHub environment. Use
+`org.popomore.folio.preview` in `folio-macos-preview` and `org.popomore.folio`
+in `folio-macos-release`. Each environment needs its own authorized
+`FOLIO_APPLE_CERTIFICATE`, `FOLIO_APPLE_CERTIFICATE_PASSWORD` and existing
+Sparkle credentials. The stable workflow also needs notarization credentials.
+Release builds require Production and verify the signed entitlements.
+The manual packaging check uses a temporary key and cannot publish its output.
 
 ## iPhone and iPad
 

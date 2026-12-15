@@ -308,7 +308,7 @@
         </dict>
     </array>
     <key>FolioCloudContainer</key><string>iCloud.org.popomore.folio</string>
-    <key>FolioCloudEnvironment</key><string>Development</string>
+    <key>FolioCloudEnvironment</key><string>Production</string>
     <key>NSUserActivityTypes</key><array><string>org.popomore.folio.reading</string></array>
     <key>NSUbiquitousContainers</key>
     <dict>

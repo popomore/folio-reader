@@ -130,6 +130,7 @@ jobs:
       - if: steps.saved.outputs.exists != 'true'
         name: Sign and notarize the planned stable release
         env:
+          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
           FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
           FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
           FOLIO_APPLE_NOTARY_KEY: ${{ secrets.FOLIO_APPLE_NOTARY_KEY }}

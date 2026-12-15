@@ -25,12 +25,13 @@ enum CloudEnvironment {
               services.contains("CloudKit"), services.contains("CloudDocuments") else { throw CloudFailure.notEnabled }
         #endif
         let identifier = Bundle.main.object(forInfoDictionaryKey: "FolioCloudContainer") as? String ?? containerID
-        guard let environment = CloudMode(rawValue: Bundle.main.object(forInfoDictionaryKey: "FolioCloudEnvironment") as? String ?? "Development") else {
+        guard let configured = Bundle.main.object(forInfoDictionaryKey: "FolioCloudEnvironment") as? String,
+              let environment = CloudMode(rawValue: configured) else {
             throw CloudFailure.notEnabled
         }
         #if os(macOS)
-        if let signed = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-container-environment" as CFString, nil) as? String,
-           signed != environment.rawValue { throw CloudFailure.notEnabled }
+        guard let signed = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-container-environment" as CFString, nil) as? String,
+              signed == environment.rawValue else { throw CloudFailure.notEnabled }
         #endif
         let resolved = await Task.detached(priority: .utility) { () -> (String, URL)? in
             guard let token = accountToken(),
