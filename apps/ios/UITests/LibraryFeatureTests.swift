@@ -16,15 +16,54 @@ final class LibraryFeatureTests: XCTestCase {
         super.tearDown()
     }
 
+    private func destination(_ title: String) {
+        if app.buttons[title].exists {
+            app.buttons[title].firstMatch.tap()
+        } else {
+            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+            app.staticTexts[title].firstMatch.tap()
+        }
+    }
+
+    func testMixedInbox() {
+        app.launchEnvironment["FOLIO_UI_TEST_MIXED_INBOX"] = "1"
+        app.launch()
+        destination("Inbox")
+        let local = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Notes.md' AND label CONTAINS 'On This Device'")).firstMatch
+        let cloud = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Notes.md' AND label CONTAINS 'iCloud Drive'")).firstMatch
+        XCTAssertTrue(local.waitForExistence(timeout: 10))
+        XCTAssertTrue(cloud.waitForExistence(timeout: 10))
+        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Project Research'")).firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        XCTAssertLessThan(cloud.frame.minY, local.frame.minY)
+        XCTAssertLessThan(local.frame.minY, plan.frame.minY)
+        XCTAssertEqual(local.frame.minX, cloud.frame.minX, accuracy: 1)
+        XCTAssertFalse(app.staticTexts["On This Device"].exists)
+        XCTAssertFalse(app.staticTexts["iCloud Drive"].exists)
+        screenshot("Mixed Inbox")
+        cloud.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Delete…"].waitForExistence(timeout: 5))
+        app.buttons["Delete…"].tap()
+        XCTAssertTrue(app.staticTexts["This permanently deletes the iCloud file on all your devices."].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        local.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Local notes"].waitForExistence(timeout: documentTimeout))
+    }
+
+    func testMixedInboxLargeType() {
+        app.launchEnvironment["FOLIO_UI_TEST_MIXED_INBOX"] = "1"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        destination("Inbox")
+        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Project Research'")).firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        XCTAssertTrue(plan.label.contains("iCloud Drive"))
+        XCTAssertGreaterThan(plan.frame.height, 44)
+        screenshot("Inbox large type")
+    }
+
     func testInboxAndSharedFolderNavigation() {
         app.launch()
-        func destination(_ title: String) {
-            if app.tabBars.buttons[title].exists { app.tabBars.buttons[title].tap() }
-            else {
-                if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
-                app.staticTexts[title].firstMatch.tap()
-            }
-        }
         destination("Inbox")
         XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.switches["icloud-inbox"].exists)
@@ -32,7 +71,8 @@ final class LibraryFeatureTests: XCTestCase {
         app.buttons["Settings"].tap()
         app.buttons["icloud-settings"].tap()
         XCTAssertTrue(app.switches["icloud-inbox"].waitForExistence(timeout: 5))
-        app.navigationBars["iCloud"].buttons.firstMatch.tap()
+        let back = app.navigationBars["iCloud"].buttons.firstMatch
+        if back.exists { back.tap() } else { app.buttons["BackButton"].tap() }
         app.buttons["Done"].tap()
         destination("Files")
         app.buttons["Add"].firstMatch.tap()
@@ -42,7 +82,7 @@ final class LibraryFeatureTests: XCTestCase {
         name.tap()
         name.typeText("Journal")
         app.alerts.buttons["Create"].tap()
-        let folder = app.buttons["Journal"].firstMatch
+        let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Journal, iCloud Drive'")).firstMatch
         XCTAssertTrue(folder.waitForExistence(timeout: 10))
         folder.tap()
         XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 10))
