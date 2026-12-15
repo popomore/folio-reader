@@ -31,3 +31,52 @@ test('preview recovery looks up the exact release tag without buffering the rele
   assert.equal(await hasPublishedPreview(identity, { fetchImpl: async () => new Response('', { status: 404 }) }), false);
   await assert.rejects(hasPublishedPreview(identity, { fetchImpl: async () => new Response('', { status: 403 }) }), /HTTP 403/);
 });
+
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { digest } from '@popomore/github-actions/release/planner';
+import { verifyPreview } from './verify-preview.mjs';
+
+test('the called preview must match the exact tested source, channel, manifest and recorded plan', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'folio-channel-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'tag.gpgsign', 'false');
+  const manifest = '.release/units/folio.json';
+  mkdirSync(join(cwd, '.release/units'), { recursive: true });
+  const bytes = readFileSync(manifest);
+  writeFileSync(join(cwd, manifest), bytes);
+  git('add', manifest);
+  git('commit', '-qm', 'fixture');
+  const sha = git('rev-parse', 'HEAD');
+  const plan = previewCompatibilityPlan({ unit: 'folio', version: '1.1.0-preview.12', tag: 'v1.1.0-preview.12',
+    repository: 'fixture/folio', manifest_sha: digest(bytes), manifest_path: manifest, channel: 'prerelease',
+    source_sha: sha, notes: 'Line one\nLine two' }, git('log', '-1', '--format=%ct'));
+  git('tag', '-a', plan.tag, '-m', JSON.stringify(plan));
+  const env = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: sha,
+    GITHUB_REPOSITORY: plan.repository, FOLIO_TAG: plan.tag, FOLIO_PLAN_SHA256: digest(JSON.stringify(plan)) };
+  assert.deepEqual(verifyPreview(env, cwd), plan);
+  for (const patch of [{ GITHUB_EVENT_NAME: 'workflow_dispatch' }, { GITHUB_REF: 'refs/tags/' + plan.tag },
+    { FOLIO_PLAN_SHA256: '0'.repeat(64) }, { GITHUB_REPOSITORY: 'other/repo' }, { GITHUB_SHA: 'a'.repeat(40) }]) {
+    assert.throws(() => verifyPreview({ ...env, ...patch }, cwd));
+  }
+  writeFileSync(join(cwd, manifest), '{}');
+  assert.throws(() => verifyPreview(env, cwd), /original semantic plan/);
+});
+
+test('CI directly calls macOS packaging and dispatch stays read-only', () => {
+  const workflow = readFileSync('.github/workflows/release-macos.yml', 'utf8');
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(ci, /needs: tag[\s\S]*uses: \.\/\.github\/workflows\/release-macos.yml/);
+  assert.doesNotMatch(ci, /actions: write|NOTARY_KEY/);
+  assert.doesNotMatch(workflow, /publish-preview/);
+  assert.match(workflow, /tags: \['v\*', '!v\*-\*'\]/);
+  assert.match(workflow, /release:\n    if: .*github.event_name == 'push'/);
+  assert.doesNotMatch(readFileSync('scripts/semantic-release/preview.mjs', 'utf8'), /'workflow', 'run'/);
+});
