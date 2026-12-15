@@ -152,6 +152,8 @@
 				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
 				"CODE_SIGN_STYLE" = "Automatic";
+				"MARKETING_VERSION" = "1.1.0";
+				"CURRENT_PROJECT_VERSION" = "9";
 				"SDKROOT" = "iphoneos";
 				"ARCHS" = "arm64";
 				"SWIFT_VERSION" = "6.0";
@@ -178,6 +180,8 @@
 				"SDKROOT" = "iphoneos";
 				"ARCHS" = "arm64";
 				"CODE_SIGN_STYLE" = "Automatic";
+				"MARKETING_VERSION" = "1.1.0";
+				"CURRENT_PROJECT_VERSION" = "9";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"SWIFT_TREAT_WARNINGS_AS_ERRORS" = "YES";
 			};

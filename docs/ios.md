@@ -39,8 +39,30 @@ Capabilities panel and run from Xcode. The development identifier is
 The embedded `FolioShare` extension uses `org.popomore.folio.ios.dev.share`.
 Both targets need the same development team and the App Group
 `group.org.popomore.folio.ios.dev`. Only the containing app needs iCloud access.
-Internal TestFlight builds are archived and distributed through Xcode; there is
-no automatic iOS release/upload workflow.
+## Internal TestFlight
+
+Folio CI can deliver changes to the iOS app, shared code, renderer, Rust bridge
+and packaging tools after the full main push gate passes. PRs, manual runs,
+test-only changes and documentation cannot upload. The macOS tag is independent.
+
+Set the **repository** variable `FOLIO_TESTFLIGHT_ENABLED=true` only after
+configuring a `folio-ios-testflight` environment limited to the `main` branch.
+Set the environment secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY`
+(raw multiline App Store Connect team key). The key must support cloud
+distribution signing for team 7Y9NJ45G78, uploading Folio and managing builds
+in its existing Internal group. Reading build status alone is insufficient.
+
+The app and share extension inherit `MARKETING_VERSION` from the Xcode project
+(currently 1.1.0). Update both project configurations when changing the release
+line. Local builds default to build 9. CI uses the main commit's first-parent
+count as the build number. This requires full, linear main history. Reserve
+these numbers for the workflow. Rerun the original run to recover an upload.
+If Apple has accepted an upload, wait for it to appear before retrying.
+
+The job exports an internal-only IPA, verifies its signature, Production iCloud
+container and App Group, checks for an existing build before uploading, and
+waits for Apple to report `IN_BETA_TESTING` in Internal. It never adds testers,
+enables public links, or submits an App Store release.
 
 ## Reading and editing
 
