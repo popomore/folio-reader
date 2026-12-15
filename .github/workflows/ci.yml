@@ -77,6 +77,14 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios
           scripts/archive-ios-testflight "$RUNNER_TEMP/Folio.xcarchive" "$BUILD"
+      - name: Sign the app and share extension with temporary distribution credentials
+        if: steps.plan.outputs.archive == 'true'
+        env:
+          IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
+          IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
+          IOS_SHARE_PROFILE: ${{ secrets.IOS_SHARE_PROFILE }}
+        run: python3 scripts/publish_testflight.py sign
       - name: Verify distribution signing, upload and confirm Internal access
         env: *testflight-credentials
         run: python3 scripts/publish_testflight.py deliver

@@ -49,6 +49,27 @@ struct FolioApp: App {
         if base != nil, ProcessInfo.processInfo.environment["FOLIO_CLOUD_TEST_LIBRARY"] == "1",
            let fixture = try? CloudFixture.library(storage: cloudStorage, device: UIDevice.current.name) {
             _cloud = State(initialValue: fixture)
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["FOLIO_UI_TEST_MIXED_INBOX"] == "1" {
+                Task {
+                    do {
+                        let inbox = try ShareInbox(root: library.storage.appendingPathComponent("FixtureInbox"))
+                        let stage = try inbox.stage()
+                        try stage.text("Local notes", name: "Notes.md")
+                        try stage.text("Reading list", name: "Reading List.txt")
+                        try inbox.commit(stage)
+                        _ = try await library.receiveShares(in: inbox)
+                        await fixture.refresh()
+                        guard let connection = fixture.inboxConnection else { return }
+                        try InboxIO.prepare(connection.inbox, connection: connection)
+                        try Data("Cloud notes".utf8).write(to: connection.inbox.appendingPathComponent("Notes.md"))
+                        let plan = connection.inbox.appendingPathComponent("Project Research and Implementation Plan.md")
+                        try Data("Plan".utf8).write(to: plan)
+                        try FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-86400)], ofItemAtPath: plan.path)
+                    } catch { library.error = error.localizedDescription }
+                }
+            }
+            #endif
         } else {
             _cloud = State(initialValue: CloudLibrary(storage: cloudStorage, deviceName: UIDevice.current.name))
         }

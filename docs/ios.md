@@ -47,10 +47,19 @@ test-only changes and documentation cannot upload. The macOS tag is independent.
 
 Set the **repository** variable `FOLIO_TESTFLIGHT_ENABLED=true` only after
 configuring a `folio-ios-testflight` environment limited to the `main` branch.
-Set the environment secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY`
-(raw multiline App Store Connect team key). The key must support cloud
-distribution signing for team 7Y9NJ45G78, uploading Folio and managing builds
-in its existing Internal group. Reading build status alone is insufficient.
+Use the following environment secrets for team 7Y9NJ45G78.
+
+- `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` (raw multiline team key)
+  authenticate uploads and manage builds in the existing Internal group.
+- `IOS_DISTRIBUTION_P12` holds a Base64 Apple Distribution certificate with its
+  private key. Set `IOS_DISTRIBUTION_PASSWORD` to its export password.
+- `IOS_APP_PROFILE` and `IOS_SHARE_PROFILE` hold Base64 App Store profiles for
+  `org.popomore.folio.ios.dev` and its `.share` extension. Both must include
+  the same distribution certificate. Renew both when rotating the certificate.
+
+CI archives without secrets. A separate step imports the identity into a
+temporary keychain, exports with manual signing, and removes the profiles and
+keychain before the upload step receives the API key.
 
 The app and share extension inherit `MARKETING_VERSION` from the Xcode project
 (currently 1.1.0). Update both project configurations when changing the release

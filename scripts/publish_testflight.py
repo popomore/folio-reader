@@ -1,4 +1,5 @@
 """Deliver a tested Folio main commit to the existing Internal group."""
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -7,10 +8,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from testflight_sign import BUNDLE, prepare, verify
+from testflight_sign import BUNDLE, sign, verify
 
 APP = "6840876015"
 REPO = "popomore/folio-reader"
@@ -38,11 +40,26 @@ def candidate(env):
 class Apple:
     def __init__(self, key, key_id, issuer):
         self.auth = ["--apiKey", key_id, "--apiIssuer", issuer, "--p8-file-path", str(key)]
-        self.signing = ["-authenticationKeyPath", str(key), "-authenticationKeyID", key_id,
-                        "-authenticationKeyIssuerID", issuer]
         self.refresh = 0
 
     def request(self, path, data=None, **query):
+        renewed = False
+        for attempt in range(4):
+            try:
+                return self._request(path, data, query)
+            except HTTPError as error:
+                if error.code == 401 and not renewed and attempt < 3:
+                    renewed = True
+                    self.refresh = 0
+                    continue
+                if data is not None or attempt == 3 or error.code not in (429, 500, 502, 503, 504):
+                    raise
+            except (OSError, HTTPException):
+                if data is not None or attempt == 3:
+                    raise
+            time.sleep(2 ** attempt)
+
+    def _request(self, path, data, query):
         if time.monotonic() >= self.refresh:
             jwt = subprocess.run(["xcrun", "altool", "--generate-jwt", *self.auth],
                                  text=True, capture_output=True)
@@ -50,7 +67,7 @@ class Apple:
             if jwt.returncode or not match:
                 raise ValueError("Unable to authenticate with App Store Connect")
             self.token = match[0]
-            self.refresh = time.monotonic() + 480
+            self.refresh = time.monotonic() + 180
         url = "https://api.appstoreconnect.apple.com/v1/" + path
         if query:
             url += "?" + urlencode(query)
@@ -114,13 +131,7 @@ def wait_for_internal(apple, version, build, group, attempts=100, sleep=time.sle
     raise TimeoutError("Apple did not confirm Internal access. Check the existing build before retrying.")
 
 
-def upload(apple, archive, version, build, directory):
-    prepare(archive, version, build)
-    output = directory / "Export"
-    subprocess.run(["xcodebuild", "-exportArchive", "-archivePath", archive,
-                    "-exportOptionsPlist", archive.parent / "ExportOptions.plist", "-exportPath", output,
-                    "-allowProvisioningUpdates", *apple.signing], check=True)
-    ipa = output / "Folio.ipa"
+def upload(apple, ipa, version, build, directory):
     verify(ipa, version, build, directory / "inspection")
     if apple.find(version, build) is None:
         subprocess.run(["xcrun", "altool", "--upload-package", ipa, *apple.auth], check=True)
@@ -138,7 +149,7 @@ def run(stage, apple, version, build, directory):
     if stage != "deliver":
         raise ValueError("Expected plan or deliver")
     if existing is None:
-        upload(apple, Path(os.environ["RUNNER_TEMP"]) / "Folio.xcarchive", version, build, directory)
+        upload(apple, Path(os.environ["RUNNER_TEMP"]) / "Export/Folio.ipa", version, build, directory)
     identifier = wait_for_internal(apple, version, build, group)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"[Folio {version} ({build})](https://appstoreconnect.apple.com/apps/{APP}/testflight/ios/{identifier})"
@@ -146,6 +157,11 @@ def run(stage, apple, version, build, directory):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "sign":
+        version, build = candidate(os.environ)
+        root = Path(os.environ["RUNNER_TEMP"])
+        sign(root / "Folio.xcarchive", root / "Export", version, build)
+        sys.exit(0)
     private = os.environ.pop("ASC_PRIVATE_KEY", "")
     key_id = os.environ.pop("ASC_KEY_ID", "")
     issuer = os.environ.pop("ASC_ISSUER_ID", "")
