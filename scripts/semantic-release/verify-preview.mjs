@@ -5,6 +5,14 @@ import { pathToFileURL } from 'node:url';
 
 const digest = input => createHash('sha256').update(input).digest('hex');
 
+export function verifyPreviewUnit(unit) {
+  if (unit.flow !== 'channels' || unit.unit !== 'folio' || unit.type !== 'assets' ||
+      unit.branch !== 'main' || unit.auto_on_main !== true || unit.tag_prefix !== 'v' ||
+      unit.prerelease !== 'preview' || unit.preview_tag_compatibility !== 'timestamp') {
+    throw new Error('Unexpected Folio preview policy');
+  }
+}
+
 export function verifyPreviewRun(plan, env) {
   // Re-running a job keeps its run ID. A new push of the same commit does not.
   if (!/^[1-9]\d*$/.test(env.GITHUB_RUN_ID ?? '') || plan.ci_run_id !== env.GITHUB_RUN_ID ||
@@ -33,8 +41,12 @@ export function verifyPreview(env, cwd = process.cwd()) {
   const manifest = '.release/units/folio.json';
   const bytes = readFileSync(cwd + '/' + manifest);
   const unit = JSON.parse(bytes);
+  // Historical annotated previews predate the channel and type fields.
+  if (unit.flow !== undefined) verifyPreviewUnit(unit);
+  const historical = unit.flow === undefined && plan.type === undefined;
   const semantic = /^(\d+\.\d+\.\d+)-preview\.[1-9]\d*$/.exec(plan.semantic_version);
   if (digest(JSON.stringify(plan)) !== expected || plan.kind !== 'semantic-release-compatibility' ||
+      unit.type !== 'assets' || (!historical && plan.type !== unit.type) ||
       plan.repository !== env.GITHUB_REPOSITORY || plan.unit !== 'folio' ||
       plan.manifest_path !== manifest || plan.manifest_sha !== digest(bytes) || unit.auto_on_main !== true ||
       plan.channel !== 'timestamp' || plan.tag !== tag || plan.version !== match[1] + '-' + match[2] + '.g' + match[3] ||

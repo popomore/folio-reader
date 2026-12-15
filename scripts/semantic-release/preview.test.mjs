@@ -39,6 +39,17 @@ import { tmpdir } from 'node:os';
 import { digest } from '@popomore/github-actions/release/planner';
 import { verifyPreview } from './verify-preview.mjs';
 
+test('new Folio previews require the explicit assets channel policy', async () => {
+  const { verifyPreviewUnit } = await import('./verify-preview.mjs');
+  const unit = JSON.parse(readFileSync('.release/units/folio.json'));
+  assert.equal(unit.auto_on_release, false);
+  verifyPreviewUnit(unit);
+  for (const patch of [{ flow: undefined }, { type: 'image' }, { branch: 'release' }, { unit: 'other' },
+    { prerelease: undefined }, { preview_tag_compatibility: undefined }, { auto_on_main: 'false' }]) {
+    assert.throws(() => verifyPreviewUnit({ ...unit, ...patch }), /preview policy/);
+  }
+});
+
 test('the called preview must match the exact tested source, channel, manifest and recorded plan', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'folio-channel-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -55,7 +66,7 @@ test('the called preview must match the exact tested source, channel, manifest a
   git('add', manifest);
   git('commit', '-qm', 'fixture');
   const sha = git('rev-parse', 'HEAD');
-  const plan = previewCompatibilityPlan({ unit: 'folio', version: '1.1.0-preview.12', tag: 'v1.1.0-preview.12',
+  const plan = previewCompatibilityPlan({ unit: 'folio', type: 'assets', version: '1.1.0-preview.12', tag: 'v1.1.0-preview.12',
     repository: 'fixture/folio', manifest_sha: digest(bytes), manifest_path: manifest, channel: 'prerelease',
     source_sha: sha, ci_run_id: '42', workflow_sha: sha, notes: 'Line one\nLine two' }, git('log', '-1', '--format=%ct'));
   git('tag', '-a', plan.tag, '-m', JSON.stringify(plan));
@@ -71,6 +82,10 @@ test('the called preview must match the exact tested source, channel, manifest a
     { FOLIO_PLAN_SHA256: '0'.repeat(64) }, { GITHUB_REPOSITORY: 'other/repo' }, { GITHUB_SHA: 'a'.repeat(40) }]) {
     assert.throws(() => verifyPreview({ ...env, ...patch }, cwd));
   }
+  const mismatch = { ...plan, type: 'image' };
+  git('tag', '-fa', plan.tag, '-m', JSON.stringify(mismatch));
+  assert.throws(() => verifyPreview({ ...env, FOLIO_PLAN_SHA256: digest(JSON.stringify(mismatch)) }, cwd), /original semantic plan/);
+  git('tag', '-fa', plan.tag, '-m', JSON.stringify(plan));
   // Replay the actual tag step with no remote writes or signing tools.
   const fixture = join(cwd, 'api.mjs'), output = join(cwd, 'outputs');
   writeFileSync(fixture, `
@@ -108,4 +123,55 @@ test('CI directly calls macOS packaging and dispatch stays read-only', () => {
   assert.match(workflow, /tags: \['v\*', '!v\*-\*'\]/);
   assert.match(workflow, /release:\n    if: .*github.event_name == 'push'/);
   assert.doesNotMatch(readFileSync('scripts/semantic-release/preview.mjs', 'utf8'), /'workflow', 'run'/);
+});
+
+test('a main push records a typed Folio plan that the signing checkout can verify', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'folio-preview-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false',
+    '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  mkdirSync(join(cwd, '.release/units'), { recursive: true });
+  mkdirSync(join(cwd, 'scripts'));
+  for (const path of ['.release/units/folio.json', 'scripts/macos-version']) {
+    writeFileSync(join(cwd, path), readFileSync(path), { mode: 0o755 });
+  }
+  git('add', '.');
+  git('commit', '-qm', 'chore: seed');
+  git('tag', 'v1.0.0');
+  writeFileSync(join(cwd, 'scripts/change'), 'fixture');
+  git('add', '.');
+  git('commit', '-qm', 'fix: improve navigation');
+  const sha = git('rev-parse', 'HEAD');
+  const fixture = join(cwd, 'api.mjs');
+  writeFileSync(fixture, `
+    import { writeFileSync } from 'node:fs';
+    let annotation, ref;
+    globalThis.fetch = async (url, { method = 'GET', body }) => {
+      if (method === 'GET' && url.endsWith('/git/ref/heads/main'))
+        return Response.json({ object: { type: 'commit', sha: process.env.GITHUB_SHA } });
+      if (method === 'GET' && url.includes('/git/ref/tags/'))
+        return ref ? Response.json({ object: { type: 'tag', sha: ref.sha } }) : new Response(null, { status: 404 });
+      if (method === 'POST' && url.endsWith('/git/tags') && !annotation) {
+        annotation = JSON.parse(body);
+        writeFileSync('annotation.json', annotation.message);
+        return Response.json({ sha: 'f'.repeat(40) });
+      }
+      if (method === 'POST' && url.endsWith('/git/refs') && !ref) return Response.json(ref = JSON.parse(body));
+      if (method === 'GET' && url.endsWith('/git/tags/' + ref.sha))
+        return Response.json({ message: annotation.message, object: { type: 'commit', sha: annotation.object } });
+      if (method === 'GET' && url.includes('/releases/tags/')) return new Response(null, { status: 404 });
+      throw new Error('Unexpected request');
+    };
+  `);
+  const env = { PATH: process.env.PATH, GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main',
+    GITHUB_REPOSITORY: 'fixture/folio', GITHUB_SHA: sha, GITHUB_WORKFLOW_SHA: sha, GITHUB_RUN_ID: '42',
+    SOURCE_SHA: sha, GH_TOKEN: 'fixture', GITHUB_OUTPUT: join(cwd, 'outputs') };
+  execFileSync(process.execPath, ['--import', fixture, join(process.cwd(), 'scripts/semantic-release/preview.mjs')], { cwd, env });
+  const plan = JSON.parse(readFileSync(join(cwd, 'annotation.json')));
+  assert.equal(plan.type, 'assets');
+  assert.equal(plan.semantic_version, '1.0.1-preview.1');
+  const outputs = Object.fromEntries(readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().split('\n').map(line => line.split('=')));
+  git('tag', '-a', plan.tag, '-m', JSON.stringify(plan));
+  assert.deepEqual(verifyPreview({ ...env, FOLIO_TAG: outputs.tag, FOLIO_PLAN_SHA256: outputs['plan-sha256'] }, cwd), plan);
 });
