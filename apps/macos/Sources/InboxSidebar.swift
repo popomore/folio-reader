@@ -42,8 +42,12 @@ struct InboxSidebar: View {
                     }
                 }
                 .font(.callout)
-                .padding(.horizontal, 7).frame(height: 26)
-                .background(WorkspaceStyle.hover, in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 8).frame(height: 27)
+                .background(WorkspaceStyle.paper, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(searching ? WorkspaceStyle.focus : WorkspaceStyle.line, lineWidth: 1)
+                }
                 Button {
                     let panel = NSOpenPanel()
                     panel.allowsMultipleSelection = true
@@ -92,12 +96,11 @@ struct InboxSidebar: View {
             }
             .overlay {
                 if entries.isEmpty {
-                    VStack(spacing: 7) {
-                        Image(systemName: query.isEmpty ? "tray" : "magnifyingglass").font(.title2)
-                        Text(query.isEmpty ? "Inbox Is Empty" : "No Matching Files").font(.headline)
-                        Text(query.isEmpty ? "Drop files here or save them from Quick Preview." : "Try a different file name.")
-                            .font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    }.foregroundStyle(.secondary).padding(16).allowsHitTesting(false)
+                    FolioEmptyState(
+                        query.isEmpty ? "Inbox Is Empty" : "No Matching Files",
+                        systemImage: query.isEmpty ? "tray" : "magnifyingglass",
+                        description: query.isEmpty ? "Drop files here or save them from Quick Preview." : "Try a different file name."
+                    ).allowsHitTesting(false)
                 }
             }
         }

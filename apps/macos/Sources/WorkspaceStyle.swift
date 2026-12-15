@@ -6,20 +6,14 @@ enum WorkspaceStyle {
     static let navigationTextSize: CGFloat = 13
     static let detailTextSize: CGFloat = 12
 
-    static var surface: Color { adaptive("surface", fallback: .controlBackgroundColor) }
-    static var line: Color { adaptive("line", fallback: .separatorColor) }
-    static var selection: Color { adaptive("selection", fallback: .selectedContentBackgroundColor) }
-    static var hover: Color { adaptive("hover", fallback: .quaternaryLabelColor) }
-    static var focus: Color { adaptive("focus", fallback: .controlAccentColor) }
-    static var secondaryText: Color { adaptive("secondary-text", fallback: .secondaryLabelColor) }
-
-    private static func adaptive(_ key: String, fallback: NSColor) -> Color {
-        let light = ThemeStore.shared[.light]["workspace"][key]?.nsColor ?? fallback
-        let dark = ThemeStore.shared[.dark]["workspace"][key]?.nsColor ?? fallback
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        })
-    }
+    static var surface: Color { FolioPalette.surface }
+    static var paper: Color { FolioPalette.paper }
+    static var inset: Color { FolioPalette.inset }
+    static var line: Color { FolioPalette.line }
+    static var selection: Color { FolioPalette.selection }
+    static var hover: Color { FolioPalette.hover }
+    static var focus: Color { FolioPalette.accent }
+    static var secondaryText: Color { FolioPalette.secondaryInk }
 }
 
 extension ThemeColor {
@@ -30,7 +24,6 @@ extension ThemeColor {
                 alpha: CGFloat(rgba & 255) / 255)
     }
 }
-
 
 @MainActor
 enum WorkspaceIcon {
@@ -51,7 +44,7 @@ enum WorkspaceIcon {
 
 extension View {
     func workspaceHeader() -> some View {
-        frame(height: 31)
+        frame(height: 34)
             .background(WorkspaceStyle.surface)
             .overlay(alignment: .bottom) { WorkspaceRule() }
     }
@@ -71,21 +64,25 @@ struct WorkspaceRule: View {
 
 struct WorkspaceButton: ButtonStyle {
     var selected = false
+    var cornerRadius: CGFloat = 6
 
     func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration, selected: selected)
+        Face(configuration: configuration, selected: selected, cornerRadius: cornerRadius)
     }
 
     private struct Face: View {
         let configuration: Configuration
         let selected: Bool
+        let cornerRadius: CGFloat
         @State private var hovered = false
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
             configuration.label
-                .background(background, in: RoundedRectangle(cornerRadius: 4))
-                .opacity(enabled ? 1 : 0.48)
+                .background(background, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .opacity(enabled ? 1 : 0.45)
+                .animation(.easeOut(duration: 0.12), value: hovered)
+                .animation(.easeOut(duration: 0.12), value: selected)
                 .onHover { hovered = $0 }
         }
 

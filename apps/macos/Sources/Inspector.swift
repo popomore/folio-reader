@@ -6,14 +6,23 @@ struct Inspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Outline").font(.callout.weight(.semibold))
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .workspaceHeader()
+            HStack(spacing: 6) {
+                Text("Outline")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(FolioPalette.ink)
+                Spacer(minLength: 0)
+                if let count = tab?.preview?.headings.count, count > 0 {
+                    FolioBadge(text: "\(count)")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .workspaceHeader()
             if let tab {
                 TabOutline(tab: tab, compact: width < 170)
             } else {
-                Text("No headings").foregroundStyle(.secondary).padding(12)
+                FolioEmptyState("No Headings", systemImage: "list.bullet.indent",
+                                description: "Open a Markdown document to jump between sections.")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -28,23 +37,33 @@ private struct TabOutline: View {
     var body: some View {
         let headings = tab.preview?.headings ?? []
         if headings.isEmpty {
-            Text("No headings in this file.").font(.callout).foregroundStyle(.secondary).padding(12)
+            FolioEmptyState("No Headings", systemImage: "list.bullet.indent",
+                            description: "Headings in this document will appear here.")
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(headings) { heading in
+                        let primary = heading.level <= 2
                         Button {
                             tab.web?.heading(heading.id)
                         } label: {
                             Text(heading.title)
-                                .font(.system(size: 12, weight: heading.level <= 2 ? .medium : .regular))
-                                .lineLimit(compact ? 3 : 2).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.leading, CGFloat(max(0, heading.level - 1)) * (compact ? 5 : 9))
+                                .font(.system(size: primary ? 12.5 : 12, weight: primary ? .medium : .regular))
+                                .foregroundStyle(primary ? FolioPalette.ink : FolioPalette.secondaryInk)
+                                .lineLimit(compact ? 3 : 2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 8 + CGFloat(max(0, heading.level - 1)) * (compact ? 6 : 10))
+                                .padding(.trailing, 8)
                                 .padding(.vertical, 5)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).help(heading.title).disabled(tab.mode == .source || tab.previewError != nil)
+                        .buttonStyle(WorkspaceButton())
+                        .help(heading.title)
+                        .disabled(tab.mode == .source || tab.previewError != nil)
                     }
-                }.padding(11)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 8)
             }
         }
     }

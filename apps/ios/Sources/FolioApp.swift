@@ -63,6 +63,7 @@ struct FolioApp: App {
                 .environment(library)
                 .environment(preferences)
                 .environment(cloud)
+                .tint(FolioPalette.accent)
                 .preferredColorScheme(preferences.colorScheme)
         }
     }
@@ -84,8 +85,17 @@ struct ReadingSettings: View {
                             Label("iCloud", systemImage: "icloud")
                         }.accessibilityIdentifier("icloud-settings")
                     }
+                    .listRowBackground(FolioPalette.paper)
                 }
                 Section("Appearance") {
+                    HStack(spacing: 12) {
+                        ForEach(FolioAppearanceSwatch.Mode.allCases) { mode in
+                            FolioAppearanceSwatch(mode: mode, selected: preferences.appearance == mode.rawValue) {
+                                preferences.appearance = mode.rawValue
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
                     Picker("Theme", selection: $preferences.appearance) {
                         Text("System").tag("system")
                         Text("Light").tag("light")
@@ -93,7 +103,10 @@ struct ReadingSettings: View {
                     }
                     .accessibilityIdentifier("appearance-picker")
                 }
+                .listRowBackground(FolioPalette.paper)
                 Section("Reading") {
+                    FolioTypographyPreview(size: 16 * preferences.scale, serif: preferences.serif)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                     Picker("Text Size", selection: $preferences.scale) {
                         Text("Small").tag(0.9)
                         Text("Default").tag(1.0)
@@ -102,19 +115,25 @@ struct ReadingSettings: View {
                     }
                     Toggle("Serif Font", isOn: $preferences.serif)
                     Text("Text also follows your device's Dynamic Type setting.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
                 }
+                .listRowBackground(FolioPalette.paper)
                 Section("About Folio") {
                     Text("A reader for local project files.")
+                        .foregroundStyle(FolioPalette.ink)
                     Text("Folders stay in their original location. Imported files are copied into Folio.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0")
                 }
+                .listRowBackground(FolioPalette.paper)
             }
+            .scrollContentBackground(.hidden)
+            .background(FolioPalette.surface)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .tint(FolioPalette.accent)
         .preferredColorScheme(preferences.colorScheme)
     }
 }
