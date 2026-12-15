@@ -141,3 +141,16 @@ class TestFlightTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 delivery.upload(Mock(), Path("Folio.ipa"), "1.1.0", "37", Path("temp"))
             run.assert_not_called()
+
+    @patch("publish_testflight.time.sleep")
+    def test_renewal_after_a_transient_retry_is_bounded(self, sleep):
+        apple = delivery.Apple("key", "id", "issuer")
+        unavailable = delivery.HTTPError("url", 503, "", {}, None)
+        unauthorized = delivery.HTTPError("url", 401, "", {}, None)
+        apple._request = Mock(side_effect=[unavailable, unauthorized, "ok"])
+        self.assertEqual(apple.request("builds"), "ok")
+        sleep.assert_called_once()
+        apple._request = Mock(side_effect=[unauthorized, unauthorized, "unexpected"])
+        with self.assertRaises(delivery.HTTPError):
+            apple.request("builds")
+        self.assertEqual(apple._request.call_count, 2)

@@ -43,11 +43,13 @@ class Apple:
         self.refresh = 0
 
     def request(self, path, data=None, **query):
+        renewed = False
         for attempt in range(4):
             try:
                 return self._request(path, data, query)
             except HTTPError as error:
-                if error.code == 401 and attempt == 0:
+                if error.code == 401 and not renewed and attempt < 3:
+                    renewed = True
                     self.refresh = 0
                     continue
                 if data is not None or attempt == 3 or error.code not in (429, 500, 502, 503, 504):
