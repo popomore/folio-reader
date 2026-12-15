@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var received: LibraryStore.ReceivedFiles?
     @State private var creating = false
     @State private var name = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var inboxQuery = ""
     @State private var cloudInbox: [InboxEntry] = []
     @State private var deleting: InboxEntry?
@@ -339,15 +340,103 @@ struct LibraryView: View {
         if count == 1, let file = library.looseFiles.last(where: { $0.folderID == folder.id }) { open(folder, file.path) }
     }
 
+    private enum InboxItem: Identifiable {
+        case local(LibraryLooseFile)
+        case cloud(InboxEntry)
+
+        var id: String {
+            switch self {
+            case .local(let file): "local:" + file.id
+            case .cloud(let entry): "cloud:" + entry.url.absoluteString
+            }
+        }
+
+        var received: Date {
+            switch self {
+            case .local(let file): file.received ?? .distantPast
+            case .cloud(let entry): entry.received
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .local(let file): file.name
+            case .cloud(let entry): entry.name
+            }
+        }
+    }
+
+    private var inboxItems: [InboxItem] {
+        let local = library.inboxFiles.map(InboxItem.local)
+        let shared = cloudInbox.filter { $0.account == cloud.account }.map(InboxItem.cloud)
+        return (local + shared)
+            .filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
+            .sorted { $0.received > $1.received }
+    }
+
+    @ViewBuilder
+    private func inboxRow(_ item: InboxItem) -> some View {
+        switch item {
+        case .local(let file):
+            if let folder = library.folders.first(where: { $0.id == file.folderID }) {
+                Button { open(folder, file.path) } label: {
+                    inboxLabel(item, local: file)
+                }
+                .accessibilityIdentifier("library-file:\(file.path)")
+                .contextMenu {
+                    retryWebImport(file)
+                    inboxActions(file: file, entry: nil)
+                }
+            }
+        case .cloud(let entry):
+            Button {
+                perform {
+                    guard entry.account == cloud.account else { throw CloudFailure.accountChanged }
+                    let folder = try await library.add(entry.url.deletingLastPathComponent(), listed: false)
+                    open(folder, entry.name)
+                }
+            } label: {
+                inboxLabel(item, local: nil)
+            }
+            .contextMenu { inboxActions(file: nil, entry: entry) }
+        }
+    }
+
+    private func inboxLabel(_ item: InboxItem, local: LibraryLooseFile?) -> some View {
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        return HStack(spacing: 10) {
+            FolioFileIcon(name: item.name, kind: nil, isWebClip: local?.webURL != nil)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(FolioPalette.ink)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
+                if let local { fileStatus(local) }
+            }
+            Spacer(minLength: 0)
+            if item.received != .distantPast && !typeSize.isAccessibilitySize {
+                Text(item.received, format: .dateTime.month().day())
+                    .font(.caption).monospacedDigit().fixedSize()
+            }
+            Image(systemName: local == nil ? "icloud" : device)
+                .font(.subheadline)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: typeSize.isAccessibilitySize ? 28 : 20)
+                .accessibilityLabel(local == nil ? "iCloud Drive" : "On This Device")
+        }
+        .foregroundStyle(FolioPalette.secondaryInk)
+        .padding(.vertical, 5)
+        .frame(minHeight: 44).contentShape(Rectangle())
+    }
+
     private var inboxList: some View {
-        let local = library.inboxFiles.filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
-        let shared = cloudInbox.filter { $0.account == cloud.account && (inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery)) }
+        let items = inboxItems
         return List {
             if let syncError {
                 Text(syncError).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
                     .listRowBackground(FolioPalette.paper)
             }
-            if local.isEmpty && shared.isEmpty {
+            if items.isEmpty {
                 FolioEmptyState(
                     inboxQuery.isEmpty ? "Inbox Is Empty" : "No Matching Files",
                     systemImage: inboxQuery.isEmpty ? "tray" : "magnifyingglass",
@@ -356,45 +445,15 @@ struct LibraryView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
-            if !local.isEmpty { Section("On This Device") { looseRows(local) } }
-            if !shared.isEmpty {
-                Section("iCloud Drive") {
-                    ForEach(shared) { entry in
-                        Button {
-                            perform {
-                                guard entry.account == cloud.account else { throw CloudFailure.accountChanged }
-                                let folder = try await library.add(entry.url.deletingLastPathComponent(), listed: false)
-                                open(folder, entry.name)
-                            }
-                        } label: {
-                            HStack(spacing: 12) {
-                                FolioFileIcon(name: entry.name, kind: nil, style: .badge)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(entry.name)
-                                        .font(.body.weight(.medium))
-                                        .foregroundStyle(FolioPalette.ink)
-                                        .lineLimit(2)
-                                    HStack(spacing: 6) {
-                                        FolioBadge(text: "iCloud", prominent: true)
-                                        if entry.received != .distantPast {
-                                            Text(entry.received, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
-                                                .font(.caption).monospacedDigit()
-                                                .foregroundStyle(FolioPalette.secondaryInk)
-                                        }
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                            }.frame(minHeight: 44)
-                        }
-                        .listRowBackground(FolioPalette.paper)
-                        .contextMenu { inboxActions(file: nil, entry: entry) }
-                    }
-                }
+            ForEach(items) { item in
+                inboxRow(item)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowBackground(FolioPalette.paper)
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(FolioPalette.surface)
+        .background(FolioPalette.paper)
         .searchable(text: $inboxQuery, prompt: "Search Inbox")
         .refreshable { await cloud.refresh(); await refreshInbox() }
         .alert("Delete \(deleting?.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
@@ -489,6 +548,23 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
+    private func retryWebImport(_ file: LibraryLooseFile) -> some View {
+        if file.webURL != nil && ["failed", "verification"].contains(file.clipState ?? "") {
+            Button("Retry Web Import") { library.retryClip(file) }
+        }
+    }
+
+    @ViewBuilder
+    private func fileStatus(_ file: LibraryLooseFile) -> some View {
+        if let account = file.destination {
+            Text(account == cloud.account ? "Waiting for iCloud" : "Waiting for the original iCloud account")
+                .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
+        }
+        if file.clipState == "fetching" { Text("Saving Web Content…").font(.caption).foregroundStyle(FolioPalette.accent) }
+        if let error = file.clipError { Text(error).font(.caption).foregroundStyle(FolioPalette.secondaryInk) }
+    }
+
+    @ViewBuilder
     private func looseRows(_ files: [LibraryLooseFile]) -> some View {
         ForEach(files) { file in
             if let folder = library.folders.first(where: { $0.id == file.folderID }) {
@@ -500,14 +576,9 @@ struct LibraryView: View {
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(FolioPalette.ink)
                                 .lineLimit(2)
-                            if let account = file.destination {
-                                Text(account == cloud.account ? "Waiting for iCloud" : "Waiting for the original iCloud account")
-                                    .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
-                            }
                             Text(file.webURL == nil ? "Imported Copy · On This Device" : "Web Clip · \(file.webURL?.host ?? "Saved Link")")
                                 .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
-                            if file.clipState == "fetching" { Text("Saving Web Content…").font(.caption).foregroundStyle(FolioPalette.accent) }
-                            if let error = file.clipError { Text(error).font(.caption).foregroundStyle(FolioPalette.secondaryInk) }
+                            fileStatus(file)
                         }
                         Spacer(minLength: 0)
                     }
@@ -516,12 +587,8 @@ struct LibraryView: View {
                 .listRowBackground(FolioPalette.paper)
                 .accessibilityIdentifier("library-file:\(file.path)")
                 .contextMenu {
-                    if file.webURL != nil && ["failed", "verification"].contains(file.clipState ?? "") { Button("Retry Web Import") { library.retryClip(file) } }
-                    if file.received != nil {
-                        inboxActions(file: file, entry: nil)
-                    } else {
-                        Button("Remove Library Entry") { library.remove(file) }
-                    }
+                    retryWebImport(file)
+                    Button("Remove Library Entry") { library.remove(file) }
                 }
             }
         }
