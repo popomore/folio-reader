@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+output="${1:?Supply the archive path}"
+build="${2:?Supply the build number}"
+[[ "$build" =~ ^[1-9][0-9]*$ ]]
+xcodebuild -project apps/ios/Folio.xcodeproj -scheme Folio -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath "$PWD/.build/ios-testflight" \
+  -archivePath "$output" DEVELOPMENT_TEAM=7Y9NJ45G78 CURRENT_PROJECT_VERSION="$build" \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
