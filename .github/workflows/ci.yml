@@ -270,7 +270,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      actions: write
+    outputs:
+      tag: ${{ steps.preview.outputs.tag }}
+      plan-sha256: ${{ steps.preview.outputs.plan-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -281,8 +283,25 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Tag the tested commit and dispatch the preview release
+      - name: Record the tested preview and its immutable plan
+        id: preview
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.sha }}
         run: scripts/tag-macos-preview
+
+  preview:
+    needs: tag
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag.outputs.tag != ''
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/release-macos.yml
+    with:
+      preview-tag: ${{ needs.tag.outputs.tag }}
+      plan-sha256: ${{ needs.tag.outputs.plan-sha256 }}
+    secrets:
+      FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
+      FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
+      FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
+      FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
