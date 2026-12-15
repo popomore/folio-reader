@@ -1,5 +1,14 @@
 """Prepare a Release archive for Xcode distribution without a registered device."""
+import base64
+from contextlib import ExitStack
+import hashlib
+import os
 import plistlib
+import re
+import secrets
+import shlex
+import tempfile
+import uuid
 import subprocess
 from pathlib import Path
 
@@ -23,7 +32,7 @@ def check_info(path, bundle, version, build):
             raise ValueError(f"Invalid {key} in {bundle}")
 
 
-def prepare(archive, version, build):
+def prepare(archive, version, build, identity, profiles):
     root = archive / "Products/Applications/Folio.app"
     for path, bundle, template in products(root):
         check_info(path, bundle, version, build)
@@ -36,7 +45,8 @@ def prepare(archive, version, build):
         file.write_bytes(plistlib.dumps(ent))
         subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", file,
                         "--generate-entitlement-der", path], check=True)
-    options = dict(method="app-store-connect", destination="export", signingStyle="automatic",
+    options = dict(method="app-store-connect", destination="export", signingStyle="manual",
+                   signingCertificate=identity, provisioningProfiles=profiles,
                    teamID=TEAM, manageAppVersionAndBuildNumber=False, iCloudContainerEnvironment="Production",
                    testFlightInternalTestingOnly=True, uploadSymbols=True)
     (archive.parent / "ExportOptions.plist").write_bytes(plistlib.dumps(options))
@@ -69,3 +79,63 @@ def verify(ipa, version, build, directory):
         data = subprocess.check_output(["codesign", "-d", "--entitlements", ":-", path],
                                        stderr=subprocess.DEVNULL)
         check_entitlements(plistlib.loads(data), bundle)
+
+
+def profile_id(profile, bundle, identity):
+    ent = profile["Entitlements"]
+    if (ent.get("application-identifier") != f"{TEAM}.{bundle}" or ent.get("get-task-allow") is not False
+            or ent.get("beta-reports-active") is not True or profile.get("ProvisionedDevices")
+            or profile.get("ProvisionsAllDevices") or profile["TeamIdentifier"] != [TEAM]):
+        raise ValueError(f"Expected an App Store profile for {bundle}")
+    if not any(hashlib.sha1(cert).hexdigest().upper() == identity for cert in profile["DeveloperCertificates"]):
+        raise ValueError(f"Distribution certificate mismatch for {bundle}")
+    return str(uuid.UUID(profile["UUID"])).upper()
+
+
+def security(*args):
+    result = subprocess.run(["security", *args], capture_output=True)
+    if result.returncode:
+        # CalledProcessError would include the import password.
+        raise RuntimeError(f"security {args[0]} failed with status {result.returncode}")
+    return result.stdout
+
+
+def sign(archive, output, version, build):
+    certificate = base64.b64decode(os.environ.pop("IOS_DISTRIBUTION_P12"), validate=True)
+    password = os.environ.pop("IOS_DISTRIBUTION_PASSWORD")
+    profiles = {BUNDLE: os.environ.pop("IOS_APP_PROFILE"), BUNDLE + ".share": os.environ.pop("IOS_SHARE_PROFILE")}
+    installed = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+    installed.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temp, ExitStack() as cleanup:
+        keychain = Path(temp) / "distribution.keychain-db"
+        secret = secrets.token_hex(32)
+        previous = shlex.split(security("list-keychains", "-d", "user").decode())
+        security("create-keychain", "-p", secret, keychain)
+        cleanup.callback(security, "delete-keychain", keychain)
+        cleanup.callback(security, "list-keychains", "-d", "user", "-s", *previous)
+        security("unlock-keychain", "-p", secret, keychain)
+        security("list-keychains", "-d", "user", "-s", keychain, *previous)
+        p12 = Path(temp) / "distribution.p12"
+        p12.write_bytes(certificate)
+        security("import", p12, "-f", "pkcs12", "-k", keychain, "-P", password, "-T", "/usr/bin/codesign")
+        security("set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", secret, keychain)
+        listing = security("find-identity", "-v", "-p", "codesigning", keychain).decode()
+        matches = re.findall(r'([A-F0-9]{40}) "Apple Distribution: .*? \(' + TEAM + r'\)"', listing)
+        if len(matches) != 1:
+            raise ValueError("Expected one valid Apple Distribution identity for Folio")
+        identity = matches[0]
+        mapping = {}
+        for bundle, encoded in profiles.items():
+            source = Path(temp) / (bundle + ".mobileprovision")
+            source.write_bytes(base64.b64decode(encoded, validate=True))
+            profile = plistlib.loads(security("cms", "-D", "-i", source))
+            identifier = profile_id(profile, bundle, identity)
+            target = installed / (identifier + ".mobileprovision")
+            with target.open("xb") as handle:
+                cleanup.callback(target.unlink, missing_ok=True)
+                handle.write(source.read_bytes())
+            mapping[bundle] = identifier
+        prepare(archive, version, build, identity, mapping)
+        subprocess.run(["xcodebuild", "-exportArchive", "-archivePath", archive,
+                        "-exportOptionsPlist", archive.parent / "ExportOptions.plist",
+                        "-exportPath", output], check=True)

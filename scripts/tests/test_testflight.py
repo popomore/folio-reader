@@ -105,3 +105,39 @@ class TestFlightTests(unittest.TestCase):
             "included": [{"id": "v", "attributes": {"version": "0.1.0", "platform": "IOS"}}]})
         with self.assertRaisesRegex(ValueError, "different version"):
             apple.find("1.1.0", "35")
+
+    def test_profiles_are_bound_to_the_bundle_team_and_certificate(self):
+        import hashlib
+        from testflight_sign import profile_id
+        identity = hashlib.sha1(b"cert").hexdigest().upper()
+        profile = {"Entitlements": {"application-identifier": TEAM + "." + BUNDLE,
+                                    "get-task-allow": False, "beta-reports-active": True},
+                   "TeamIdentifier": [TEAM], "DeveloperCertificates": [b"cert"],
+                   "UUID": "9B977705-8E54-450F-823F-9094F95587A0"}
+        self.assertEqual(profile_id(profile, BUNDLE, identity), profile["UUID"])
+        with self.assertRaises(ValueError):
+            profile_id(profile, BUNDLE + ".share", identity)
+        for override in [{"DeveloperCertificates": [b"other"]}, {"TeamIdentifier": ["other"]},
+                         {"ProvisionedDevices": ["device"]}, {"UUID": "../bad"}]:
+            with self.assertRaises(ValueError):
+                profile_id({**profile, **override}, BUNDLE, identity)
+
+    @patch("publish_testflight.time.sleep")
+    def test_apple_retries_reads_and_refreshes_unauthorized_tokens(self, sleep):
+        apple = delivery.Apple("key", "id", "issuer")
+        apple.refresh = 999
+        apple._request = Mock(side_effect=[delivery.HTTPError("url", 401, "", {}, None),
+                                           ConnectionResetError(), "ok"])
+        self.assertEqual(apple.request("builds"), "ok")
+        self.assertEqual(apple.refresh, 0)
+        sleep.assert_called_once()
+        apple._request = Mock(side_effect=ConnectionResetError())
+        with self.assertRaises(ConnectionResetError):
+            apple.request("group", data={"data": []})
+        apple._request.assert_called_once()
+
+    def test_only_uploads_verified_exports(self):
+        with patch.object(delivery, "verify", side_effect=ValueError), patch.object(delivery.subprocess, "run") as run:
+            with self.assertRaises(ValueError):
+                delivery.upload(Mock(), Path("Folio.ipa"), "1.1.0", "37", Path("temp"))
+            run.assert_not_called()
