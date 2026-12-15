@@ -27,7 +27,12 @@ trap 'rm -rf "$stage"' EXIT
 printf '%s\n' "$FOLIO_UPDATE_PRIVATE_KEY" > "$stage/sparkle"
 unset FOLIO_UPDATE_PRIVATE_KEY
 
-bundle=$(scripts/build-macos preview-release)
+case "${1:-}" in
+  "") mode=preview-release ;;
+  --verify-only) mode=preview-check ;;
+  *) echo "Usage: scripts/package-macos-preview [--verify-only]" >&2; exit 1 ;;
+esac
+bundle=$(scripts/build-macos "$mode")
 test "$(lipo -archs "$bundle/Contents/MacOS/Folio")" = arm64
 test "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" = org.popomore.folio.preview
 scripts/check-quicklook "$bundle"

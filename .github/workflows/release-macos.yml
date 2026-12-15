@@ -73,7 +73,7 @@ jobs:
           echo "::add-mask::$seed"
           FOLIO_UPDATE_PUBLIC_KEY=$(printf '%s\n' "$seed" | xcrun swift scripts/macos-update-key.swift)
           export FOLIO_UPDATE_PUBLIC_KEY FOLIO_UPDATE_PRIVATE_KEY="$seed"
-          scripts/package-macos-preview
+          scripts/package-macos-preview --verify-only
   release:
     if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.publish-preview) }}
     needs: source
@@ -177,14 +177,18 @@ jobs:
         name: Install the pinned Rust toolchain
         run: rustup toolchain install --no-self-update
       - if: steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' && needs.source.outputs.channel == 'timestamp'
-        name: Build ad hoc preview and sign the Sparkle update
+        name: Sign the preview with Developer ID and production iCloud
         env:
+          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
+          FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
+          FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
           FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
           FOLIO_UPDATE_PUBLIC_KEY: ${{ vars.FOLIO_UPDATE_PUBLIC_KEY }}
-        run: scripts/package-macos-preview
+        run: bash scripts/sign-macos-release preview
       - if: steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' && needs.source.outputs.channel == 'stable'
         name: Import Developer ID and build notarized packages
         env:
+          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
           FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
           FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
           FOLIO_APPLE_NOTARY_KEY: ${{ secrets.FOLIO_APPLE_NOTARY_KEY }}

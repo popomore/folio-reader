@@ -11,6 +11,8 @@ case "${PLATFORM_NAME:?Run through the Folio Xcode target}:${CURRENT_ARCH:-arm64
   iphoneos:*) target=aarch64-apple-ios ;;
   *) echo "Unsupported iOS platform." >&2; exit 1 ;;
 esac
+: "${FOLIO_ICLOUD_ENVIRONMENT:?Set the CloudKit environment in the Folio target}"
+scripts/icloud-environment "ios:$CONFIGURATION" > /dev/null
 profile=debug
 build=(build --locked -p folio-bridge --no-default-features --target "$target")
 if [[ "${CONFIGURATION:-Debug}" == Release ]]; then
