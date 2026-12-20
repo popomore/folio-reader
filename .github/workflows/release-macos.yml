@@ -1,20 +1,28 @@
 name: Release Folio for macOS
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '!v*-*']
+  workflow_call:
+    inputs:
+      preview-tag: {type: string, required: true}
+      plan-sha256: {type: string, required: true}
+    secrets:
+      FOLIO_ICLOUD_PROFILE_BASE64: {required: false}
+      FOLIO_APPLE_CERTIFICATE: {required: false}
+      FOLIO_APPLE_CERTIFICATE_PASSWORD: {required: false}
+      FOLIO_UPDATE_PRIVATE_KEY: {required: false}
+      FOLIO_APPLE_NOTARY_KEY: {required: false}
+      FOLIO_APPLE_NOTARY_KEY_ID: {required: false}
+      FOLIO_APPLE_NOTARY_ISSUER: {required: false}
   workflow_dispatch:
     inputs:
       tag:
         description: Existing tag to verify. Leave empty when dispatching on a tag.
         type: string
-      publish-preview:
-        description: Publish the verified preview tag. Used by Folio CI.
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-') && format('folio-macos-preview-{0}', github.ref_name) || 'folio-macos-release' }}
+  group: ${{ inputs.preview-tag && format('folio-macos-preview-{0}', inputs.preview-tag) || 'folio-macos-release' }}
   cancel-in-progress: false
 jobs:
   source:
@@ -33,15 +41,16 @@ jobs:
       - name: Validate the release tag and source
         id: source
         env:
-          FOLIO_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+          FOLIO_TAG: ${{ inputs.preview-tag || (github.ref_type == 'tag' && github.ref_name || inputs.tag) }}
         run: scripts/validate-release-source "$FOLIO_TAG" >> "$GITHUB_OUTPUT"
-      - name: Restrict publication dispatch to the selected preview tag
-        if: inputs.publish-preview
+      - name: Verify the tested preview before accessing signing credentials
+        if: github.event_name == 'push' && github.ref_type == 'branch'
         env:
-          CHANNEL: ${{ steps.source.outputs.channel }}
-        run: test "$GITHUB_REF_TYPE" = tag && test "$CHANNEL" = timestamp
+          FOLIO_TAG: ${{ inputs.preview-tag }}
+          FOLIO_PLAN_SHA256: ${{ inputs.plan-sha256 }}
+        run: node scripts/semantic-release/verify-preview.mjs
   verification:
-    if: github.event_name == 'workflow_dispatch' && !inputs.publish-preview
+    if: github.event_name == 'workflow_dispatch'
     needs: source
     runs-on: xcode-27
     timeout-minutes: 20
@@ -75,7 +84,7 @@ jobs:
           export FOLIO_UPDATE_PUBLIC_KEY FOLIO_UPDATE_PRIVATE_KEY="$seed"
           scripts/package-macos-preview --verify-only
   release:
-    if: ${{ !github.event.repository.private && (github.event_name == 'push' || inputs.publish-preview) }}
+    if: ${{ !github.event.repository.private && github.event_name == 'push' && ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') || (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) }}
     needs: source
     environment: ${{ needs.source.outputs.channel == 'timestamp' && 'folio-macos-preview' || 'folio-macos-release' }}
     runs-on: xcode-27
@@ -99,6 +108,11 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Recheck the preview plan in the packaging checkout
+        if: needs.source.outputs.channel == 'timestamp'
+        env:
+          FOLIO_PLAN_SHA256: ${{ inputs.plan-sha256 }}
+        run: node scripts/semantic-release/verify-preview.mjs
       - name: Check public distribution and select assets
         id: distribution
         env:
