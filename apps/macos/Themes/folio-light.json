@@ -47,5 +47,9 @@
     "tag": "#1e5d38",
     "added": "#1e5d38",
     "removed": "#a61c2e"
+  },
+  "typography": {
+    "prose": "",
+    "code": ""
   }
 }

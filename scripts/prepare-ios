@@ -35,6 +35,7 @@ resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
 mkdir -p "$resources"
 cp .build/ios-resources/{reader,model-viewer,web-import}.js* "$resources/"
 cp apps/macos/Resources/{reader.css,page.js,model-viewer.html,model-viewer.css} "$resources/"
+ditto apps/macos/Resources/Fonts "$resources/Fonts"
 cp apps/ios/Resources/ThirdPartyNotices.txt "$resources/"
 ditto apps/macos/Themes "$resources/Themes"
 

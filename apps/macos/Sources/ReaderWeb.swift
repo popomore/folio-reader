@@ -1,7 +1,124 @@
 import AppKit
+import CoreText
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
+
+@MainActor
+enum InstalledFonts {
+    static let proseFamilies: [String] = {
+        NSFontManager.shared.availableFontFamilies
+            .filter { !$0.hasPrefix(".") }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }()
+
+    static let monoFamilies: [String] = {
+        let manager = NSFontManager.shared
+        return proseFamilies.filter { family in
+            guard let font = NSFont(name: family, size: 13)
+                ?? manager.font(withFamily: family, traits: [], weight: 5, size: 13) else { return false }
+            return font.isFixedPitch || font.fontDescriptor.symbolicTraits.contains(.monoSpace)
+        }
+    }()
+}
+
+@MainActor
+final class UserFontRegistry {
+    static let shared = UserFontRegistry()
+    private var filesByID: [String: URL] = [:]
+    private var idsByPath: [String: String] = [:]
+
+    struct ResolvedFonts {
+        let prose: String?
+        let code: String?
+        let css: String
+
+        var jsValue: [String: Any] {
+            var dict: [String: Any] = ["css": css]
+            if let prose { dict["prose"] = prose }
+            if let code { dict["code"] = code }
+            return dict
+        }
+    }
+
+    func fileURL(for id: String) -> URL? { filesByID[id] }
+
+    func resolve(proseFamily: String?, codeFamily: String?) -> ResolvedFonts {
+        var rules: [String] = []
+        let prose = proseFamily.flatMap { resolveFamily($0, alias: "FolioUserProse", fallback: "var(--body-font)", rules: &rules) }
+        let code = codeFamily.flatMap { resolveFamily($0, alias: "FolioUserCode", fallback: "var(--code-font)", rules: &rules) }
+        return ResolvedFonts(prose: prose, code: code, css: rules.joined(separator: "\n"))
+    }
+
+    private func resolveFamily(_ raw: String, alias: String, fallback: String, rules: inout [String]) -> String? {
+        let family = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !family.isEmpty else { return nil }
+        let escaped = family.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
+        let matches = (CTFontDescriptorCreateMatchingFontDescriptors(descriptor, nil) as? [CTFontDescriptor]) ?? []
+        var addedFace = false
+        var seenKey = Set<String>()
+        for match in matches {
+            guard let url = CTFontDescriptorCopyAttribute(match, kCTFontURLAttribute) as? URL else { continue }
+            let ext = url.pathExtension.lowercased()
+            guard let format = cssFormat(for: ext), !url.path.hasPrefix("/System/Library/Fonts/") else { continue }
+            let traits = CTFontDescriptorCopyAttribute(match, kCTFontTraitsAttribute) as? [CFString: Any] ?? [:]
+            let symbolic = (traits[kCTFontSymbolicTrait] as? UInt32).map(CTFontSymbolicTraits.init(rawValue:)) ?? []
+            let slant = (traits[kCTFontSlantTrait] as? Double) ?? 0
+            let isItalic = symbolic.contains(.traitItalic) || slant > 0.05
+            let weightTrait = (traits[kCTFontWeightTrait] as? Double) ?? 0
+            let weight = cssWeight(for: weightTrait)
+            let dedup = "\(weight)-\(isItalic ? "i" : "n")"
+            guard seenKey.insert(dedup).inserted else { continue }
+            let id = register(url: url)
+            rules.append("""
+                @font-face {
+                  font-family: "\(alias)";
+                  src: url("folio://reader/user-fonts/\(id)") format("\(format)");
+                  font-weight: \(weight);
+                  font-style: \(isItalic ? "italic" : "normal");
+                  font-display: swap;
+                }
+                """)
+            addedFace = true
+        }
+        if addedFace {
+            return "\"\(alias)\", \"\(escaped)\", \(fallback)"
+        }
+        return "\"\(escaped)\", \(fallback)"
+    }
+
+    private func register(url: URL) -> String {
+        if let existing = idsByPath[url.path] { return existing }
+        let ext = url.pathExtension.lowercased()
+        let id = "u\(filesByID.count).\(ext)"
+        idsByPath[url.path] = id
+        filesByID[id] = url
+        return id
+    }
+
+    private func cssFormat(for ext: String) -> String? {
+        switch ext {
+        case "woff2": "woff2"
+        case "woff": "woff"
+        case "ttf": "truetype"
+        case "otf": "opentype"
+        default: nil
+        }
+    }
+
+    private func cssWeight(for trait: Double) -> Int {
+        switch trait {
+        case ..<(-0.5): 200
+        case ..<(-0.2): 300
+        case ..<0.15: 400
+        case ..<0.32: 500
+        case ..<0.5: 600
+        case ..<0.7: 700
+        default: 800
+        }
+    }
+}
 
 struct ReaderWeb: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
@@ -104,12 +221,23 @@ struct ReaderWeb: NSViewRepresentable {
             }
         }
 
+        private func effectiveFonts(for appearance: Appearance) -> UserFontRegistry.ResolvedFonts {
+            let prose = appearance.proseFont.trimmingCharacters(in: .whitespacesAndNewlines)
+            let code = appearance.codeFont.trimmingCharacters(in: .whitespacesAndNewlines)
+            return UserFontRegistry.shared.resolve(
+                proseFamily: prose.isEmpty ? theme.typography.proseFont : prose,
+                codeFamily: code.isEmpty ? theme.typography.codeFont : code
+            )
+        }
+
         private func applyAppearance() {
             guard let appearance else { return }
-            view?.callAsyncJavaScript("window.folioAppearance(scheme, size, width, serif, colors)", arguments: [
+            let fonts = effectiveFonts(for: appearance)
+            view?.callAsyncJavaScript("window.folioAppearance(scheme, size, width, font, colors, fonts)", arguments: [
                 "scheme": webColorScheme, "size": appearance.size, "width": appearance.width,
-                "serif": appearance.serif,
+                "font": appearance.fontStyle.rawValue,
                 "colors": theme.readerVariables,
+                "fonts": fonts.jsValue,
             ], in: nil, in: .page)
         }
 
@@ -192,6 +320,24 @@ struct ReaderWeb: NSViewRepresentable {
                                                      withExtension: url.pathExtension)
                 else { throw URLError(.fileDoesNotExist) }
                 return (try Data(contentsOf: resource), url.pathExtension == "css" ? "text/css" : "text/javascript")
+            case ("reader", let p) where p.hasPrefix("/fonts/"):
+                let name = String(p.dropFirst("/fonts/".count))
+                guard !name.contains("/"), !name.contains(".."),
+                      let resource = Bundle.main.url(forResource: (name as NSString).deletingPathExtension,
+                                                     withExtension: (name as NSString).pathExtension,
+                                                     subdirectory: "Fonts")
+                else { throw URLError(.fileDoesNotExist) }
+                return (try Data(contentsOf: resource), "font/woff2")
+            case ("reader", let p) where p.hasPrefix("/user-fonts/"):
+                let id = String(p.dropFirst("/user-fonts/".count))
+                guard let file = UserFontRegistry.shared.fileURL(for: id) else { throw URLError(.fileDoesNotExist) }
+                let mime: String = switch file.pathExtension.lowercased() {
+                case "woff2": "font/woff2"
+                case "woff": "font/woff"
+                case "otf": "font/otf"
+                default: "font/ttf"
+                }
+                return (try Data(contentsOf: file), mime)
             case ("files", _):
                 let relative = String(url.path.dropFirst())
                 let extensions = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg"]
@@ -219,19 +365,27 @@ struct ReaderWeb: NSViewRepresentable {
                 .replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "\"", with: "&quot;")
             let a = appearance ?? Appearance()
+            let fonts = effectiveFonts(for: a)
+            let widthEm = a.width / 16.0
+            let proseScale = a.fontStyle == .editorial ? 1.06 : 1.0
+            var customFontDecls = ""
+            if let prose = fonts.prose { customFontDecls += "--custom-prose-font:\(prose);" }
+            if let code = fonts.code { customFontDecls += "--custom-code-font:\(code);" }
+            let userFontStyle = fonts.css.isEmpty ? "" : "<style id=\"folio-user-fonts\">\(fonts.css)</style>"
             let charts = html?.contains("language-mermaid") == true || html?.contains("language-vega-lite") == true
             let scripts = charts
                 ? "<script defer src=\"folio://reader/reader.js\"></script>"
                 : ""
             return """
             <!doctype html>
-            <html data-color-scheme="\(webColorScheme)" data-serif="\(a.serif)" style="--text-size:\(a.size)px;--reading-width:\(a.width)px;\(theme.readerDeclarations)">
+            <html data-color-scheme="\(webColorScheme)" data-font="\(a.fontStyle.rawValue)" data-serif="\(a.fontStyle.isSerif)" style="--text-size:\(a.size)px;--reading-width:\(widthEm * a.size * proseScale)px;\(theme.readerDeclarations)\(customFontDecls)">
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src folio://reader; style-src folio://reader 'unsafe-inline'; img-src folio://files; base-uri folio://files">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src folio://reader; style-src folio://reader 'unsafe-inline'; font-src folio://reader; img-src folio://files; base-uri folio://files">
             <base href="\(escapedBase)">
             <link rel="stylesheet" href="folio://reader/reader.css">
+            \(userFontStyle)
             <script defer src="folio://reader/page.js"></script>
             \(scripts)
             </head>

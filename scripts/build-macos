@@ -73,7 +73,7 @@ mkdir -p "$quicklook/Contents/"{MacOS,Resources}
 rustup run "$rust_version" cargo build --locked --release --target "$target" -p folio-bridge >&2
 npm ci --prefix renderer --ignore-scripts --no-audit --no-fund >&2
 npm run --prefix renderer build -- "$staged/Contents/Resources" >&2
-cp apps/macos/Resources/* "$staged/Contents/Resources/"
+ditto apps/macos/Resources "$staged/Contents/Resources"
 cp apps/macos/Info.plist "$staged/Contents/"
 cp apps/macos/QuickLook/Info.plist "$quicklook/Contents/"
 cp apps/macos/Resources/reader.css "$quicklook/Contents/Resources/"
