@@ -5,11 +5,11 @@ import XCTest
 @MainActor
 final class LibraryRevisionTests: XCTestCase {
     private var base: URL!
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("LibraryRevision-\(UUID())")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
     func testImportIsAnIndividualCopyAndRemovedEntriesStayRemovedWithoutDeletingBytes() async throws {
         let source = base.appendingPathComponent("note.md")

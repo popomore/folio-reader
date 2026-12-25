@@ -30,7 +30,7 @@ final class CoordinatedURLTests: XCTestCase {
         folder = try await WorkspaceIO.remember(root)
     }
 
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
     func testReadUsesTheFileMovedWhileCoordinationWaits() async throws {
         try Data("# Moved content".utf8).write(to: root.appendingPathComponent("old.md"))

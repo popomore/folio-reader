@@ -6,12 +6,12 @@ import XCTest
 final class WorkspaceTests: XCTestCase {
     private var base: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("FolioTests-\(UUID())")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
     func testCoordinatedReadSaveAndConflictPreserveOriginalBytes() async throws {
         let root = base.appendingPathComponent("Project")
