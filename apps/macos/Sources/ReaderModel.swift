@@ -39,6 +39,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published private(set) var document: Document?
     @Published private(set) var loading = false
     @Published private(set) var mode: ReaderMode = .reading
+    @Published private(set) var defaultSourceMode = false
     @Published var draft = "" {
         didSet { if mode == .split { renderDraft() } }
     }
@@ -52,6 +53,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var query = ""
 
     weak var web: ReaderWeb.Coordinator?
+    weak var sourceView: SourceTextView?
     var pendingFragment: String?
     var scrollOffset = 0.0
     @Published var cloudItem: CloudItem?
@@ -64,6 +66,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     private var readTask: Task<Void, Never>?
     private var draftTask: Task<Void, Never>?
     private var previewNeedsReload = false
+    private var lastPreferDefaultMode = true
     private var documentObserver: CloudFileObservation?
 
     init(location: FileLocation, readOnly: Bool = false, archiveDepth: Int = 0) {
@@ -74,9 +77,12 @@ final class ReaderTab: ObservableObject, Identifiable {
 
     var editing: Bool { mode != .reading }
     var dirty: Bool { editing && document?.source != draft }
+    var blocksUpdateRestart: Bool { loading || dirty || (editing && !defaultSourceMode) }
     var title: String { location.name }
     var findTarget: ReaderTab { bookChapter ?? self }
-    var canFind: Bool { bookChapter?.canFind ?? (mode != .source && preview != nil && previewError == nil) }
+    var canFind: Bool {
+        bookChapter?.canFind ?? (mode == .source ? document?.source != nil : (preview != nil && previewError == nil))
+    }
     var canEdit: Bool { !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
     var preview: Document.Preview? {
         if case .success(let preview) = draftPreview { return preview }
@@ -87,7 +93,21 @@ final class ReaderTab: ObservableObject, Identifiable {
         return nil
     }
 
+    static func defaultsToSource(path: String, kind: FileKind) -> Bool {
+        guard kind == .text else { return false }
+        let url = URL(fileURLWithPath: path)
+        let ext = url.pathExtension.lowercased()
+        if ext.isEmpty {
+            return !["readme", "license", "changelog"].contains(url.lastPathComponent.lowercased())
+        }
+        return !["txt", "text", "log"].contains(ext)
+    }
+
     func load() {
+        load(preferDefaultMode: lastPreferDefaultMode)
+    }
+
+    func load(preferDefaultMode: Bool) {
         documentObserver?.stop()
         documentObserver = nil
         readTask?.cancel()
@@ -99,6 +119,8 @@ final class ReaderTab: ObservableObject, Identifiable {
             }
         }
         mode = .reading
+        defaultSourceMode = false
+        lastPreferDefaultMode = preferDefaultMode
         clearDraftPreview()
         draft = ""
         document = nil
@@ -118,7 +140,16 @@ final class ReaderTab: ObservableObject, Identifiable {
             switch result {
             case .success(let document):
                 self.document = document
-                if document != nil { didOpen?() }
+                if let document {
+                    if preferDefaultMode, resumePosition == nil, pendingFragment == nil,
+                       canEdit, let source = document.source,
+                       Self.defaultsToSource(path: location.path, kind: document.kind) {
+                        draft = source
+                        defaultSourceMode = true
+                        mode = .source
+                    }
+                    didOpen?()
+                }
                 if document != nil, let item = cloudItem {
                     var position = readingPosition
                     position.path = location.path
@@ -133,7 +164,12 @@ final class ReaderTab: ObservableObject, Identifiable {
 
     func observedFileChanged(_ moved: URL?) {
         if moved != nil { self.error = "This document moved. Open it again from its folder." }
-        else if !editing { resumePosition = readingPosition; scrollOffset = 0; load() }
+        else if !editing {
+            let preserveDefault = loading && lastPreferDefaultMode
+            if !preserveDefault { resumePosition = readingPosition; scrollOffset = 0 }
+            load(preferDefaultMode: preserveDefault)
+        }
+        else if defaultSourceMode && !dirty { load(preferDefaultMode: true) }
         else {
             previewNeedsReload = true
             if dirty { self.error = "This document changed elsewhere. Save checks for conflicts before replacing it." }
@@ -148,12 +184,24 @@ final class ReaderTab: ObservableObject, Identifiable {
         }
         guard canEdit, let source = document?.source else { return }
         if !editing { draft = source }
+        defaultSourceMode = false
         self.mode = mode
         if mode == .split {
             renderDraft()
         } else {
             finding = false
             clearDraftPreview()
+        }
+    }
+
+    func startFind() {
+        if mode == .source, let editor = sourceView {
+            editor.window?.makeFirstResponder(editor)
+            let item = NSMenuItem()
+            item.tag = NSTextFinder.Action.showFindInterface.rawValue
+            editor.performFindPanelAction(item)
+        } else {
+            findTarget.finding = true
         }
     }
 
@@ -244,8 +292,9 @@ final class ReaderTab: ObservableObject, Identifiable {
             }
         }
         if reload || previewNeedsReload {
-            load()
+            load(preferDefaultMode: false)
         } else {
+            defaultSourceMode = false
             mode = .reading
             clearDraftPreview()
         }
@@ -319,7 +368,7 @@ final class ReaderModel: ObservableObject {
 
     var hasUpdateActivity: Bool {
         !activeMedia.isEmpty || openPanels > 0 ||
-            groups.values.contains { $0.tabs.contains { $0.editing || $0.loading } }
+            groups.values.contains { $0.tabs.contains { $0.blocksUpdateRestart } }
     }
 
     func setMediaActivity(_ id: UUID, active: Bool) {

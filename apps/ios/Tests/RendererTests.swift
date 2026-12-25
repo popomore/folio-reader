@@ -253,6 +253,137 @@ final class RendererTests: XCTestCase {
         XCTAssertEqual(probe.page, 2)
     }
 
+    func testMermaidDiagramOpensZoomsAndClosesFullscreenViewer() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioMermaidFullscreen-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = """
+        # Architecture
+
+        ```mermaid
+        flowchart LR
+            Client --> Gateway --> Worker
+        ```
+        """
+        try Data(source.utf8).write(to: root.appendingPathComponent("diagram.md"))
+        let folder = try await WorkspaceIO.remember(root)
+        let opened = try await WorkspaceIO.open(folder, path: "diagram.md")
+        let preview = try XCTUnwrap(opened.document.preview)
+        let reader = ReaderWeb(access: opened.access, path: "diagram.md", html: preview.html,
+                               size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
+        let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .light))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+
+        let web = try await waitForWebView(in: controller.view)
+        let rendered = try await waitForScript("""
+            document.readyState === 'complete' &&
+            document.querySelectorAll('.diagram.diagram-mermaid svg').length === 1 &&
+            document.querySelectorAll('.diagram-expand').length === 1
+            """, in: web)
+        XCTAssertTrue(rendered, "Mermaid diagram should render with a full-screen expand button.")
+        guard rendered else { return }
+
+        _ = try await web.evaluateJavaScript("document.querySelector('.diagram-expand').click()")
+        let openedFullscreen = try await waitForScript("""
+            document.documentElement.classList.contains('diagram-lightbox-open') &&
+            document.querySelectorAll('.diagram-lightbox .diagram-canvas > svg').length === 1
+            """, in: web)
+        XCTAssertTrue(openedFullscreen, "Clicking Full Screen must open the lightbox with the Mermaid SVG.")
+
+        let initialZoom = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox-zoom')?.textContent") as? String
+        _ = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox-btn[aria-label=\"Zoom in\"]').click()")
+        let zoomedIn = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox-zoom')?.textContent") as? String
+        XCTAssertNotEqual(initialZoom, zoomedIn, "Zoom in must update the fullscreen zoom level.")
+
+        let beforeSvgIdValue = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox .diagram-canvas > svg')?.id") as? String
+        let beforeSvgId = try XCTUnwrap(beforeSvgIdValue)
+        XCTAssertFalse(beforeSvgId.isEmpty, "Fullscreen Mermaid SVG must have a non-empty ID before theme redraw.")
+        _ = try await web.evaluateJavaScript("window.folioAppearance('dark', 17, 700, 'system', {})")
+        let refreshed = try await waitForScript("""
+            (() => {
+              const svg = document.querySelector('.diagram-lightbox .diagram-canvas > svg');
+              return document.documentElement.classList.contains('diagram-lightbox-open') &&
+                Boolean(svg?.id) &&
+                svg.id !== \(String(reflecting: beforeSvgId));
+            })()
+            """, in: web)
+        XCTAssertTrue(refreshed, "Color scheme changes must refresh the fullscreen Mermaid SVG while keeping the viewer open.")
+
+        _ = try await web.evaluateJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+        let closed = try await waitForScript("""
+            !document.documentElement.classList.contains('diagram-lightbox-open') &&
+            document.querySelector('.diagram-lightbox') === null
+            """, in: web)
+        XCTAssertTrue(closed, "Pressing Escape must close the fullscreen Mermaid lightbox.")
+    }
+
+    func testWideTableDoesNotInflateTextSizeOnIOS() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioWideTable-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = """
+        # Architecture
+
+        In the v2 architecture, tools converge into three clear layers.
+
+        | Layer | Module | Implementation | Notes |
+        | --- | --- | --- | --- |
+        | Built-in | `crates/tool` + `extension/tool-builtin` | Directly implements `core` `Read`/`Write`/`Edit` and orchestration (`Agent`/`Task`) | Keeps media tooling independent from the video gateway |
+        | Extension | `crates/tool-provider` | Implements `ToolProvider` with unified permissions (`SkillControl` / `AgentDirectory` / `MCP`) | Loaded dynamically without duplicating core model tools |
+        """
+        try Data(source.utf8).write(to: root.appendingPathComponent("table.md"))
+        let folder = try await WorkspaceIO.remember(root)
+        let opened = try await WorkspaceIO.open(folder, path: "table.md")
+        let preview = try XCTUnwrap(opened.document.preview)
+        let reader = ReaderWeb(access: opened.access, path: "table.md", html: preview.html,
+                               size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
+        let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .dark))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+
+        let web = try await waitForWebView(in: controller.view)
+        let ready = try await waitForScript("document.readyState === 'complete' && !!document.querySelector('table td')", in: web)
+        XCTAssertTrue(ready)
+        guard ready else { return }
+
+        let rawMetrics = try await web.evaluateJavaScript("""
+            (() => {
+              const p = document.querySelector('article > p');
+              const td = document.querySelector('table td');
+              const pRange = document.createRange();
+              pRange.selectNodeContents(p.firstChild);
+              const tdRange = document.createRange();
+              tdRange.selectNodeContents(td.firstChild);
+              return {
+                adjust: getComputedStyle(document.documentElement).webkitTextSizeAdjust,
+                pFont: parseFloat(getComputedStyle(p).fontSize),
+                tdFont: parseFloat(getComputedStyle(td).fontSize),
+                pRectHeight: pRange.getClientRects()[0]?.height || 0,
+                tdRectHeight: tdRange.getClientRects()[0]?.height || 0,
+                overflows: document.querySelector('table').scrollWidth > document.querySelector('table').clientWidth
+              };
+            })()
+            """)
+        let metrics = try XCTUnwrap(rawMetrics as? [String: Any])
+        XCTAssertEqual(metrics["adjust"] as? String, "100%")
+        XCTAssertEqual(metrics["overflows"] as? Bool, true)
+        let pFont = try XCTUnwrap(metrics["pFont"] as? Double)
+        let tdFont = try XCTUnwrap(metrics["tdFont"] as? Double)
+        let pRectHeight = try XCTUnwrap(metrics["pRectHeight"] as? Double)
+        let tdRectHeight = try XCTUnwrap(metrics["tdRectHeight"] as? Double)
+        XCTAssertLessThan(tdFont, pFont, "Table cells must stay smaller than surrounding body prose.")
+        XCTAssertLessThanOrEqual(tdRectHeight, pRectHeight, "iOS WebKit must not inflate glyph height in wide scrollable tables.")
+    }
+
     func testEveryBundledModelFormatRendersOfflineInIOSWebKit() async throws {
         let root = try TestProject.url.appendingPathComponent("3D Models")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

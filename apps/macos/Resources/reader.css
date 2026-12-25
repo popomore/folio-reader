@@ -83,6 +83,8 @@
 html {
   scroll-padding: 28px;
   background: var(--paper, Canvas);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -277,7 +279,8 @@ table {
   overflow: auto;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
-  font-size: 0.92em;
+  font-size: 0.875em;
+  line-height: 1.5;
 }
 body:has(> article > table) { container-type: inline-size; }
 article > table {
@@ -289,7 +292,7 @@ article > table {
   transform: translateX(min(var(--table-overhang), calc(var(--table-limit) / 2 - 50%)));
 }
 th, td {
-  padding: 9px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line-muted);
   text-align: left;
 }
@@ -310,5 +313,158 @@ tbody tr:nth-child(even) { background: color-mix(in srgb, var(--inset) 55%, tran
 
 .diagram { margin: 20px 0; padding: 14px 0; overflow-x: auto; }
 .diagram svg { max-width: 100%; height: auto; }
+.diagram-mermaid {
+  position: relative;
+  padding: 46px 16px 16px;
+  border: 1px solid var(--line-muted);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--inset) 48%, transparent);
+}
+.diagram-mermaid svg { display: block; margin-inline: auto; }
+.diagram-expand {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 11px;
+  min-height: 30px;
+  background: color-mix(in srgb, var(--paper, Canvas) 88%, transparent);
+  color: var(--ink, CanvasText);
+  font: 500 12px/1 var(--body-font);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  opacity: 0.72;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.diagram-mermaid:hover .diagram-expand,
+.diagram-mermaid:focus-within .diagram-expand,
+.diagram-expand:hover {
+  opacity: 1;
+  border-color: var(--link);
+}
+.diagram-expand:focus-visible,
+.diagram-lightbox-btn:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+html.diagram-lightbox-open,
+html.diagram-lightbox-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.diagram-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper, Canvas);
+  color: var(--ink, CanvasText);
+  font-family: var(--body-font);
+}
+.diagram-lightbox-bar {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.diagram-lightbox-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper, Canvas) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+.diagram-lightbox-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 11px;
+  background: transparent;
+  color: var(--ink, CanvasText);
+  font: 500 13px/1 var(--body-font);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.diagram-lightbox-btn:hover {
+  background: var(--inset);
+}
+.diagram-lightbox-zoom {
+  min-width: 54px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.diagram-lightbox-close {
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper, Canvas) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 0 15px;
+  font-weight: 600;
+}
+.diagram-lightbox-close:hover {
+  border-color: var(--link);
+  background: var(--inset);
+}
+.diagram-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.diagram-stage.is-dragging { cursor: grabbing; }
+.diagram-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.diagram-canvas > svg { display: block; }
+
+@media (hover: none), (pointer: coarse) {
+  .diagram-expand {
+    opacity: 0.92;
+    min-height: 36px;
+    padding: 8px 13px;
+    font-size: 13px;
+  }
+  .diagram-lightbox-btn {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 15px;
+  }
+  .diagram-lightbox-close { padding: 0 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .diagram-expand, .diagram-lightbox-btn { transition: none; }
+}
+@media print {
+  .diagram-expand, .diagram-lightbox { display: none !important; }
+}
 .diagram-error, .preview-note { color: var(--muted); font: 0.85em/1.55 var(--body-font); }
 [hidden] { display: none !important; }

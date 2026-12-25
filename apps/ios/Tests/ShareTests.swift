@@ -7,11 +7,11 @@ import XCTest
 @MainActor
 final class ShareTests: XCTestCase {
     private var base: URL!
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("ShareTests-\(UUID())")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
     func testProviderFilesRemainReadableAfterTheSourceIsGoneAndReceiptAcknowledgementIsIdempotent() async throws {
         let source = base.appendingPathComponent("Note.md")
@@ -129,9 +129,69 @@ final class ShareTests: XCTestCase {
         let unnamed = await SharePreview.load(provider)
         XCTAssertEqual(unnamed.title, "Web Link")
         XCTAssertEqual(unnamed.detail, url.absoluteString)
+        XCTAssertEqual(unnamed.url, url)
         let named = await SharePreview.load(provider, title: "公众号文章：阅读与同步 📖")
         XCTAssertEqual(named.title, "公众号文章：阅读与同步 📖")
         XCTAssertEqual(named.detail, url.absoluteString)
+        XCTAssertEqual(named.url, url)
+    }
+
+    func testExtractedArticlePreviewParsesMetadataAndSavesWithoutLinkPlaceholder() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/blog/batched"))
+        let markdown = """
+        # Batched Writes: A/B \\*Guide\\*
+
+        Source: <https://example.invalid/blog/batched>
+
+        Author: Jane Doe · 2026-05-04
+
+        First paragraph of the extracted article body.
+
+        Second paragraph with more offline notes.
+        """
+        let article = WebArticleImporter.parsePreview(markdown: markdown, source: url)
+        XCTAssertEqual(article.title, "Batched Writes: A/B *Guide*")
+        XCTAssertEqual(article.byline, "Jane Doe · 2026-05-04")
+        XCTAssertTrue(article.bodyPreview.hasPrefix("First paragraph of the extracted article body."))
+        XCTAssertEqual(article.source, url)
+
+        let authorOnly = WebArticleImporter.parsePreview(
+            markdown: "# Author Only\n\nSource: <https://example.invalid/a>\n\nAuthor: Jane Doe\n\nFirst body paragraph.\n",
+            source: url
+        )
+        XCTAssertEqual(authorOnly.byline, "Jane Doe")
+        XCTAssertEqual(authorOnly.bodyPreview, "First body paragraph.")
+
+        let noMetadata = WebArticleImporter.parsePreview(
+            markdown: "# Short Prose\n\nSource: <https://example.invalid/b>\n\nHello world\n\nSecond paragraph.\n",
+            source: url
+        )
+        XCTAssertNil(noMetadata.byline)
+        XCTAssertTrue(noMetadata.bodyPreview.hasPrefix("Hello world"))
+
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try ShareReceiver.saveExtractedArticle(article, into: stage)
+        let longCJKTitle = String(repeating: "文", count: 66) + "AB"
+        let longArticle = WebArticleImporter.ExtractedArticle(
+            title: longCJKTitle,
+            byline: nil,
+            source: url,
+            bodyPreview: "Body",
+            markdown: "# \(longCJKTitle)\n\nSource: <\(url.absoluteString)>\n\nBody\n",
+            characterCount: 4
+        )
+        try ShareReceiver.saveExtractedArticle(longArticle, into: stage)
+        try inbox.commit(stage)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(receipt.names.count, 2)
+        XCTAssertTrue(receipt.names.contains("Batched Writes_ A_B *Guide*.md"))
+        let longName = try XCTUnwrap(receipt.names.first { $0.hasPrefix("文") })
+        XCTAssertTrue(longName.hasSuffix(".md"), "Long UTF-8 title must keep the .md extension: \(longName)")
+        XCTAssertLessThanOrEqual(longName.utf8.count, 200)
+        let saved = inbox.files.appendingPathComponent(receipt.directory).appendingPathComponent("Batched Writes_ A_B *Guide*.md")
+        XCTAssertNil(WebArticleImporter.sharedURL(at: saved), "An extracted article must not be re-queued as an unclipped link.")
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), markdown)
     }
 
     func testTextWebLinksAndImagesUseTheSameDurableInbox() async throws {
@@ -154,5 +214,30 @@ final class ShareTests: XCTestCase {
         XCTAssertTrue(try String(contentsOf: root.appendingPathComponent("Shared Link.md"), encoding: .utf8).contains("<https://example.invalid/article>"))
         let photoName = try XCTUnwrap(receipt.names.first(where: { $0.hasPrefix("Photo.") }))
         XCTAssertNotNil(UIImage(contentsOfFile: root.appendingPathComponent(photoName).path))
+    }
+
+    func testVerificationRequiredShareSkipsRedundantBackgroundFetch() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let url = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/verify-example"))
+        try ShareReceiver.saveLink(url, into: stage)
+        try inbox.commit(stage, verificationRequired: true)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(receipt.verificationRequired, true)
+
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let received = try await store.receiveShares(in: inbox)
+        XCTAssertEqual(received?.count, 1)
+        let entry = try XCTUnwrap(store.looseFiles.first)
+        XCTAssertEqual(entry.webURL, url)
+        XCTAssertEqual(entry.clipState, "verification")
+        XCTAssertTrue(entry.clipError?.contains("verification") == true)
+
+        var fetchCount = 0
+        await store.processWebClips { _ in
+            fetchCount += 1
+            return "# Unexpected\n"
+        }
+        XCTAssertEqual(fetchCount, 0, "Verification-required links must not trigger a second background fetch.")
     }
 }

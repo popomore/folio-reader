@@ -99,6 +99,7 @@ struct EbookCheck {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         try await verifyReaderPermissions(root: root)
+        try await verifyCodeDefaultMode(root: root)
         try await verifyObservedEditing(root: root)
         let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 860, height: 680),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -189,6 +190,85 @@ struct EbookCheck {
                 try require(try String(contentsOf: file, encoding: .utf8) == changed, "The native reader did not save the editable fixture.")
             }
         }
+    }
+
+    @MainActor
+    static func verifyCodeDefaultMode(root: URL) async throws {
+        let cases: [(String, String, Bool, ReaderMode)] = [
+            ("sample.swift", "let answer = 42\n", false, .source),
+            ("config.json", "{\"ok\":true}\n", false, .source),
+            ("Makefile", "all:\n\t@echo ok\n", false, .source),
+            ("readonly.rs", "fn main() {}\n", true, .reading),
+            ("notes.txt", "Plain text note\n", false, .reading),
+            ("debug.log", "2026-12-25 OK\n", false, .reading),
+            ("README", "Plain readme\n", false, .reading),
+            ("guide.md", "# Guide\n", false, .reading),
+        ]
+        for (name, body, readOnly, expected) in cases {
+            let file = root.appendingPathComponent(name)
+            try Data(body.utf8).write(to: file)
+            let tab = ReaderTab(location: FileLocation(root: root, path: name), readOnly: readOnly)
+            tab.load()
+            let deadline = Date().addingTimeInterval(10)
+            while tab.loading, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            try require(!tab.loading && tab.document != nil, "Fixture \(name) failed to load.")
+            try require(tab.mode == expected, "Expected \(name) to open in \(expected), got \(tab.mode).")
+            try require(!tab.dirty, "Opening \(name) must not mark the tab dirty.")
+            if expected == .source {
+                try require(tab.canFind, "Default source mode for \(name) must keep Find available.")
+                try require(!tab.blocksUpdateRestart, "Untouched default source tab \(name) must not block update restart.")
+                if name == "sample.swift" {
+                    let external = "let answer = 99\n"
+                    try Data("let answer = 98\n".utf8).write(to: file)
+                    tab.observedFileChanged(nil)
+                    try Data(external.utf8).write(to: file)
+                    tab.observedFileChanged(nil)
+                    let obsDeadline = Date().addingTimeInterval(10)
+                    while tab.loading, Date() < obsDeadline { try await Task.sleep(for: .milliseconds(50)) }
+                    try require(!tab.loading && tab.mode == .source && tab.draft == external && !tab.dirty,
+                                "Clean default-source tab must refresh overlapping external changes while staying in source mode.")
+                    tab.draft = external + "// local draft\n"
+                    try Data("let answer = 100\n".utf8).write(to: file)
+                    tab.observedFileChanged(nil)
+                    try require(tab.draft == external + "// local draft\n" && tab.error != nil,
+                                "Dirty default-source tab must keep unsaved draft and warn on external changes.")
+                    tab.error = nil
+                    try Data(body.utf8).write(to: file)
+                    tab.load()
+                    let resetDeadline = Date().addingTimeInterval(10)
+                    while tab.loading, Date() < resetDeadline { try await Task.sleep(for: .milliseconds(50)) }
+                }
+                tab.draft = body + "// edited\n"
+                try require(tab.blocksUpdateRestart, "Dirty default source tab \(name) must block update restart.")
+                try require(tab.save(), "Saving default-source code file \(name) failed.")
+                try require(!tab.blocksUpdateRestart, "Saved default source tab \(name) must stop blocking update restart.")
+                tab.setMode(.reading)
+                let reloadDeadline = Date().addingTimeInterval(10)
+                while tab.loading, Date() < reloadDeadline { try await Task.sleep(for: .milliseconds(50)) }
+                try require(!tab.loading && tab.document != nil && tab.loadError == nil && tab.mode == .reading,
+                            "Explicitly switching \(name) to Reading must finish loading in Reading.")
+            }
+        }
+        let resumed = ReaderTab(location: FileLocation(root: root, path: "sample.swift"))
+        resumed.resumePosition = CloudPosition(path: "sample.swift", heading: nil, block: 1, progress: 0.5, page: nil, revision: nil)
+        resumed.load()
+        let resumeDeadline = Date().addingTimeInterval(10)
+        while resumed.loading, Date() < resumeDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        try require(!resumed.loading && resumed.document != nil && resumed.loadError == nil && resumed.mode == .reading,
+                    "A code file with a pending cloud continuation position must stay in Reading to restore it.")
+
+        let missingSwift = root.appendingPathComponent("retry-reading.swift")
+        let retryTab = ReaderTab(location: FileLocation(root: root, path: missingSwift.lastPathComponent))
+        retryTab.load(preferDefaultMode: false)
+        let failDeadline = Date().addingTimeInterval(10)
+        while retryTab.loading, Date() < failDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        try require(retryTab.loadError != nil, "Missing fixture should fail initial load.")
+        try Data("let retried = true\n".utf8).write(to: missingSwift)
+        retryTab.load()
+        let retryDeadline = Date().addingTimeInterval(10)
+        while retryTab.loading, Date() < retryDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        try require(!retryTab.loading && retryTab.document != nil && retryTab.mode == .reading,
+                    "Retrying a failed reading-mode load via Reload from Disk must preserve Reading mode.")
     }
 
     @MainActor

@@ -40,34 +40,83 @@ private struct PDFReader: View {
     }
 }
 
+private final class RestoringPDFView: PDFView {
+    var pendingPage: Int?
+    private var remainingAttempts = 6
+    private var retryScheduled = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil && pendingPage != nil {
+            setNeedsLayout()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        restorePendingPage()
+    }
+
+    func restorePendingPage() {
+        guard let index = pendingPage,
+              window != nil,
+              bounds.width > 0, bounds.height > 0,
+              let document,
+              document.pageCount > 0 else { return }
+        let clamped = min(max(0, index), document.pageCount - 1)
+        guard let page = document.page(at: clamped) else {
+            pendingPage = nil
+            return
+        }
+        go(to: page)
+        if let current = currentPage, document.index(for: current) == clamped {
+            pendingPage = nil
+            return
+        }
+        remainingAttempts -= 1
+        if remainingAttempts <= 0 {
+            pendingPage = nil
+            return
+        }
+        if !retryScheduled {
+            retryScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.retryScheduled = false
+                self.restorePendingPage()
+            }
+        }
+    }
+}
+
 private struct PDFCanvas: UIViewRepresentable {
     let document: PDFDocument
     let initialPosition: CloudPosition?
     let positionChanged: @MainActor @Sendable (CloudPosition) -> Void
     func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+    func makeUIView(context: Context) -> RestoringPDFView {
+        let view = RestoringPDFView()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.backgroundColor = .secondarySystemBackground
         view.document = document
         view.accessibilityIdentifier = "pdf-preview"
-        if let index = initialPosition?.page, let page = document.page(at: min(max(0, index), max(0, document.pageCount - 1))) {
-            view.go(to: page)
-        }
+        view.pendingPage = initialPosition?.page
         context.coordinator.observe(view, changed: positionChanged)
         return view
     }
-    func updateUIView(_ view: PDFView, context: Context) {}
-    static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) { coordinator.cancel() }
+    func updateUIView(_ view: RestoringPDFView, context: Context) {
+        if view.pendingPage != nil { view.setNeedsLayout() }
+    }
+    static func dismantleUIView(_ view: RestoringPDFView, coordinator: Coordinator) { coordinator.cancel() }
 
     @MainActor
     final class Coordinator {
         private var observer: (any NSObjectProtocol)?
-        func observe(_ view: PDFView, changed: @escaping @MainActor @Sendable (CloudPosition) -> Void) {
+        func observe(_ view: RestoringPDFView, changed: @escaping @MainActor @Sendable (CloudPosition) -> Void) {
             observer = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak view] _ in
                 MainActor.assumeIsolated {
-                    guard let view, let document = view.document, let page = view.currentPage else { return }
+                    guard let view, view.pendingPage == nil, let document = view.document, let page = view.currentPage else { return }
                     changed(CloudPosition(page: document.index(for: page)))
                 }
             }

@@ -5,11 +5,11 @@ import XCTest
 @MainActor
 final class ZIPTests: XCTestCase {
     private var base: URL!
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("ZIPTests-\(UUID())")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
     private func fixture(_ key: String) throws -> URL {
         let data = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(ZIPFixtures.data[key])))

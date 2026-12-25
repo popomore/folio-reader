@@ -8,17 +8,19 @@ struct FileSelection: Hashable, Identifiable, Sendable {
     let cloudItem: CloudItem?
     let position: CloudPosition?
     let readOnly: Bool
+    let openWebImport: Bool
     private let reader: SelectionSession
 
     @MainActor
     init(folder: SavedFolder, path: String, fragment: String? = nil, cloudItem: CloudItem? = nil, position: CloudPosition? = nil,
-         readOnly: Bool? = nil) {
+         readOnly: Bool? = nil, openWebImport: Bool = false) {
         self.folder = folder
         self.path = path
         self.fragment = fragment
         self.cloudItem = cloudItem
         self.position = position
         self.readOnly = readOnly ?? (cloudItem?.storage == .copy)
+        self.openWebImport = openWebImport
         reader = SelectionSession(item: cloudItem)
     }
 

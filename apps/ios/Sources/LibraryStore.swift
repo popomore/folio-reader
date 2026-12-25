@@ -35,7 +35,7 @@ final class LibraryStore {
     }
 
     private var state = State()
-    private var receivingShares = false
+    @ObservationIgnored private var receiveTask: Task<ReceivedFiles?, Error>?
     private var clipping = false
     let documents: URL
     let storage: URL
@@ -128,11 +128,16 @@ final class LibraryStore {
         persist()
     }
 
-    private func addLoose(_ folder: SavedFolder, path: String, webURL: URL? = nil, received: Date? = nil, destination: String? = nil) {
+    private func addLoose(_ folder: SavedFolder, path: String, webURL: URL? = nil, received: Date? = nil,
+                          destination: String? = nil, verificationRequired: Bool = false) {
         if state.loose == nil { state.loose = [] }
         guard !looseFiles.contains(where: { $0.folderID == folder.id && $0.path == path }) else { return }
-        state.loose?.append(LibraryLooseFile(folderID: folder.id, path: path, webURL: webURL, clipState: webURL == nil ? nil : "pending",
-                                             received: received, destination: destination))
+        let clipState = webURL == nil ? nil : (verificationRequired ? "verification" : "pending")
+        let clipError = (webURL != nil && verificationRequired)
+            ? "The link is saved. \(WebArticleImporter.Failure.verificationRequired.localizedDescription)"
+            : nil
+        state.loose?.append(LibraryLooseFile(folderID: folder.id, path: path, webURL: webURL, clipState: clipState,
+                                             clipError: clipError, received: received, destination: destination))
     }
 
     func importFiles(_ urls: [URL]) async throws -> SavedFolder {
@@ -151,25 +156,29 @@ final class LibraryStore {
     }
 
     func receiveShares(in inbox: ShareInbox) async throws -> ReceivedFiles? {
-        guard !receivingShares else { return nil }
-        receivingShares = true
-        defer { receivingShares = false }
-        let receipts = try inbox.pending()
-        guard let latest = receipts.last else { return nil }
-        let before = state
-        let folder = try await add(inbox.files, listed: false)
-        for receipt in receipts {
-            for name in receipt.names {
-                let path = "\(receipt.directory)/\(name)"
-                let url = WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(path))
-                addLoose(folder, path: path, webURL: url, received: receipt.created, destination: receipt.account)
+        if let receiveTask { return try await receiveTask.value }
+        let task = Task<ReceivedFiles?, Error> { @MainActor in
+            let receipts = try inbox.pending()
+            guard let latest = receipts.last else { return nil }
+            let before = state
+            let folder = try await add(inbox.files, listed: false)
+            for receipt in receipts {
+                for name in receipt.names {
+                    let path = "\(receipt.directory)/\(name)"
+                    let url = WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(path))
+                    addLoose(folder, path: path, webURL: url, received: receipt.created, destination: receipt.account,
+                             verificationRequired: receipt.verificationRequired == true)
+                }
             }
+            do { try saveState() }
+            catch { state = before; throw error }
+            // Payloads stay in the app group after their library entries are durable.
+            for receipt in receipts { try inbox.acknowledge(receipt) }
+            return ReceivedFiles(folder: folder, path: latest.directory, count: receipts.reduce(0) { $0 + $1.names.count })
         }
-        do { try saveState() }
-        catch { state = before; throw error }
-        // Payloads stay in the app group after their library entries are durable.
-        for receipt in receipts { try inbox.acknowledge(receipt) }
-        return ReceivedFiles(folder: folder, path: latest.directory, count: receipts.reduce(0) { $0 + $1.names.count })
+        receiveTask = task
+        defer { receiveTask = nil }
+        return try await task.value
     }
 
     var inboxFiles: [LibraryLooseFile] {

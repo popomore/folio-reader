@@ -4,6 +4,9 @@ import WebKit
 
 @MainActor @Observable
 final class WebImportPage: NSObject, WKNavigationDelegate {
+    private static let dataStoreID = UUID(uuidString: "7B1E4C5E-3B61-4F2A-9D8C-4E12F8A19C04")!
+    static let sessionDataStore = WKWebsiteDataStore(forIdentifier: dataStoreID)
+
     let source: URL
     let web: WKWebView
     private(set) var loading = false
@@ -11,11 +14,11 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
     private(set) var host: String
     var error: String?
 
-    init(source: URL) {
+    init(source: URL, dataStore: WKWebsiteDataStore = WebImportPage.sessionDataStore) {
         self.source = source
         host = source.host ?? "Web Page"
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = dataStore
         web = WKWebView(frame: .zero, configuration: configuration)
         web.accessibilityIdentifier = "web-import-page"
         super.init()

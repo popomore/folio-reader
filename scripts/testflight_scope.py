@@ -9,7 +9,7 @@ DIRECTORIES = (
 )
 FILES = {
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".node-version",
-    "scripts/prepare-ios", "scripts/icloud-environment", "scripts/archive-ios-testflight",
+    "scripts/prepare-ios", "scripts/prepare-ios-share", "scripts/icloud-environment", "scripts/archive-ios-testflight",
     "scripts/testflight_sign.py", "scripts/publish_testflight.py",
 }
 

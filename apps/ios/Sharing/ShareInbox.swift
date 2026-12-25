@@ -22,6 +22,7 @@ struct ShareInbox: Sendable {
         let names: [String]
         let created: Date
         var account: String?
+        var verificationRequired: Bool?
     }
 
     init(root: URL? = nil) throws {
@@ -39,7 +40,7 @@ struct ShareInbox: Sendable {
         return Stage(id: id, directory: directory)
     }
 
-    func commit(_ stage: Stage, account: String? = nil) throws {
+    func commit(_ stage: Stage, account: String? = nil, verificationRequired: Bool = false) throws {
         guard stage.directory.standardizedFileURL.path == root.appendingPathComponent("Share Staging/\(stage.id.uuidString)").standardizedFileURL.path else {
             throw Failure(message: "This share belongs to a different inbox.")
         }
@@ -68,7 +69,8 @@ struct ShareInbox: Sendable {
         let destination = files.appendingPathComponent(name)
         try FileManager.default.moveItem(at: stage.directory, to: destination)
         do {
-            let receipt = Receipt(id: stage.id, directory: name, names: names, created: Date(), account: account)
+            let receipt = Receipt(id: stage.id, directory: name, names: names, created: Date(),
+                                  account: account, verificationRequired: verificationRequired ? true : nil)
             try JSONEncoder().encode(receipt).write(to: queue.appendingPathComponent("\(stage.id.uuidString).json"),
                                                     options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
@@ -103,11 +105,11 @@ struct ShareInbox: Sendable {
         try FileManager.default.removeItem(at: queue.appendingPathComponent("\(receipt.id.uuidString).json"))
     }
 
-    static func name(_ proposed: String) -> String {
+    static func name(_ proposed: String, maxBytes: Int = 200) -> String {
         var result = ""
         for scalar in proposed.unicodeScalars {
             let part = "/\\:".unicodeScalars.contains(scalar) || CharacterSet.controlCharacters.contains(scalar) ? "_" : String(scalar)
-            guard result.utf8.count + part.utf8.count <= 200 else { break }
+            guard result.utf8.count + part.utf8.count <= maxBytes else { break }
             result += part
         }
         if result.isEmpty || result == "." || result == ".." || result.lowercased() == ".git" { return "Shared File" }
@@ -151,7 +153,7 @@ struct ShareInbox: Sendable {
 
         func text(_ text: String, name: String) throws {
             let data = Data(text.utf8)
-            guard data.count <= 1_024 * 1_024 else { throw Failure(message: "Shared text exceeds the 1 MiB limit.") }
+            guard data.count <= 4 * 1_024 * 1_024 else { throw Failure(message: "Shared text exceeds the 4 MiB limit.") }
             guard data.count <= (try remainingBytes()) else { throw Failure(message: "Shared files exceed the 512 MiB total limit.") }
             try data.write(to: target(name), options: .atomic)
         }

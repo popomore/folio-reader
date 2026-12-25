@@ -22,6 +22,12 @@ struct DocumentReader: View {
                       title: library.looseFiles.first { $0.folderID == selection.folder.id && $0.path == selection.path }?.title,
                       didOpen: didOpen, follow: follow)
             .id(selection.id)
+            .task(id: selection.id) {
+                guard selection.openWebImport,
+                      let clip = library.looseFiles.first(where: { $0.folderID == selection.folder.id && $0.path == selection.path }),
+                      clip.webURL != nil, clip.clipState != "saved" else { return }
+                openPage(clip)
+            }
             .onChange(of: library.looseFiles.first { $0.folderID == selection.folder.id && $0.path == selection.path }?.clipState) { _, state in
                 webImportError = nil
                 if state == "saved" {

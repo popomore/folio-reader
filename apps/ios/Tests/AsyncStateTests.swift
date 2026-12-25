@@ -27,12 +27,12 @@ private actor ControlledRead<Value: Sendable> {
 final class AsyncStateTests: XCTestCase {
     private var base: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("FolioAsync-\(UUID())")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     }
 
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
     func testFailedObservedInitializationRetriesAndRecoversTheDraft() async throws {
         let file = base.appendingPathComponent("note.md")

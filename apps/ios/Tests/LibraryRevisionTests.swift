@@ -1,15 +1,16 @@
 import Foundation
+import WebKit
 import XCTest
 @testable import Folio
 
 @MainActor
 final class LibraryRevisionTests: XCTestCase {
     private var base: URL!
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("LibraryRevision-\(UUID())")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
     func testImportIsAnIndividualCopyAndRemovedEntriesStayRemovedWithoutDeletingBytes() async throws {
         let source = base.appendingPathComponent("note.md")
@@ -144,7 +145,7 @@ final class LibraryRevisionTests: XCTestCase {
 
     func testWebExtractionPreservesContentAndSourceWithoutRunningPageScripts() async throws {
         let paragraphs = (1...8).map { "<p>Paragraph \($0). This article describes reading documents across your personal devices, preserving the original source and keeping a readable offline copy.</p>" }.joined()
-        let html = "<html><head><title>Offline Article</title><script>document.title='ATTACK'</script></head><body><nav>Menu</nav><article><h1>Offline Article</h1>\(paragraphs)<p><a href='/related'>Related article</a><a href='javascript:alert(1)'>Unsafe</a></p><img src='https://example.invalid/tracker.png'></article></body></html>"
+        let html = "<html><head><title>Offline Article</title><script>document.title='ATTACK'</script></head><body><nav>Menu</nav><article><h1>Offline Article</h1>\(paragraphs)<p>Read the <a href='/related'>Related article</a> or <a href='javascript:alert(1)'>Unsafe</a> link.</p><img src='https://example.invalid/tracker.png'></article></body></html>"
         let markdown = try await WebArticleImporter.extract(html: html, source: URL(string: "https://example.invalid/article")!)
         XCTAssertTrue(markdown.contains("Offline Article"))
         XCTAssertTrue(markdown.contains("Paragraph 8"))
@@ -206,7 +207,9 @@ final class LibraryRevisionTests: XCTestCase {
         page.web.loadHTMLString("<title>Visible Article</title><article><h1>Visible Article</h1><div id='content'></div></article><script>document.getElementById('content').innerHTML=\(String(reflecting: paragraphs));</script>", baseURL: documentURL)
         for _ in 0..<250 where !page.hasPage { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(page.hasPage)
-        XCTAssertTrue(page.web.configuration.websiteDataStore.isPersistent == false)
+        XCTAssertTrue(page.web.configuration.websiteDataStore.isPersistent)
+        XCTAssertTrue(page.web.configuration.websiteDataStore === WebImportPage.sessionDataStore)
+        XCTAssertTrue(page.web.configuration.websiteDataStore !== WKWebsiteDataStore.default())
         let markdown = try await page.article()
         XCTAssertTrue(markdown.contains("Visible Article"))
         XCTAssertTrue(markdown.contains("Paragraph 8"))

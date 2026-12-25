@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+mkdir -p .build/ios-resources
+resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+python3 - "$PWD" "$resources" web-import.js <<'PY'
+import fcntl, hashlib, pathlib, shutil, subprocess, sys
+
+root = pathlib.Path(sys.argv[1])
+resources = pathlib.Path(sys.argv[2])
+files = sys.argv[3:]
+staging = root / ".build/ios-resources"
+staging.mkdir(parents=True, exist_ok=True)
+with open(staging / ".lock", "w") as lock_file:
+    fcntl.flock(lock_file, fcntl.LOCK_EX)
+    lock = hashlib.sha256((root / "renderer/package-lock.json").read_bytes()).hexdigest()
+    stamp = staging / "renderer-lock"
+    if not (root / "renderer/node_modules").is_dir() or not stamp.is_file() or stamp.read_text().strip() != lock:
+        subprocess.run(["npm", "ci", "--prefix", "renderer", "--ignore-scripts", "--no-audit", "--no-fund"], check=True)
+        stamp.write_text(lock + "\n")
+    subprocess.run(["npm", "run", "--prefix", "renderer", "build", "--", str(staging)], check=True)
+    resources.mkdir(parents=True, exist_ok=True)
+    for name in files:
+        shutil.copy2(staging / name, resources / name)
+PY
+cp apps/ios/Resources/ThirdPartyNotices.txt "$resources/"
