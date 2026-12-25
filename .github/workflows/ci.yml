@@ -215,10 +215,11 @@ jobs:
     name: iOS
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.ci), 'ios')
-    runs-on: xcode-27
+    # Work around actions/runner-images#15553 where booted simulators pin xcode-27 at load 400+.
+    runs-on: macos-26
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -229,18 +230,16 @@ jobs:
           package-manager-cache: false
       - name: Install the pinned iOS Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - name: Boot the simulator and compile for device
+      - name: Compile for device
         timeout-minutes: 25
-        run: |
-          scripts/check-ios --boot-only &
-          simulator_boot=$!
-          scripts/build-ios device
-          wait "$simulator_boot"
+        run: scripts/build-ios device
       - name: Build for simulator and verify coordinated files and native renderers
         timeout-minutes: 25
         env:
           FOLIO_IOS_RESULT_BUNDLE: ${{ runner.temp }}/Folio-iOS-Native-${{ github.run_id }}-${{ github.run_attempt }}.xcresult
-        run: scripts/check-ios -only-testing:FolioTests
+        run: |
+          trap 'xcrun simctl shutdown all >/dev/null 2>&1 || true' EXIT
+          scripts/check-ios -only-testing:FolioTests
       - name: Retain iOS native test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
