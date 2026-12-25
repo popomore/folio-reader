@@ -219,12 +219,14 @@ struct EbookCheck {
                 try require(!tab.blocksUpdateRestart, "Untouched default source tab \(name) must not block update restart.")
                 if name == "sample.swift" {
                     let external = "let answer = 99\n"
+                    try Data("let answer = 98\n".utf8).write(to: file)
+                    tab.observedFileChanged(nil)
                     try Data(external.utf8).write(to: file)
                     tab.observedFileChanged(nil)
                     let obsDeadline = Date().addingTimeInterval(10)
                     while tab.loading, Date() < obsDeadline { try await Task.sleep(for: .milliseconds(50)) }
                     try require(!tab.loading && tab.mode == .source && tab.draft == external && !tab.dirty,
-                                "Clean default-source tab must refresh external changes while staying in source mode.")
+                                "Clean default-source tab must refresh overlapping external changes while staying in source mode.")
                     tab.draft = external + "// local draft\n"
                     try Data("let answer = 100\n".utf8).write(to: file)
                     tab.observedFileChanged(nil)
