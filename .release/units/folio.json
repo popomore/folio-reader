@@ -4,7 +4,9 @@
   "type": "assets",
   "branch": "main",
   "tag_prefix": "v",
+  "flow": "channels",
   "auto_on_main": true,
+  "auto_on_release": false,
   "base_version": "0.1.1",
   "paths": [
     ".github/workflows/ci.yml",
