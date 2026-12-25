@@ -256,6 +256,19 @@ struct EbookCheck {
         while resumed.loading, Date() < resumeDeadline { try await Task.sleep(for: .milliseconds(50)) }
         try require(!resumed.loading && resumed.document != nil && resumed.loadError == nil && resumed.mode == .reading,
                     "A code file with a pending cloud continuation position must stay in Reading to restore it.")
+
+        let missingSwift = root.appendingPathComponent("retry-reading.swift")
+        let retryTab = ReaderTab(location: FileLocation(root: root, path: missingSwift.lastPathComponent))
+        retryTab.load(preferDefaultMode: false)
+        let failDeadline = Date().addingTimeInterval(10)
+        while retryTab.loading, Date() < failDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        try require(retryTab.loadError != nil, "Missing fixture should fail initial load.")
+        try Data("let retried = true\n".utf8).write(to: missingSwift)
+        retryTab.load()
+        let retryDeadline = Date().addingTimeInterval(10)
+        while retryTab.loading, Date() < retryDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        try require(!retryTab.loading && retryTab.document != nil && retryTab.mode == .reading,
+                    "Retrying a failed reading-mode load via Reload from Disk must preserve Reading mode.")
     }
 
     @MainActor

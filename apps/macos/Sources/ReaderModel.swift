@@ -66,7 +66,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     private var readTask: Task<Void, Never>?
     private var draftTask: Task<Void, Never>?
     private var previewNeedsReload = false
-    private var pendingPreferDefaultMode = false
+    private var lastPreferDefaultMode = true
     private var documentObserver: CloudFileObservation?
 
     init(location: FileLocation, readOnly: Bool = false, archiveDepth: Int = 0) {
@@ -104,7 +104,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     }
 
     func load() {
-        load(preferDefaultMode: true)
+        load(preferDefaultMode: lastPreferDefaultMode)
     }
 
     func load(preferDefaultMode: Bool) {
@@ -120,7 +120,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         }
         mode = .reading
         defaultSourceMode = false
-        pendingPreferDefaultMode = preferDefaultMode
+        lastPreferDefaultMode = preferDefaultMode
         clearDraftPreview()
         draft = ""
         document = nil
@@ -137,7 +137,6 @@ final class ReaderTab: ObservableObject, Identifiable {
             }.value
             guard !Task.isCancelled, let self else { return }
             loading = false
-            pendingPreferDefaultMode = false
             switch result {
             case .success(let document):
                 self.document = document
@@ -166,7 +165,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     func observedFileChanged(_ moved: URL?) {
         if moved != nil { self.error = "This document moved. Open it again from its folder." }
         else if !editing {
-            let preserveDefault = loading && pendingPreferDefaultMode
+            let preserveDefault = loading && lastPreferDefaultMode
             if !preserveDefault { resumePosition = readingPosition; scrollOffset = 0 }
             load(preferDefaultMode: preserveDefault)
         }
