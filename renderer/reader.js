@@ -31,21 +31,27 @@ async function diagrams(current) {
   });
   for (const [index, chart] of original.entries()) {
     if (current !== generation) return;
-    const old = document.getElementById(`figure-${index}`);
-    if (old) old.remove();
-    views.get(index)?.finalize();
-    views.delete(index);
-    const figure = document.createElement("figure");
-    figure.className = "diagram";
-    figure.id = `figure-${index}`;
-    chart.pre.before(figure);
-    chart.pre.hidden = true;
+    const mountFigure = () => {
+      const old = document.getElementById(`figure-${index}`);
+      if (old) old.remove();
+      views.get(index)?.finalize();
+      views.delete(index);
+      const figure = document.createElement("figure");
+      figure.className = "diagram";
+      figure.id = `figure-${index}`;
+      chart.pre.before(figure);
+      chart.pre.hidden = true;
+      return figure;
+    };
+    let figure = null;
     try {
       if (chart.mermaid) {
         const { svg } = await mermaid.render(
           `diagram-${current}-${index}`,
           mermaidSource(chart.source),
         );
+        if (current !== generation) return;
+        figure = mountFigure();
         figure.classList.add("diagram-mermaid");
         figure.innerHTML = svg;
         const expandButton = attachMermaidExpand(figure, index, fullscreen);
@@ -53,6 +59,7 @@ async function diagrams(current) {
           fullscreen.refresh(index, figure.querySelector("svg"), expandButton);
         }
       } else {
+        figure = mountFigure();
         const spec = chartSpec(chart.source);
         const style = getComputedStyle(article);
         const ink = style.color;
@@ -92,6 +99,7 @@ async function diagrams(current) {
       }
     } catch (error) {
       if (fullscreen.activeIndex === index) fullscreen.close();
+      if (!figure) figure = mountFigure();
       figure.replaceChildren();
       figure.classList.remove("diagram-mermaid");
       figure.classList.add("diagram-error");

@@ -204,7 +204,7 @@ export function createMermaidFullscreen() {
     const { width, height, padding } = stageMetrics();
     const fitted = fitDiagramScale(diagramSize.width, diagramSize.height, width, height, padding);
     minScale = Math.min(MIN_SCALE, fitted);
-    if (Math.abs(state.scale - fitted) > 0.08) {
+    if (Math.abs(state.scale - fitted) > fitted * 0.02) {
       fitToStage();
       return;
     }
