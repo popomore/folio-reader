@@ -311,8 +311,3 @@ jobs:
     with:
       preview-tag: ${{ needs.tag.outputs.tag }}
       plan-sha256: ${{ needs.tag.outputs.plan-sha256 }}
-    secrets:
-      FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
-      FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
-      FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
-      FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
