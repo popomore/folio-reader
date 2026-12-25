@@ -322,6 +322,68 @@ final class RendererTests: XCTestCase {
         XCTAssertTrue(closed, "Pressing Escape must close the fullscreen Mermaid lightbox.")
     }
 
+    func testWideTableDoesNotInflateTextSizeOnIOS() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioWideTable-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = """
+        # Architecture
+
+        In the v2 architecture, tools converge into three clear layers.
+
+        | Layer | Module | Implementation | Notes |
+        | --- | --- | --- | --- |
+        | Built-in | `crates/tool` + `extension/tool-builtin` | Directly implements `core` `Read`/`Write`/`Edit` and orchestration (`Agent`/`Task`) | Keeps media tooling independent from the video gateway |
+        | Extension | `crates/tool-provider` | Implements `ToolProvider` with unified permissions (`SkillControl` / `AgentDirectory` / `MCP`) | Loaded dynamically without duplicating core model tools |
+        """
+        try Data(source.utf8).write(to: root.appendingPathComponent("table.md"))
+        let folder = try await WorkspaceIO.remember(root)
+        let opened = try await WorkspaceIO.open(folder, path: "table.md")
+        let preview = try XCTUnwrap(opened.document.preview)
+        let reader = ReaderWeb(access: opened.access, path: "table.md", html: preview.html,
+                               size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
+        let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .dark))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+
+        let web = try await waitForWebView(in: controller.view)
+        let ready = try await waitForScript("document.readyState === 'complete' && !!document.querySelector('table td')", in: web)
+        XCTAssertTrue(ready)
+        guard ready else { return }
+
+        let rawMetrics = try await web.evaluateJavaScript("""
+            (() => {
+              const p = document.querySelector('article > p');
+              const td = document.querySelector('table td');
+              const pRange = document.createRange();
+              pRange.selectNodeContents(p.firstChild);
+              const tdRange = document.createRange();
+              tdRange.selectNodeContents(td.firstChild);
+              return {
+                adjust: getComputedStyle(document.documentElement).webkitTextSizeAdjust,
+                pFont: parseFloat(getComputedStyle(p).fontSize),
+                tdFont: parseFloat(getComputedStyle(td).fontSize),
+                pRectHeight: pRange.getClientRects()[0]?.height || 0,
+                tdRectHeight: tdRange.getClientRects()[0]?.height || 0,
+                overflows: document.querySelector('table').scrollWidth > document.querySelector('table').clientWidth
+              };
+            })()
+            """)
+        let metrics = try XCTUnwrap(rawMetrics as? [String: Any])
+        XCTAssertEqual(metrics["adjust"] as? String, "100%")
+        XCTAssertEqual(metrics["overflows"] as? Bool, true)
+        let pFont = try XCTUnwrap(metrics["pFont"] as? Double)
+        let tdFont = try XCTUnwrap(metrics["tdFont"] as? Double)
+        let pRectHeight = try XCTUnwrap(metrics["pRectHeight"] as? Double)
+        let tdRectHeight = try XCTUnwrap(metrics["tdRectHeight"] as? Double)
+        XCTAssertLessThan(tdFont, pFont, "Table cells must stay smaller than surrounding body prose.")
+        XCTAssertLessThanOrEqual(tdRectHeight, pRectHeight, "iOS WebKit must not inflate glyph height in wide scrollable tables.")
+    }
+
     func testEveryBundledModelFormatRendersOfflineInIOSWebKit() async throws {
         let root = try TestProject.url.appendingPathComponent("3D Models")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

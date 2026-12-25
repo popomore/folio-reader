@@ -83,6 +83,8 @@
 html {
   scroll-padding: 28px;
   background: var(--paper, Canvas);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -277,7 +279,8 @@ table {
   overflow: auto;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
-  font-size: 0.92em;
+  font-size: 0.875em;
+  line-height: 1.5;
 }
 body:has(> article > table) { container-type: inline-size; }
 article > table {
@@ -289,7 +292,7 @@ article > table {
   transform: translateX(min(var(--table-overhang), calc(var(--table-limit) / 2 - 50%)));
 }
 th, td {
-  padding: 9px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line-muted);
   text-align: left;
 }
