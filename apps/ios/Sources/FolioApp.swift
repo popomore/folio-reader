@@ -6,14 +6,20 @@ final class ReaderPreferences {
     private let defaults: UserDefaults
     var appearance: String { didSet { defaults.set(appearance, forKey: "appearance") } }
     var scale: Double { didSet { defaults.set(scale, forKey: "readingScale") } }
-    var serif: Bool { didSet { defaults.set(serif, forKey: "serif") } }
+    var fontStyle: ReaderFontStyle {
+        didSet {
+            defaults.set(fontStyle.rawValue, forKey: "readingFontStyle")
+            defaults.set(fontStyle.isSerif, forKey: "serif")
+        }
+    }
     var colorScheme: ColorScheme? { appearance == "light" ? .light : appearance == "dark" ? .dark : nil }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = defaults.string(forKey: "appearance") ?? "system"
         scale = defaults.object(forKey: "readingScale") as? Double ?? 1
-        serif = defaults.bool(forKey: "serif")
+        fontStyle = ReaderFontStyle.resolve(stored: defaults.string(forKey: "readingFontStyle"),
+                                            legacySerif: defaults.bool(forKey: "serif"))
     }
 }
 
@@ -126,7 +132,7 @@ struct ReadingSettings: View {
                 }
                 .listRowBackground(FolioPalette.paper)
                 Section("Reading") {
-                    FolioTypographyPreview(size: 16 * preferences.scale, serif: preferences.serif)
+                    FolioTypographyPreview(size: 16 * preferences.scale, style: preferences.fontStyle)
                         .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                     Picker("Text Size", selection: $preferences.scale) {
                         Text("Small").tag(0.9)
@@ -134,7 +140,12 @@ struct ReadingSettings: View {
                         Text("Large").tag(1.15)
                         Text("Extra Large").tag(1.3)
                     }
-                    Toggle("Serif Font", isOn: $preferences.serif)
+                    Picker("Style", selection: $preferences.fontStyle) {
+                        ForEach(ReaderFontStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .accessibilityIdentifier("reading-style-picker")
                     Text("Text also follows your device's Dynamic Type setting.")
                         .font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
                 }

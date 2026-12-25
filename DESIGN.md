@@ -16,9 +16,13 @@ precedence over hard-coded colors for accessibility and system integration.
 ## Typography
 
 Use the system font and Dynamic Type for navigation and controls. Render prose at
-17 points before Dynamic Type and reader-size adjustments, with a maximum width
-of 700 points. Source uses a system monospaced font. An optional serif reading
-setting follows the existing reader's New York/Georgia font stack.
+16 points on macOS and 17 points on iOS before Dynamic Type and reader-size
+adjustments, with reading width scaling proportionally to text size from a 700-point
+standard measure at 16 points. Source uses a system monospaced font. Provide three
+built-in reading styles — Default (SF Pro / PingFang SC with SF Mono), Editorial
+(Newsreader / New York / Songti SC with IBM Plex Mono), and Quattro (iA Writer
+Quattro with SF Mono) — plus optional independent prose and code font overrides in
+macOS settings and theme files.
 
 ## Navigation and layout
 

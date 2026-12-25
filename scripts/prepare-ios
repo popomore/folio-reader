@@ -48,6 +48,7 @@ with open(staging / ".lock", "w") as lock_file:
             shutil.copy2(match, resources / match.name)
 PY
 cp apps/macos/Resources/{reader.css,page.js,model-viewer.html,model-viewer.css} "$resources/"
+ditto apps/macos/Resources/Fonts "$resources/Fonts"
 cp apps/ios/Resources/ThirdPartyNotices.txt "$resources/"
 ditto apps/macos/Themes "$resources/Themes"
 

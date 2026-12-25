@@ -147,7 +147,7 @@ private struct ReaderContent: View {
             } else if let opened = session.opened {
                 if let preview = opened.document.preview {
                     ReaderWeb(access: opened.access, path: session.path, html: preview.html,
-                              size: Double(textSize) * preferences.scale, serif: preferences.serif,
+                              size: Double(textSize) * preferences.scale, fontStyle: preferences.fontStyle,
                               heading: heading, error: $session.error, follow: follow,
                               initialPosition: session.readingPosition,
                               revision: session.revision, positionChanged: updatePosition)

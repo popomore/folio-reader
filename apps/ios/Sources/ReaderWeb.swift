@@ -12,7 +12,7 @@ struct ReaderWeb: UIViewRepresentable {
     let path: String
     let html: String
     let size: Double
-    let serif: Bool
+    let fontStyle: ReaderFontStyle
     let heading: HeadingTarget?
     @Binding var error: String?
     let follow: (String, String?) -> Void
@@ -86,11 +86,11 @@ struct ReaderWeb: UIViewRepresentable {
         }
 
         private func appearance(in view: WKWebView) {
-            let next = "\(scheme)/\(owner.size)/\(owner.serif)"
+            let next = "\(scheme)/\(owner.size)/\(owner.fontStyle.rawValue)"
             guard style != next else { return }
             style = next
-            view.callAsyncJavaScript("window.folioAppearance(scheme, size, 700, serif, colors)", arguments: [
-                "scheme": scheme, "size": owner.size, "serif": owner.serif, "colors": theme.readerVariables
+            view.callAsyncJavaScript("window.folioAppearance(scheme, size, 700, font, colors)", arguments: [
+                "scheme": scheme, "size": owner.size, "font": owner.fontStyle.rawValue, "colors": theme.readerVariables
             ], in: nil, in: .page)
         }
 
@@ -184,6 +184,15 @@ struct ReaderWeb: UIViewRepresentable {
                 let data = try await Task.detached { try Data(contentsOf: file) }.value
                 return (data, url.pathExtension == "css" ? "text/css" : "text/javascript")
             }
+            if url.host == "reader", url.path.hasPrefix("/fonts/") {
+                let name = String(url.path.dropFirst("/fonts/".count))
+                guard !name.contains("/"), !name.contains(".."),
+                      let file = Bundle.main.url(forResource: (name as NSString).deletingPathExtension,
+                                                 withExtension: (name as NSString).pathExtension,
+                                                 subdirectory: "Fonts") else { throw URLError(.fileDoesNotExist) }
+                let data = try await Task.detached { try Data(contentsOf: file) }.value
+                return (data, "font/woff2")
+            }
             if url.host == "files" {
                 let access = owner.access
                 return try await Task.detached { try WorkspaceIO.image(String(url.path.dropFirst()), access: access) }.value
@@ -199,14 +208,16 @@ struct ReaderWeb: UIViewRepresentable {
             base.path = folder.isEmpty ? "/" : "/\(folder)/"
             let escapedBase = (base.url?.absoluteString ?? "folio://files/")
                 .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
+            let widthEm = 700.0 / 16.0
+            let proseScale = owner.fontStyle == .editorial ? 1.06 : 1.0
             let charts = owner.html.contains("language-mermaid") || owner.html.contains("language-vega-lite")
             return """
             <!doctype html>
-            <html data-color-scheme="\(scheme)" data-serif="\(owner.serif)" style="--text-size:\(owner.size)px;--reading-width:700px;\(theme.readerDeclarations)">
+            <html data-color-scheme="\(scheme)" data-font="\(owner.fontStyle.rawValue)" data-serif="\(owner.fontStyle.isSerif)" style="--text-size:\(owner.size)px;--reading-width:\(widthEm * owner.size * proseScale)px;\(theme.readerDeclarations)">
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src folio://reader; style-src folio://reader 'unsafe-inline'; img-src folio://files; base-uri folio://files">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src folio://reader; style-src folio://reader 'unsafe-inline'; font-src folio://reader; img-src folio://files; base-uri folio://files">
             <base href="\(escapedBase)">
             <link rel="stylesheet" href="folio://reader/reader.css">
             <script defer src="folio://reader/page.js"></script>

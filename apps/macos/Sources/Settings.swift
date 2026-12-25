@@ -18,14 +18,19 @@ struct Appearance: Equatable {
     var workspace: WorkspaceAppearance = .system
     var size = 16.0
     var width = 700.0
-    var serif = false
+    var fontStyle: ReaderFontStyle = .system
+    var proseFont = ""
+    var codeFont = ""
 
     init() {
         let defaults = UserDefaults.standard
         workspace = WorkspaceAppearance(rawValue: defaults.string(forKey: "workspaceAppearance") ?? "") ?? .system
         size = min(30, max(13, defaults.object(forKey: "textSize") as? Double ?? size))
         width = defaults.object(forKey: "readerWidth") as? Double ?? width
-        serif = defaults.object(forKey: "serif") as? Bool ?? serif
+        fontStyle = ReaderFontStyle.resolve(stored: defaults.string(forKey: "readingFontStyle"),
+                                            legacySerif: defaults.bool(forKey: "serif"))
+        proseFont = defaults.string(forKey: "proseFont") ?? ""
+        codeFont = defaults.string(forKey: "codeFont") ?? ""
     }
 
     func persist() {
@@ -33,7 +38,10 @@ struct Appearance: Equatable {
         defaults.set(workspace.rawValue, forKey: "workspaceAppearance")
         defaults.set(size, forKey: "textSize")
         defaults.set(width, forKey: "readerWidth")
-        defaults.set(serif, forKey: "serif")
+        defaults.set(fontStyle.rawValue, forKey: "readingFontStyle")
+        defaults.set(fontStyle.isSerif, forKey: "serif")
+        defaults.set(proseFont, forKey: "proseFont")
+        defaults.set(codeFont, forKey: "codeFont")
     }
 }
 
@@ -109,11 +117,30 @@ struct ReaderSettings: View {
                 .padding(.vertical, 4)
             }
             Section("Reading") {
-                FolioTypographyPreview(size: model.appearance.size, serif: model.appearance.serif)
+                let activeTheme = ThemeStore.shared[model.appearance.workspace == .dark ? .dark : .light]
+                let effectiveProse = model.appearance.proseFont.isEmpty ? activeTheme.typography.proseFont : model.appearance.proseFont
+                let effectiveCode = model.appearance.codeFont.isEmpty ? activeTheme.typography.codeFont : model.appearance.codeFont
+                FolioTypographyPreview(size: model.appearance.size, style: model.appearance.fontStyle,
+                                       proseFontName: effectiveProse, codeFontName: effectiveCode)
                     .padding(.vertical, 2)
-                Picker("Typeface", selection: $model.appearance.serif) {
-                    Text("Serif").tag(true)
-                    Text("Sans Serif").tag(false)
+                Picker("Style", selection: $model.appearance.fontStyle) {
+                    ForEach(ReaderFontStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                Picker("Reading font", selection: $model.appearance.proseFont) {
+                    Text(activeTheme.typography.proseFont.map { "Theme (\($0))" } ?? "Preset Default").tag("")
+                    Divider()
+                    ForEach(InstalledFonts.proseFamilies, id: \.self) { family in
+                        Text(family).tag(family)
+                    }
+                }
+                Picker("Code font", selection: $model.appearance.codeFont) {
+                    Text(activeTheme.typography.codeFont.map { "Theme (\($0))" } ?? "Preset Default").tag("")
+                    Divider()
+                    ForEach(InstalledFonts.monoFamilies, id: \.self) { family in
+                        Text(family).tag(family)
+                    }
                 }
                 Stepper("Text size · \(Int(model.appearance.size)) pt", value: $model.appearance.size, in: 13...30)
                 Picker("Reading width", selection: $model.appearance.width) {
@@ -130,7 +157,7 @@ struct ReaderSettings: View {
                         themeMessage = ThemeStore.shared.problems.isEmpty ? "Themes reloaded." : nil
                     }
                 }
-                Text("Edit \(ThemeMode.light.filename) or \(ThemeMode.dark.filename), then reload. Finder uses the bundled themes.")
+                Text("Edit \(ThemeMode.light.filename) or \(ThemeMode.dark.filename) to customize colors and fonts, then reload. Finder uses the bundled themes.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if let themeMessage { Text(themeMessage).font(.callout) }

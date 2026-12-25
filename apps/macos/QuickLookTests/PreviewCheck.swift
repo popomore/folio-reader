@@ -153,16 +153,18 @@ struct PreviewCheck {
             try require(seeded == store[mode], "Opening the theme folder should seed both editable files.")
         }
         let file = directory.appendingPathComponent(ThemeMode.light.filename)
-        let custom = ##"{"reader":{"paper":"#123ABC"},"editor-syntax":{"keyword":"#AB560180"}}"##
+        let custom = ##"{"reader":{"paper":"#123ABC"},"editor-syntax":{"keyword":"#AB560180"},"typography":{"prose":"Georgia","code":"Menlo"}}"##
         try Data(custom.utf8).write(to: file, options: .atomic)
         try store.prepareDirectory()
         store.reload()
         let customized = store[.light]
         try require(store.problems.isEmpty && customized.readerVariables["--paper"] == "#123abc" &&
                     customized["reader"]["ink"] == originalLight["reader"]["ink"] &&
-                    customized["editor-syntax"]["keyword"]?.rgba == 0xab560180 && store[.dark] == originalDark,
+                    customized["editor-syntax"]["keyword"]?.rgba == 0xab560180 &&
+                    customized.typography.proseFont == "Georgia" &&
+                    customized.typography.codeFont == "Menlo" && store[.dark] == originalDark,
                     "A partial override should survive reopening the folder, inherit defaults and leave the other mode intact.")
-        for invalid in [#"{"reader":{"paper":"tomato"}}"#, ##"{"reader":{"typo":"#123456"}}"##] {
+        for invalid in [#"{"reader":{"paper":"tomato"}}"#, ##"{"reader":{"typo":"#123456"}}"##, #"{"typography":{"unknown":"Georgia"}}"#] {
             try Data(invalid.utf8).write(to: file, options: .atomic)
             store.reload()
             try require(store.problems.first?.hasPrefix("folio-light.json") == true &&

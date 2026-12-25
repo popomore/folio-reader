@@ -35,7 +35,7 @@ final class RendererTests: XCTestCase {
         let opened = try await WorkspaceIO.open(folder, path: "note.md")
         let preview = try XCTUnwrap(opened.document.preview)
         let reader = ReaderWeb(access: opened.access, path: "note.md", html: preview.html,
-                               size: 18, serif: false, heading: nil, error: .constant(nil), follow: { _, _ in })
+                               size: 18, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
         let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .dark))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -78,7 +78,7 @@ final class RendererTests: XCTestCase {
         let opened = try await WorkspaceIO.open(folder, path: "start.md")
         var followed: (path: String, fragment: String?)?
         let source = ReaderWeb(access: opened.access, path: "start.md", html: try XCTUnwrap(opened.document.preview).html,
-                               size: 17, serif: false, heading: nil, error: .constant(nil),
+                               size: 17, fontStyle: .system, heading: nil, error: .constant(nil),
                                follow: { followed = ($0, $1) })
         let controller = UIHostingController(rootView: source)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -124,7 +124,7 @@ final class RendererTests: XCTestCase {
         let opened = try await WorkspaceIO.open(folder, path: "note.md")
         let html = try XCTUnwrap(opened.document.preview).html
         func reader(_ html: String, heading: HeadingTarget? = nil) -> ReaderWeb {
-            ReaderWeb(access: opened.access, path: "note.md", html: html, size: 17, serif: false,
+            ReaderWeb(access: opened.access, path: "note.md", html: html, size: 17, fontStyle: .system,
                       heading: heading, error: .constant(nil), follow: { _, _ in })
         }
         let controller = UIHostingController(rootView: reader(html))
@@ -270,7 +270,7 @@ final class RendererTests: XCTestCase {
         let opened = try await WorkspaceIO.open(folder, path: "diagram.md")
         let preview = try XCTUnwrap(opened.document.preview)
         let reader = ReaderWeb(access: opened.access, path: "diagram.md", html: preview.html,
-                               size: 17, serif: false, heading: nil, error: .constant(nil), follow: { _, _ in })
+                               size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
         let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .light))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -303,7 +303,7 @@ final class RendererTests: XCTestCase {
         let beforeSvgIdValue = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox .diagram-canvas > svg')?.id") as? String
         let beforeSvgId = try XCTUnwrap(beforeSvgIdValue)
         XCTAssertFalse(beforeSvgId.isEmpty, "Fullscreen Mermaid SVG must have a non-empty ID before theme redraw.")
-        _ = try await web.evaluateJavaScript("window.folioAppearance('dark', 17, 700, false, {})")
+        _ = try await web.evaluateJavaScript("window.folioAppearance('dark', 17, 700, 'system', {})")
         let refreshed = try await waitForScript("""
             (() => {
               const svg = document.querySelector('.diagram-lightbox .diagram-canvas > svg');

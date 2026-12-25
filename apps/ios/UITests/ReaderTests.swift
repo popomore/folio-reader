@@ -135,11 +135,11 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         app.buttons["appearance-picker"].tap()
         app.buttons["Dark"].tap()
-        let serif = app.switches["Serif Font"]
-        reveal(serif)
-        XCTAssertEqual(serif.value as? String, "0")
-        serif.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(serif.value as? String, "1")
+        let style = app.buttons["reading-style-picker"]
+        reveal(style)
+        style.tap()
+        app.buttons["Editorial"].tap()
+        XCTAssertTrue(app.buttons["reading-style-picker"].label.contains("Editorial"))
         screenshot("Dark reading settings")
         app.buttons["Done"].tap()
         selectFolders()
