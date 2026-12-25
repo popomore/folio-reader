@@ -312,4 +312,40 @@ final class WorkspaceTests: XCTestCase {
         await reopened.load()
         XCTAssertFalse(reopened.recovered)
     }
+
+    func testUnsupportedExtensionsPreviewPlaintextReadOnlyAndKeepBinaryUnsupported() async throws {
+        let root = base.appendingPathComponent("Fallback")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("Hello <ios>\n".utf8).write(to: root.appendingPathComponent("notes.unknown-ext"))
+        try Data().write(to: root.appendingPathComponent("empty.unknown-ext"))
+        try Data([0x00, 0x01, 0x02, 0x03]).write(to: root.appendingPathComponent("blob.unknown-ext"))
+        let folder = try await WorkspaceIO.remember(root)
+        let storage = base.appendingPathComponent("State")
+
+        let entries = try await WorkspaceIO.list(folder)
+        XCTAssertTrue(entries.allSatisfy { $0.kind == .other })
+
+        let plain = try await WorkspaceIO.open(folder, path: "notes.unknown-ext")
+        XCTAssertEqual(plain.document.kind, .text)
+        XCTAssertNil(plain.document.source)
+        XCTAssertNil(plain.document.revision)
+        XCTAssertNil(plain.preview)
+        XCTAssertTrue(try XCTUnwrap(plain.document.preview).html.contains("Hello &lt;ios&gt;"))
+
+        let session = DocumentSession(folder: folder, path: "notes.unknown-ext", storage: storage)
+        await session.load()
+        XCTAssertFalse(session.canEdit)
+
+        let empty = try await WorkspaceIO.open(folder, path: "empty.unknown-ext")
+        XCTAssertEqual(empty.document.kind, .text)
+        XCTAssertNil(empty.document.source)
+        XCTAssertNil(empty.document.revision)
+        XCTAssertEqual(try XCTUnwrap(empty.document.preview).html, "<pre class=\"plain\"></pre>")
+
+        let binary = try await WorkspaceIO.open(folder, path: "blob.unknown-ext")
+        XCTAssertEqual(binary.document.kind, .other)
+        XCTAssertNil(binary.document.preview)
+        XCTAssertNil(binary.document.source)
+        XCTAssertNil(binary.document.revision)
+    }
 }

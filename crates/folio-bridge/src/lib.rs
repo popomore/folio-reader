@@ -12,9 +12,16 @@ enum Request {
     FileKind {
         name: String,
     },
+    DetectFileKind {
+        path: String,
+    },
     RenderTextPreview {
         name: String,
         source: String,
+    },
+    ReadPlaintextPreview {
+        path: String,
+        max_bytes: u64,
     },
     HighlightSource {
         name: String,
@@ -56,8 +63,15 @@ impl Request {
     fn run(self) -> Result<Value, folio_core::Error> {
         Ok(match self {
             Self::FileKind { name } => json!(FileKind::from_path(Path::new(&name))),
+            Self::DetectFileKind { path } => json!(FileKind::detect(Path::new(&path))?),
             Self::RenderTextPreview { name, source } => {
                 json!(folio_core::render_text_preview(Path::new(&name), &source)?)
+            }
+            Self::ReadPlaintextPreview { path, max_bytes } => {
+                json!(folio_core::read_plaintext_preview(
+                    Path::new(&path),
+                    max_bytes
+                )?)
             }
             Self::HighlightSource { name, source } => {
                 json!(folio_core::highlight_source(Path::new(&name), &source))
@@ -151,6 +165,66 @@ mod tests {
                 .contains("changed on disk")
         );
         assert_eq!(std::fs::read_to_string(file).unwrap(), "# Saved\n");
+    }
+
+    #[test]
+    fn bridge_detects_and_previews_unknown_extension_plaintext_only() {
+        let root = tempfile::tempdir().unwrap();
+        let plain = root.path().join("notes.unknown-ext");
+        let empty = root.path().join("empty.unknown-ext");
+        let binary = root.path().join("blob.unknown-ext");
+        std::fs::write(&plain, "Hello <bridge>\n").unwrap();
+        std::fs::write(&empty, b"").unwrap();
+        std::fs::write(&binary, b"\x00\x01\x02\x03").unwrap();
+
+        assert_eq!(
+            call(json!({"op": "detect_file_kind", "path": plain}))["value"],
+            "text"
+        );
+        assert_eq!(
+            call(json!({"op": "detect_file_kind", "path": empty}))["value"],
+            "text"
+        );
+        assert_eq!(
+            call(json!({"op": "detect_file_kind", "path": binary}))["value"],
+            "other"
+        );
+        assert!(
+            call(json!({
+                "op": "read_plaintext_preview",
+                "path": plain,
+                "max_bytes": 1024
+            }))["value"]["html"]
+                .as_str()
+                .unwrap()
+                .contains("Hello &lt;bridge&gt;")
+        );
+        assert_eq!(
+            call(json!({
+                "op": "read_plaintext_preview",
+                "path": empty,
+                "max_bytes": 1024
+            }))["value"]["html"],
+            "<pre class=\"plain\"></pre>"
+        );
+        assert!(
+            call(json!({
+                "op": "read_plaintext_preview",
+                "path": binary,
+                "max_bytes": 1024
+            }))["value"]
+                .is_null()
+        );
+        assert!(
+            call(json!({
+                "op": "read_plaintext_preview",
+                "path": plain,
+                "max_bytes": 4
+            }))["error"]
+                .as_str()
+                .unwrap()
+                .contains("too large")
+        );
     }
 
     #[cfg(not(feature = "git"))]

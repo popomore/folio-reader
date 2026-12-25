@@ -115,6 +115,45 @@ struct PreviewCheck {
             throw CoreError(message: "A transport stream must use the system viewer.")
         }
 
+        let fallbackPlain = try html("notes.unknown-folio-format", "\u{FEFF}Plain <fallback>\n", root: root, resources: resources)
+        try require(fallbackPlain.contains("Plain &lt;fallback&gt;") && !fallbackPlain.contains("\u{FEFF}"),
+                    "Unsupported extensions with UTF-8 plaintext should render as plain text in Quick Look.")
+        let fallbackEmpty = try html("empty.unknown-folio-format", "", root: root, resources: resources)
+        try require(fallbackEmpty.contains("<pre class=\"plain\"></pre>"),
+                    "An empty file with an unsupported extension should render as empty plain text.")
+        let fallbackBinary = root.appendingPathComponent("blob.unknown-folio-format")
+        try Data([0x00, 0x01, 0x02, 0x03]).write(to: fallbackBinary)
+        do {
+            _ = try PreviewProvider.content(at: fallbackBinary, resources: resources)
+            throw CoreError(message: "Binary content with an unsupported extension must not preview as plain text.")
+        } catch let error as CoreError {
+            try require(error.message.contains("no preview"), error.message)
+        }
+        let largeFallbackBinary = root.appendingPathComponent("large-blob.unknown-folio-format")
+        try Data(repeating: 0x00, count: 2 * 1024 * 1024 + 1).write(to: largeFallbackBinary)
+        do {
+            _ = try PreviewProvider.content(at: largeFallbackBinary, resources: resources)
+            throw CoreError(message: "Oversized binary content must stay unsupported.")
+        } catch let error as CoreError {
+            try require(error.message.contains("no preview"), error.message)
+        }
+        let largeFallbackPlain = root.appendingPathComponent("large-plain.unknown-folio-format")
+        try Data(repeating: 0x61, count: 2 * 1024 * 1024 + 1).write(to: largeFallbackPlain)
+        do {
+            _ = try PreviewProvider.content(at: largeFallbackPlain, resources: resources)
+            throw CoreError(message: "Oversized fallback plain text was accepted.")
+        } catch let error as CoreError {
+            try require(error.message.contains("too large"), error.message)
+        }
+        let utf16Strings = root.appendingPathComponent("Localizable.strings")
+        try Data([0xFF, 0xFE, 0x41, 0x00, 0x0A, 0x00]).write(to: utf16Strings)
+        if let type = try utf16Strings.resourceValues(forKeys: [.contentTypeKey]).contentType,
+           type.conforms(to: .plainText) {
+            guard case .native = try PreviewProvider.content(at: utf16Strings, resources: resources) else {
+                throw CoreError(message: "Non-UTF-8 system plain-text files should still fall back to native Quick Look.")
+            }
+        }
+
         let diagramSamples = [
             ("survey.mmd", "flowchart LR\nA[Field] --> B[Notes]"),
             ("survey.vega-lite.json", #"{"data":{"values":[{"label":"Field","value":3}]},"mark":"bar","encoding":{"x":{"field":"label","type":"nominal"},"y":{"field":"value","type":"quantitative"}}}"#),

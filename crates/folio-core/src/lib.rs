@@ -7,8 +7,8 @@ mod syntax;
 mod workspace;
 
 pub use document::{
-    Document, FileKind, Heading, Preview, Revision, render_markdown, render_text_preview,
-    sanitize_html,
+    Document, FileKind, Heading, Preview, Revision, read_plaintext_preview, render_markdown,
+    render_text_preview, sanitize_html,
 };
 #[cfg(feature = "git")]
 pub use history::{Commit, GitChange, GitChanges, GitFile, Patch};

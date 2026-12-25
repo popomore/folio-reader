@@ -10,7 +10,7 @@ Usage: folio [--app APP] [--reuse] [open] [--] [PATH ...]
 
   open      Open files or folders in the workspace. Defaults to the current directory.
   preview   Open a file in the preview window. Omit FILE to choose one in Folio.
-  supports  Print the recognized type for a file name, or exit 1 if unsupported.
+  supports  Print the recognized type for a file, or exit 1 if unsupported.
   install   Install or repair the Folio link in ~/.local/bin.
   --app     Use a specific Folio .app bundle. Overrides FOLIO_APP.
   --reuse   Use a running Folio process if available.
@@ -167,7 +167,11 @@ private func run() async throws {
             throw Failure("Supports requires one file name.", status: 2)
         }
         let file = resolvePath(path).resolvingSymlinksInPath()
-        let kind = try Core.kind(of: file.lastPathComponent)
+        var kind = try Core.kind(of: file.lastPathComponent)
+        if kind == .other,
+           (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+            kind = try Core.detectKind(at: file)
+        }
         guard kind != .other else { throw Failure("Unsupported file type: \(path)") }
         print(kind.rawValue)
     case .version, .install:

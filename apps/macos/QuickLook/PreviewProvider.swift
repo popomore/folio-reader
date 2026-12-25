@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     static let previewSize = CGSize(width: 800, height: 680)
+    private static let maxTextBytes = 2 * 1024 * 1024
 
     enum Content {
         case native(URL)
@@ -47,8 +48,15 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
         case .markdown, .text, .html, .table, .mermaid, .vega:
             return try textContent(at: file, resources: resources)
         case .other:
-            let nativeTypes: [UTType] = [.plainText, .xml, .rtf, .pdf, .image, .audio, .movie]
-            if let type = metadata.contentType, nativeTypes.contains(where: { type.conforms(to: $0) }) {
+            let nativeMediaTypes: [UTType] = [.rtf, .pdf, .image, .audio, .movie]
+            if let type = metadata.contentType, nativeMediaTypes.contains(where: { type.conforms(to: $0) }) {
+                return .native(file)
+            }
+            if let preview = try Core.plaintextPreview(at: file, maxBytes: Self.maxTextBytes) {
+                return try htmlContent(preview.html, resources: resources)
+            }
+            let nativeTextTypes: [UTType] = [.plainText, .xml]
+            if let type = metadata.contentType, nativeTextTypes.contains(where: { type.conforms(to: $0) }) {
                 return .native(file)
             }
             throw CoreError(message: "Folio has no preview for this file type.")
@@ -56,7 +64,6 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     }
 
     private static func textContent(at file: URL, resources: Bundle) throws -> Content {
-        let maxBytes = 2 * 1024 * 1024
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         // Finder can classify .ts as a transport stream or TypeScript.
@@ -67,8 +74,8 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
             }
             try handle.seek(toOffset: 0)
         }
-        let bytes = try handle.read(upToCount: maxBytes + 1) ?? Data()
-        guard bytes.count <= maxBytes else {
+        let bytes = try handle.read(upToCount: Self.maxTextBytes + 1) ?? Data()
+        guard bytes.count <= Self.maxTextBytes else {
             throw CoreError(message: "This file is too large for Quick Look. Open it in Folio.")
         }
         guard let text = String(data: bytes, encoding: .utf8) else {

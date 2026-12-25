@@ -2,7 +2,10 @@ use crate::{Error, syntax};
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, path::Path};
+use std::{collections::HashSet, fs, io::Read, path::Path};
+
+pub(crate) const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const SNIFF_BYTES: usize = 8 * 1024;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -77,6 +80,24 @@ impl FileKind {
         matches!(self, Self::Markdown | Self::Text)
     }
 
+    /// Classify a file by path first, falling back to inspecting its bytes for
+    /// UTF-8 plaintext when the filename is unrecognized. Opens only `path`
+    /// without reading any parent directory.
+    pub fn detect(path: &Path) -> Result<Self, Error> {
+        let kind = Self::from_path(path);
+        if kind != Self::Other {
+            return Ok(kind);
+        }
+        if !path.metadata()?.is_file() {
+            return Err(Error::InvalidPath);
+        }
+        let file = fs::File::open(path)?;
+        Ok(match probe_plaintext_file(&file, MAX_TEXT_BYTES)? {
+            PlaintextProbe::Text(_) | PlaintextProbe::TooLarge => Self::Text,
+            PlaintextProbe::Binary => Self::Other,
+        })
+    }
+
     pub(crate) fn has_text(self) -> bool {
         matches!(
             self,
@@ -131,17 +152,35 @@ pub fn render_text_preview(path: &Path, source: &str) -> Result<Option<Preview>,
     text_preview(FileKind::from_path(path), path, source)
 }
 
+/// Inspect an already-authorized file without opening a directory or any other
+/// file, returning a read-only plain-text preview when the bytes are valid
+/// UTF-8 plaintext within `max_bytes`, or `Ok(None)` when the file looks binary.
+pub fn read_plaintext_preview(path: &Path, max_bytes: u64) -> Result<Option<Preview>, Error> {
+    if !path.metadata()?.is_file() {
+        return Err(Error::InvalidPath);
+    }
+    let file = fs::File::open(path)?;
+    match probe_plaintext_file(&file, max_bytes)? {
+        PlaintextProbe::Text(source) => Ok(Some(plaintext_preview(&source))),
+        PlaintextProbe::TooLarge => Err(Error::TooLarge),
+        PlaintextProbe::Binary => Ok(None),
+    }
+}
+
+pub(crate) fn plaintext_preview(source: &str) -> Preview {
+    Preview::from_html(format!("<pre class=\"plain\">{}</pre>", escape(source)))
+}
+
 fn text_preview(kind: FileKind, path: &Path, source: &str) -> Result<Option<Preview>, Error> {
     Ok(Some(match kind {
         FileKind::Markdown => render_markdown(source),
         FileKind::Html => Preview::from_html(sanitize_html(source)),
-        FileKind::Text => {
-            let html = syntax::html_for_file(path, source).map_or_else(
-                || format!("<pre class=\"plain\">{}</pre>", escape(source)),
-                |code| format!("<pre class=\"plain\"><code>{code}</code></pre>"),
-            );
-            Preview::from_html(html)
-        }
+        FileKind::Text => match syntax::html_for_file(path, source) {
+            Some(code) => {
+                Preview::from_html(format!("<pre class=\"plain\"><code>{code}</code></pre>"))
+            }
+            None => plaintext_preview(source),
+        },
         FileKind::Mermaid => diagram("mermaid", source),
         FileKind::Vega => diagram("vega-lite", source),
         FileKind::Table => table(
@@ -182,6 +221,75 @@ pub(crate) fn decode_text(bytes: &[u8]) -> Result<(&str, bool), Error> {
         return Err(Error::Encoding);
     }
     Ok((text, stripped.is_some()))
+}
+
+pub(crate) enum PlaintextProbe {
+    Text(String),
+    TooLarge,
+    Binary,
+}
+
+/// WHATWG MIME Sniffing "binary data byte": NUL, C0 controls except TAB/LF/FF/CR/ESC, and DEL.
+fn is_binary_byte(byte: u8) -> bool {
+    matches!(byte, 0x00..=0x08 | 0x0B | 0x0E..=0x1A | 0x1C..=0x1F | 0x7F)
+}
+
+fn decode_plaintext(bytes: &[u8]) -> Option<&str> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let text = std::str::from_utf8(bytes).ok()?;
+    (!text.as_bytes().iter().any(|&byte| is_binary_byte(byte))).then_some(text)
+}
+
+fn is_plaintext_prefix(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let valid = match std::str::from_utf8(bytes) {
+        Ok(text) => text.as_bytes(),
+        Err(error) if error.error_len().is_none() => &bytes[..error.valid_up_to()],
+        Err(_) => return false,
+    };
+    !valid.iter().any(|&byte| is_binary_byte(byte))
+}
+
+pub(crate) fn probe_plaintext_file(
+    file: &fs::File,
+    max_bytes: u64,
+) -> Result<PlaintextProbe, Error> {
+    if !file.metadata()?.is_file() {
+        return Err(Error::InvalidPath);
+    }
+    let sniff = (SNIFF_BYTES as u64).min(max_bytes);
+    let mut bytes = Vec::new();
+    file.take(sniff + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 <= sniff {
+        return Ok(match decode_plaintext(&bytes) {
+            Some(text) => PlaintextProbe::Text(text.to_owned()),
+            None => PlaintextProbe::Binary,
+        });
+    }
+    let prefix = if sniff == 0 {
+        &bytes[..]
+    } else {
+        &bytes[..sniff as usize]
+    };
+    if !is_plaintext_prefix(prefix) {
+        return Ok(PlaintextProbe::Binary);
+    }
+    if bytes.len() as u64 > max_bytes {
+        return Ok(PlaintextProbe::TooLarge);
+    }
+    let remaining = max_bytes - bytes.len() as u64 + 1;
+    file.take(remaining).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Ok(if is_plaintext_prefix(&bytes[..max_bytes as usize]) {
+            PlaintextProbe::TooLarge
+        } else {
+            PlaintextProbe::Binary
+        });
+    }
+    Ok(match decode_plaintext(&bytes) {
+        Some(text) => PlaintextProbe::Text(text.to_owned()),
+        None => PlaintextProbe::Binary,
+    })
 }
 
 pub fn render_markdown(source: &str) -> Preview {
