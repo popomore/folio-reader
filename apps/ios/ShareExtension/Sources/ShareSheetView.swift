@@ -56,7 +56,7 @@ final class ShareSheetModel {
     private var previewTask: Task<Void, Never>?
     private var extractTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
-    private let openFolioAction: () -> Void
+    private let openFolioAction: (Bool) -> Void
     private let closeAction: () -> Void
     private let cancelAction: () -> Void
 
@@ -91,7 +91,7 @@ final class ShareSheetModel {
 
     init(
         inputs: [(NSItemProvider, String?)],
-        openFolio: @escaping () -> Void,
+        openFolio: @escaping (Bool) -> Void,
         close: @escaping () -> Void,
         cancel: @escaping () -> Void
     ) {
@@ -147,7 +147,7 @@ final class ShareSheetModel {
                 guard !Task.isCancelled else { return }
                 let verification = (error as? WebArticleImporter.Failure) == .verificationRequired
                 let message = verification
-                    ? "This site requires verification. Save the link and open it in Folio to complete verification."
+                    ? "This site requires verification. Open it in Folio to verify and save the article."
                     : error.localizedDescription
                 phase = .extractFailed(message: message, verificationRequired: verification)
             }
@@ -185,6 +185,12 @@ final class ShareSheetModel {
     func saveDirectly() {
         guard saveTask == nil else { return }
         let previous = phase
+        let verificationRequired: Bool
+        if case .extractFailed(_, true) = previous {
+            verificationRequired = true
+        } else {
+            verificationRequired = false
+        }
         extractTask?.cancel()
         extractTask = nil
         saveError = nil
@@ -212,7 +218,7 @@ final class ShareSheetModel {
                     }
                 }
                 try Task.checkCancellation()
-                try inbox.commit(stage, account: destination)
+                try inbox.commit(stage, account: destination, verificationRequired: verificationRequired)
                 if isSingleWebLink {
                     let detail = primaryPreview?.title == "Web Link"
                         ? (linkHost ?? primaryPreview?.detail ?? "Web Link")
@@ -235,9 +241,42 @@ final class ShareSheetModel {
         }
     }
 
+    func saveAndVerifyInFolio() {
+        guard isSingleWebLink, saveTask == nil else { return }
+        let previous = phase
+        extractTask?.cancel()
+        extractTask = nil
+        saveError = nil
+        phase = .saving(completed: 0, total: 1, label: "Opening in Folio…")
+        saveTask = Task { [weak self] in
+            guard let self else { return }
+            defer { saveTask = nil }
+            do {
+                await previewTask?.value
+                try Task.checkCancellation()
+                guard let url = primaryPreview?.url else {
+                    throw ShareInbox.Failure(message: "This link could not be read as an HTTP or HTTPS address.")
+                }
+                let inbox = try ShareInbox()
+                let stage = try inbox.stage()
+                defer { stage.discard() }
+                try ShareReceiver.saveLink(url, into: stage)
+                phase = .saving(completed: 1, total: 1, label: "Opening in Folio…")
+                try Task.checkCancellation()
+                try inbox.commit(stage, account: destination, verificationRequired: true)
+                openFolioAction(true)
+            } catch is CancellationError {
+                return
+            } catch {
+                saveError = error.localizedDescription
+                phase = previous
+            }
+        }
+    }
+
     func openInFolio() {
         cancelBackgroundWork()
-        openFolioAction()
+        openFolioAction(false)
     }
 
     func close() {
@@ -654,13 +693,24 @@ struct ShareSheetView: View {
                             model.saveDirectly()
                         }
                     }
-                case .extractFailed:
-                    actionGroup {
-                        primaryButton("Save Link", systemImage: nil, identifier: "save-to-folio") {
-                            model.saveDirectly()
+                case .extractFailed(_, let verificationRequired):
+                    if verificationRequired {
+                        actionGroup {
+                            primaryButton("Verify in Folio", systemImage: "arrow.up.forward.app", identifier: "verify-in-folio") {
+                                model.saveAndVerifyInFolio()
+                            }
+                            secondaryButton("Save Link Only", identifier: "save-to-folio") {
+                                model.saveDirectly()
+                            }
                         }
-                        secondaryButton("Try Again", identifier: "extract-web-article") {
-                            model.extractArticle()
+                    } else {
+                        actionGroup {
+                            primaryButton("Save Link", systemImage: nil, identifier: "save-to-folio") {
+                                model.saveDirectly()
+                            }
+                            secondaryButton("Try Again", identifier: "extract-web-article") {
+                                model.extractArticle()
+                            }
                         }
                     }
                 }

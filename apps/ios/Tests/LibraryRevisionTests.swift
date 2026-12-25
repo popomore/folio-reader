@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 import XCTest
 @testable import Folio
 
@@ -206,7 +207,9 @@ final class LibraryRevisionTests: XCTestCase {
         page.web.loadHTMLString("<title>Visible Article</title><article><h1>Visible Article</h1><div id='content'></div></article><script>document.getElementById('content').innerHTML=\(String(reflecting: paragraphs));</script>", baseURL: documentURL)
         for _ in 0..<250 where !page.hasPage { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(page.hasPage)
-        XCTAssertTrue(page.web.configuration.websiteDataStore.isPersistent == false)
+        XCTAssertTrue(page.web.configuration.websiteDataStore.isPersistent)
+        XCTAssertTrue(page.web.configuration.websiteDataStore === WebImportPage.sessionDataStore)
+        XCTAssertTrue(page.web.configuration.websiteDataStore !== WKWebsiteDataStore.default())
         let markdown = try await page.article()
         XCTAssertTrue(markdown.contains("Visible Article"))
         XCTAssertTrue(markdown.contains("Paragraph 8"))

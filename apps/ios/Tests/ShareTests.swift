@@ -215,4 +215,29 @@ final class ShareTests: XCTestCase {
         let photoName = try XCTUnwrap(receipt.names.first(where: { $0.hasPrefix("Photo.") }))
         XCTAssertNotNil(UIImage(contentsOfFile: root.appendingPathComponent(photoName).path))
     }
+
+    func testVerificationRequiredShareSkipsRedundantBackgroundFetch() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let url = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/verify-example"))
+        try ShareReceiver.saveLink(url, into: stage)
+        try inbox.commit(stage, verificationRequired: true)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(receipt.verificationRequired, true)
+
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let received = try await store.receiveShares(in: inbox)
+        XCTAssertEqual(received?.count, 1)
+        let entry = try XCTUnwrap(store.looseFiles.first)
+        XCTAssertEqual(entry.webURL, url)
+        XCTAssertEqual(entry.clipState, "verification")
+        XCTAssertTrue(entry.clipError?.contains("verification") == true)
+
+        var fetchCount = 0
+        await store.processWebClips { _ in
+            fetchCount += 1
+            return "# Unexpected\n"
+        }
+        XCTAssertEqual(fetchCount, 0, "Verification-required links must not trigger a second background fetch.")
+    }
 }

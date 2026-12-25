@@ -194,7 +194,9 @@ struct LibraryView: View {
         )) { Button("OK") { library.error = nil } } message: { Text(library.error ?? "") }
         .onOpenURL { url in
             if url.scheme?.lowercased() == "folio-reader" {
-                Task { await receiveShares(openImmediately: true) }
+                let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                let verify = components?.queryItems?.contains { $0.name == "verify" && $0.value == "1" } == true
+                Task { await receiveShares(openImmediately: true, openWebImport: verify) }
                 return
             }
             guard url.isFileURL else { return }
@@ -858,20 +860,27 @@ struct LibraryView: View {
         }
     }
 
-    private func receiveShares(openImmediately: Bool = false) async {
+    private func receiveShares(openImmediately: Bool = false, openWebImport: Bool = false) async {
         let environment = ProcessInfo.processInfo.environment
         guard environment["FOLIO_UI_TEST_LIBRARY"] == nil || environment["FOLIO_UI_TEST_SHARED_INBOX"] == "1" else { return }
         do {
             let batch = try await library.receiveShares(in: ShareInbox())
             if let files = batch {
                 let queued = library.inboxFiles.contains { $0.destination != nil && $0.path.hasPrefix(files.path + "/") }
-                if openImmediately {
-                    showReceived(files)
+                if openImmediately || openWebImport {
+                    showReceived(files, openWebImport: openWebImport)
                 } else if navigation.selected != nil { received = files }
                 else if queued {
                     tabs.destination = .inbox
                     navigation.routes = []
                 } else { showReceived(files) }
+            } else if openWebImport,
+                      let latest = library.inboxFiles.first(where: { $0.clipState == "verification" && $0.webURL != nil }),
+                      let folder = library.folders.first(where: { $0.id == latest.folderID }) {
+                received = nil
+                tabs.destination = .inbox
+                navigation.routes = []
+                open(folder, latest.path, openWebImport: true)
             } else if openImmediately {
                 received = nil
                 tabs.destination = .inbox
@@ -883,17 +892,19 @@ struct LibraryView: View {
         } catch { library.error = error.localizedDescription }
     }
 
-    private func showReceived(_ files: LibraryStore.ReceivedFiles) {
+    private func showReceived(_ files: LibraryStore.ReceivedFiles, openWebImport: Bool = false) {
         received = nil
         tabs.destination = .inbox
         navigation.routes = []
         if files.count == 1, let file = library.looseFiles.last(where: { $0.folderID == files.folder.id && $0.path.hasPrefix(files.path + "/") }) {
-            open(files.folder, file.path)
+            open(files.folder, file.path, openWebImport: openWebImport && file.webURL != nil)
         } else { navigation.routes = [] }
     }
 
-    private func open(_ folder: SavedFolder, _ path: String, fragment: String? = nil, cloudItem: CloudItem? = nil, readOnly: Bool = false) {
-        navigation.open(FileSelection(folder: folder, path: path, fragment: fragment, cloudItem: cloudItem, readOnly: readOnly), compact: compactLayout)
+    private func open(_ folder: SavedFolder, _ path: String, fragment: String? = nil, cloudItem: CloudItem? = nil,
+                      readOnly: Bool = false, openWebImport: Bool = false) {
+        navigation.open(FileSelection(folder: folder, path: path, fragment: fragment, cloudItem: cloudItem,
+                                      readOnly: readOnly, openWebImport: openWebImport), compact: compactLayout)
     }
 
     private func openCloud(_ item: CloudItem, position: CloudPosition? = nil, localReview: Bool = false) async throws {

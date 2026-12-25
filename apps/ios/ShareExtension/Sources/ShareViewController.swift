@@ -4,6 +4,7 @@ import UIKit
 @MainActor
 final class ShareViewController: UIViewController {
     private static let inboxURL = URL(string: "folio-reader://inbox")!
+    private static let verifyInboxURL = URL(string: "folio-reader://inbox?verify=1")!
     private var model: ShareSheetModel?
 
     override func viewDidLoad() {
@@ -13,7 +14,7 @@ final class ShareViewController: UIViewController {
         }
         let model = ShareSheetModel(
             inputs: inputs,
-            openFolio: { [weak self] in self?.openFolio() },
+            openFolio: { [weak self] verify in self?.openFolio(verify: verify) },
             close: { [weak self] in self?.complete() },
             cancel: { [weak self] in self?.cancel() }
         )
@@ -40,8 +41,8 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func openFolio() {
-        let url = Self.inboxURL
+    private func openFolio(verify: Bool = false) {
+        let url = verify ? Self.verifyInboxURL : Self.inboxURL
         var responder: UIResponder? = self
         while let current = responder {
             if let application = current as? UIApplication {

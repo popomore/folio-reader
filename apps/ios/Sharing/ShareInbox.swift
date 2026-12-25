@@ -22,6 +22,7 @@ struct ShareInbox: Sendable {
         let names: [String]
         let created: Date
         var account: String?
+        var verificationRequired: Bool?
     }
 
     init(root: URL? = nil) throws {
@@ -39,7 +40,7 @@ struct ShareInbox: Sendable {
         return Stage(id: id, directory: directory)
     }
 
-    func commit(_ stage: Stage, account: String? = nil) throws {
+    func commit(_ stage: Stage, account: String? = nil, verificationRequired: Bool = false) throws {
         guard stage.directory.standardizedFileURL.path == root.appendingPathComponent("Share Staging/\(stage.id.uuidString)").standardizedFileURL.path else {
             throw Failure(message: "This share belongs to a different inbox.")
         }
@@ -68,7 +69,8 @@ struct ShareInbox: Sendable {
         let destination = files.appendingPathComponent(name)
         try FileManager.default.moveItem(at: stage.directory, to: destination)
         do {
-            let receipt = Receipt(id: stage.id, directory: name, names: names, created: Date(), account: account)
+            let receipt = Receipt(id: stage.id, directory: name, names: names, created: Date(),
+                                  account: account, verificationRequired: verificationRequired ? true : nil)
             try JSONEncoder().encode(receipt).write(to: queue.appendingPathComponent("\(stage.id.uuidString).json"),
                                                     options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
