@@ -4,7 +4,7 @@ import UIKit
 @MainActor
 final class UnifiedLibraryTests: XCTestCase {
     private var app: XCUIApplication!
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["FOLIO_UI_TEST_LIBRARY"] = UUID().uuidString

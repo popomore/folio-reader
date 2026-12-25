@@ -5,16 +5,16 @@ import UIKit
 @MainActor
 final class LibraryFeatureTests: XCTestCase {
     private var app: XCUIApplication!
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["FOLIO_UI_TEST_LIBRARY"] = UUID().uuidString
         app.launchEnvironment["FOLIO_CLOUD_TEST_LIBRARY"] = "1"
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         XCUIDevice.shared.orientation = .portrait
-        super.tearDown()
+        try await super.tearDown()
     }
 
     private func destination(_ title: String) {
