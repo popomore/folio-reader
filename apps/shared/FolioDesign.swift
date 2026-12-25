@@ -348,20 +348,73 @@ struct FolioAppearanceSwatch: View {
     }
 }
 
+enum ReaderFontStyle: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case editorial
+    case quattro
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: "Default"
+        case .editorial: "Editorial"
+        case .quattro: "Quattro"
+        }
+    }
+
+    var isSerif: Bool { self == .editorial }
+
+    static func resolve(stored: String?, legacySerif: Bool) -> ReaderFontStyle {
+        if let stored, let parsed = ReaderFontStyle(rawValue: stored) { return parsed }
+        return legacySerif ? .editorial : .system
+    }
+}
+
 struct FolioTypographyPreview: View {
     let size: Double
-    let serif: Bool
+    let style: ReaderFontStyle
+    var proseFontName: String? = nil
+    var codeFontName: String? = nil
+
+    private var previewDesign: Font.Design {
+        switch style {
+        case .system: .default
+        case .editorial: .serif
+        case .quattro: .monospaced
+        }
+    }
+
+    private func proseFont(size: CGFloat, weight: Font.Weight) -> Font {
+        if let name = proseFontName, !name.isEmpty {
+            return .custom(name, size: size)
+        }
+        return .system(size: size, weight: weight, design: previewDesign)
+    }
+
+    private func codeFont(size: CGFloat) -> Font {
+        if let name = codeFontName, !name.isEmpty {
+            return .custom(name, size: size)
+        }
+        return .system(size: size, weight: .regular, design: .monospaced)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The Quiet Reading Room")
-                .font(.system(size: min(22, max(15, size * 1.15)), weight: .semibold, design: serif ? .serif : .default))
+                .font(proseFont(size: min(22, max(15, size * 1.15)), weight: .semibold))
                 .foregroundStyle(FolioPalette.ink)
             Text("Clear margins, measured line length, and restrained slate tones keep your focus on the page.")
-                .font(.system(size: min(19, max(12, size * 0.88)), weight: .regular, design: serif ? .serif : .default))
+                .font(proseFont(size: min(19, max(12, size * 0.88)), weight: .regular))
                 .foregroundStyle(FolioPalette.secondaryInk)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
+            Text("let leading = 1.66 // independent code font")
+                .font(codeFont(size: min(15, max(11, size * 0.76))))
+                .foregroundStyle(FolioPalette.secondaryInk)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(FolioPalette.inset, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
