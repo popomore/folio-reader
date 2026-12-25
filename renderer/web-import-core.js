@@ -187,6 +187,18 @@ function rewriteInline(line, base, insideLink = false) {
   return out;
 }
 
+function quoteDepth(line) {
+  let rest = line;
+  let depth = 0;
+  while (true) {
+    const match = rest.match(/^[ ]{0,3}>[ \t]?/);
+    if (!match) break;
+    depth += 1;
+    rest = rest.slice(match[0].length);
+  }
+  return { depth, text: rest };
+}
+
 function sanitizeMarkdown(markdown, base) {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const out = [];
@@ -194,19 +206,24 @@ function sanitizeMarkdown(markdown, base) {
   let blankRun = 0;
 
   for (const line of lines) {
+    const quoted = quoteDepth(line);
     if (fence) {
-      out.push(line);
-      const closeMatch = line.match(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/);
-      if (closeMatch && closeMatch[1][0] === fence.char && closeMatch[1].length >= fence.length) {
+      if (fence.quoteDepth > 0 && quoted.depth < fence.quoteDepth) {
         fence = null;
-        blankRun = 0;
+      } else {
+        out.push(line);
+        const closeMatch = quoted.text.match(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/);
+        if (closeMatch && closeMatch[1][0] === fence.char && closeMatch[1].length >= fence.length) {
+          fence = null;
+          blankRun = 0;
+        }
+        continue;
       }
-      continue;
     }
 
-    const openMatch = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
+    const openMatch = quoted.text.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
     if (openMatch && !(openMatch[1][0] === "`" && openMatch[2].includes("`"))) {
-      fence = { char: openMatch[1][0], length: openMatch[1].length };
+      fence = { char: openMatch[1][0], length: openMatch[1].length, quoteDepth: quoted.depth };
       blankRun = 0;
       out.push(line);
       continue;
@@ -255,7 +272,11 @@ export async function importWebArticle(html, source, citation = source, allowSho
     .filter(Boolean)
     .join(", ");
   const published = (article.publishedAt || "").replace(/[\r\n]+/g, " ").trim();
-  const metadata = [authors, published].filter(Boolean).join(" · ");
+  const metadata = authors
+    ? `Author: ${escapeInline(authors)}${published ? ` · ${escapeInline(published)}` : ""}`
+    : published
+      ? `Published: ${escapeInline(published)}`
+      : "";
 
-  return `# ${escapeInline(title)}\n\nSource: <${citation}>\n\n${metadata ? `${escapeInline(metadata)}\n\n` : ""}${body}\n`;
+  return `# ${escapeInline(title)}\n\nSource: <${citation}>\n\n${metadata ? `${metadata}\n\n` : ""}${body}\n`;
 }

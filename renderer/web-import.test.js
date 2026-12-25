@@ -38,7 +38,7 @@ test("extracts article metadata, rich Markdown, and safe offline links", async (
       "# Batched Writes\n\nSource: <https://example.org/share/batched-writes>\n\n",
     ),
   );
-  assert.ok(markdown.includes("Jane Doe · 2026-05-04\n\n"), markdown);
+  assert.ok(markdown.includes("Author: Jane Doe · 2026-05-04\n\n"), markdown);
   assert.ok(markdown.includes("## Details"), markdown);
   assert.ok(markdown.includes("[next post](<https://example.org/related>)"), markdown);
   assert.ok(markdown.includes("[Architecture](<https://example.org/diagram.png>)"), markdown);
@@ -93,6 +93,21 @@ test("enforces minimum length guards and allows short user-opened articles", asy
     ),
   );
   assert.ok(markdown.includes(shortChinese), markdown);
+});
+
+test("preserves literal markdown inside blockquoted fenced code blocks and labels author-only metadata", async () => {
+  const prose =
+    "This article quotes a code snippet that contains literal Markdown image and link examples. ".repeat(
+      3,
+    );
+  const html = `<html><head><title>Quoted Code</title><meta name="author" content="Jane Doe"></head><body><article><h1>Quoted Code</h1><p>${prose}</p><blockquote><pre><code>![literal](https://example.org/image.png)\n[unsafe](javascript:alert(1))\n</code></pre></blockquote><p>Outside <img src="https://example.org/outside.png" alt="Real"></p></article></body></html>`;
+
+  const markdown = await importWebArticle(html, "https://example.org/quoted");
+
+  assert.ok(markdown.includes("\n\nAuthor: Jane Doe\n\n"), markdown);
+  assert.ok(markdown.includes("> ![literal](https://example.org/image.png)"), markdown);
+  assert.ok(markdown.includes("> [unsafe](javascript:alert(1))"), markdown);
+  assert.ok(markdown.includes("[Real](<https://example.org/outside.png>)"), markdown);
 });
 
 test("escapes markdown syntax in article titles and drops unsafe image protocols", async () => {

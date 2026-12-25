@@ -71,18 +71,26 @@ enum WebArticleImporter {
         var byline: String?
         if index + 1 < blocks.count {
             let candidate = blocks[index]
-            let isMetadataLine = !candidate.contains("\n")
-                && candidate.count <= 140
-                && !candidate.hasPrefix("#")
-                && !candidate.hasPrefix(">")
-                && !candidate.hasPrefix("```")
-                && !candidate.hasPrefix("~~~")
-                && !candidate.hasPrefix("- ")
-                && !candidate.hasPrefix("| ")
-                && !candidate.contains("](")
-            if isMetadataLine && (candidate.contains(" · ") || candidate.range(of: #"\b\d{4}-\d{2}-\d{2}\b"#, options: .regularExpression) != nil) {
-                byline = unescapeInlineMarkdown(candidate)
+            let isSingleLine = !candidate.contains("\n") && candidate.count <= 160
+            if isSingleLine && candidate.hasPrefix("Author: ") {
+                byline = unescapeInlineMarkdown(String(candidate.dropFirst("Author: ".count)))
                 index += 1
+            } else if isSingleLine && candidate.hasPrefix("Published: ") {
+                byline = unescapeInlineMarkdown(String(candidate.dropFirst("Published: ".count)))
+                index += 1
+            } else {
+                let isMetadataLine = isSingleLine
+                    && !candidate.hasPrefix("#")
+                    && !candidate.hasPrefix(">")
+                    && !candidate.hasPrefix("```")
+                    && !candidate.hasPrefix("~~~")
+                    && !candidate.hasPrefix("- ")
+                    && !candidate.hasPrefix("| ")
+                    && !candidate.contains("](")
+                if isMetadataLine && (candidate.contains(" · ") || candidate.range(of: #"\b\d{4}-\d{2}-\d{2}\b"#, options: .regularExpression) != nil) {
+                    byline = unescapeInlineMarkdown(candidate)
+                    index += 1
+                }
             }
         }
         let body = blocks.dropFirst(index).joined(separator: "\n\n")
