@@ -48,9 +48,9 @@ async function diagrams(current) {
         );
         figure.classList.add("diagram-mermaid");
         figure.innerHTML = svg;
-        attachMermaidExpand(figure, index, fullscreen);
+        const expandButton = attachMermaidExpand(figure, index, fullscreen);
         if (fullscreen.activeIndex === index) {
-          fullscreen.refresh(index, figure.querySelector("svg"));
+          fullscreen.refresh(index, figure.querySelector("svg"), expandButton);
         }
       } else {
         const spec = chartSpec(chart.source);

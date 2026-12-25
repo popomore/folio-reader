@@ -300,12 +300,19 @@ final class RendererTests: XCTestCase {
         let zoomedIn = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox-zoom')?.textContent") as? String
         XCTAssertNotEqual(initialZoom, zoomedIn, "Zoom in must update the fullscreen zoom level.")
 
-        let beforeSvgId = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox .diagram-canvas > svg')?.id") as? String
+        let beforeSvgIdValue = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox .diagram-canvas > svg')?.id") as? String
+        let beforeSvgId = try XCTUnwrap(beforeSvgIdValue)
+        XCTAssertFalse(beforeSvgId.isEmpty, "Fullscreen Mermaid SVG must have a non-empty ID before theme redraw.")
         _ = try await web.evaluateJavaScript("window.folioAppearance('dark', 17, 700, false, {})")
         let refreshed = try await waitForScript("""
-            document.querySelector('.diagram-lightbox .diagram-canvas > svg')?.id !== \(String(reflecting: beforeSvgId ?? ""))
+            (() => {
+              const svg = document.querySelector('.diagram-lightbox .diagram-canvas > svg');
+              return document.documentElement.classList.contains('diagram-lightbox-open') &&
+                Boolean(svg?.id) &&
+                svg.id !== \(String(reflecting: beforeSvgId));
+            })()
             """, in: web)
-        XCTAssertTrue(refreshed, "Color scheme changes must refresh the fullscreen Mermaid SVG.")
+        XCTAssertTrue(refreshed, "Color scheme changes must refresh the fullscreen Mermaid SVG while keeping the viewer open.")
 
         _ = try await web.evaluateJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
         let closed = try await waitForScript("""

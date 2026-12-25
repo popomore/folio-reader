@@ -1,11 +1,19 @@
 export const MIN_SCALE = 0.25;
+export const MIN_FIT_SCALE = 0.02;
 export const MAX_SCALE = 8;
 export const MAX_FIT_SCALE = 2.5;
 export const ZOOM_STEP = 1.25;
 
-export function clampScale(scale) {
+const TAP_MOVE_LIMIT = 10;
+const TAP_MAX_DURATION_MS = 350;
+const DOUBLE_TAP_WINDOW_MS = 300;
+const DOUBLE_TAP_DISTANCE = 32;
+
+export function clampScale(scale, minScale = MIN_SCALE) {
   if (!Number.isFinite(scale)) return 1;
-  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+  const floor =
+    Number.isFinite(minScale) && minScale > 0 ? Math.min(minScale, MAX_SCALE) : MIN_SCALE;
+  return Math.min(MAX_SCALE, Math.max(floor, scale));
 }
 
 export function parseSvgDimensions(svg) {
@@ -43,11 +51,11 @@ export function fitDiagramScale(width, height, stageWidth, stageHeight, padding 
   const availableWidth = Math.max(80, stageWidth - padding * 2);
   const availableHeight = Math.max(80, stageHeight - padding * 2);
   const fitted = Math.min(availableWidth / width, availableHeight / height, MAX_FIT_SCALE);
-  return clampScale(fitted);
+  return clampScale(fitted, MIN_FIT_SCALE);
 }
 
-export function zoomAroundPoint(state, nextScale, focalX, focalY) {
-  const scale = clampScale(nextScale);
+export function zoomAroundPoint(state, nextScale, focalX, focalY, minScale = MIN_SCALE) {
+  const scale = clampScale(nextScale, minScale);
   const ratio = scale / state.scale;
   return {
     scale,
@@ -59,8 +67,36 @@ export function zoomAroundPoint(state, nextScale, focalX, focalY) {
 export function rewriteSvgIds(markup, prefix, suffix = "-fullscreen") {
   if (!prefix) return markup;
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9])`, "g");
-  return markup.replace(pattern, `${prefix}${suffix}`);
+  const token = new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9])`, "g");
+  const idAttr = new RegExp(
+    `(\\b(?:id|aria-labelledby|aria-describedby)\\s*=\\s*)(["'])([^"']*)\\2`,
+    "gi",
+  );
+  const refAttr = new RegExp(
+    `(\\b(?:href|xlink:href|clip-path|mask|filter|fill|stroke|marker-start|marker-mid|marker-end|style)\\s*=\\s*)(["'])([^"']*)\\2`,
+    "gi",
+  );
+  const hashToken = new RegExp(`#(?=[A-Za-z0-9_-]*)${escaped}(?![A-Za-z0-9])`, "g");
+
+  const rewriteTag = (tag) =>
+    tag
+      .replace(
+        idAttr,
+        (_, head, quote, value) =>
+          `${head}${quote}${value.replace(token, `${prefix}${suffix}`)}${quote}`,
+      )
+      .replace(
+        refAttr,
+        (_, head, quote, value) =>
+          `${head}${quote}${value.replace(hashToken, `#${prefix}${suffix}`)}${quote}`,
+      );
+
+  return markup.replace(/<style\b[^>]*>[\s\S]*?<\/style>|<[^>]+>/gi, (segment) => {
+    if (segment.toLowerCase().startsWith("<style")) {
+      return segment.replace(hashToken, `#${prefix}${suffix}`);
+    }
+    return rewriteTag(segment);
+  });
 }
 
 function cloneMermaidSvg(svg) {
@@ -105,6 +141,7 @@ export function attachMermaidExpand(figure, index, fullscreen) {
   if (svg) {
     svg.addEventListener("dblclick", () => fullscreen.open(index, svg, button));
   }
+  return button;
 }
 
 export function createMermaidFullscreen() {
@@ -115,10 +152,13 @@ export function createMermaidFullscreen() {
   let canvas = null;
   let zoomLabel = null;
   let diagramSize = { width: 640, height: 360 };
+  let minScale = MIN_SCALE;
   let state = { scale: 1, tx: 0, ty: 0 };
   let userAdjusted = false;
+  let backgroundStates = [];
   const pointers = new Map();
   let pinch = null;
+  let tapCandidate = null;
   let lastTap = { time: 0, x: 0, y: 0 };
 
   function renderTransform() {
@@ -139,6 +179,7 @@ export function createMermaidFullscreen() {
     if (!stage) return;
     const { width, height, padding } = stageMetrics();
     const scale = fitDiagramScale(diagramSize.width, diagramSize.height, width, height, padding);
+    minScale = Math.min(MIN_SCALE, scale);
     state = {
       scale,
       tx: (width - diagramSize.width * scale) / 2,
@@ -153,7 +194,7 @@ export function createMermaidFullscreen() {
     const { width, height } = stageMetrics();
     const x = focalX ?? width / 2;
     const y = focalY ?? height / 2;
-    state = zoomAroundPoint(state, state.scale * factor, x, y);
+    state = zoomAroundPoint(state, state.scale * factor, x, y, minScale);
     userAdjusted = true;
     renderTransform();
   }
@@ -162,12 +203,13 @@ export function createMermaidFullscreen() {
     if (!stage) return;
     const { width, height, padding } = stageMetrics();
     const fitted = fitDiagramScale(diagramSize.width, diagramSize.height, width, height, padding);
+    minScale = Math.min(MIN_SCALE, fitted);
     if (Math.abs(state.scale - fitted) > 0.08) {
       fitToStage();
       return;
     }
-    const target = clampScale(Math.max(fitted * 2, 1.5));
-    state = zoomAroundPoint(state, target, focalX, focalY);
+    const target = clampScale(Math.max(fitted * 2, 1.5), minScale);
+    state = zoomAroundPoint(state, target, focalX, focalY, minScale);
     userAdjusted = true;
     renderTransform();
   }
@@ -177,15 +219,63 @@ export function createMermaidFullscreen() {
     diagramSize = { width: cloned.width, height: cloned.height };
     canvas.replaceChildren(cloned.svg);
     if (preserveTransform) {
+      const { width, height, padding } = stageMetrics();
+      const fitted = fitDiagramScale(diagramSize.width, diagramSize.height, width, height, padding);
+      minScale = Math.min(MIN_SCALE, fitted);
       renderTransform();
     } else {
       fitToStage();
     }
   }
 
+  function setBackgroundInert(inert) {
+    if (inert) {
+      backgroundStates = [];
+      for (const child of document.body.children) {
+        if (child === overlay) continue;
+        backgroundStates.push({
+          node: child,
+          inert: child.inert,
+          ariaHidden: child.getAttribute("aria-hidden"),
+        });
+        child.inert = true;
+        child.setAttribute("aria-hidden", "true");
+      }
+      return;
+    }
+    for (const saved of backgroundStates) {
+      saved.node.inert = saved.inert;
+      if (saved.ariaHidden === null) {
+        saved.node.removeAttribute("aria-hidden");
+      } else {
+        saved.node.setAttribute("aria-hidden", saved.ariaHidden);
+      }
+    }
+    backgroundStates = [];
+  }
+
+  function trapFocus(event) {
+    const focusables = [...overlay.querySelectorAll("button:not([disabled])")];
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !overlay.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !overlay.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function onKeyDown(event) {
     if (activeIndex === null) return;
-    if (event.key === "Escape") {
+    if (event.key === "Tab") {
+      trapFocus(event);
+    } else if (event.key === "Escape") {
       event.preventDefault();
       close();
     } else if (event.key === "+" || event.key === "=") {
@@ -231,6 +321,17 @@ export function createMermaidFullscreen() {
     stage.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     stage.classList.add("is-dragging");
+    if (pointers.size === 1 && event.pointerType === "touch") {
+      tapCandidate = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startTime: Date.now(),
+        moved: false,
+      };
+    } else {
+      tapCandidate = null;
+    }
     if (pointers.size === 2) {
       const [first, second] = [...pointers.values()];
       pinch = {
@@ -248,6 +349,11 @@ export function createMermaidFullscreen() {
     if (!previous) return;
     const next = { x: event.clientX, y: event.clientY };
     pointers.set(event.pointerId, next);
+    if (tapCandidate && tapCandidate.pointerId === event.pointerId) {
+      if (Math.hypot(next.x - tapCandidate.startX, next.y - tapCandidate.startY) > TAP_MOVE_LIMIT) {
+        tapCandidate.moved = true;
+      }
+    }
     if (pointers.size === 1) {
       state = {
         ...state,
@@ -273,6 +379,7 @@ export function createMermaidFullscreen() {
           shifted.scale * (distance / pinch.distance),
           midX - rect.left,
           midY - rect.top,
+          minScale,
         );
         userAdjusted = true;
         renderTransform();
@@ -283,13 +390,27 @@ export function createMermaidFullscreen() {
 
   function onPointerUp(event) {
     const isTouch = event.pointerType === "touch";
+    const candidate = tapCandidate;
+    tapCandidate = null;
     pointers.delete(event.pointerId);
     if (pointers.size < 2) pinch = null;
     if (pointers.size === 0) stage.classList.remove("is-dragging");
     if (isTouch && pointers.size === 0) {
       const now = Date.now();
-      const near = Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 32;
-      if (now - lastTap.time < 300 && near) {
+      const validTap =
+        candidate &&
+        candidate.pointerId === event.pointerId &&
+        !candidate.moved &&
+        now - candidate.startTime <= TAP_MAX_DURATION_MS &&
+        Math.hypot(event.clientX - candidate.startX, event.clientY - candidate.startY) <=
+          TAP_MOVE_LIMIT;
+      if (!validTap) {
+        lastTap = { time: 0, x: 0, y: 0 };
+        return;
+      }
+      const near =
+        Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < DOUBLE_TAP_DISTANCE;
+      if (now - lastTap.time < DOUBLE_TAP_WINDOW_MS && near) {
         const { rect } = stageMetrics();
         toggleZoom(event.clientX - rect.left, event.clientY - rect.top);
         lastTap = { time: 0, x: 0, y: 0 };
@@ -297,6 +418,14 @@ export function createMermaidFullscreen() {
         lastTap = { time: now, x: event.clientX, y: event.clientY };
       }
     }
+  }
+
+  function onPointerCancel(event) {
+    tapCandidate = null;
+    lastTap = { time: 0, x: 0, y: 0 };
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) stage.classList.remove("is-dragging");
   }
 
   function ensureOverlay() {
@@ -342,7 +471,7 @@ export function createMermaidFullscreen() {
     stage.addEventListener("pointerdown", onPointerDown);
     stage.addEventListener("pointermove", onPointerMove);
     stage.addEventListener("pointerup", onPointerUp);
-    stage.addEventListener("pointercancel", onPointerUp);
+    stage.addEventListener("pointercancel", onPointerCancel);
     stage.addEventListener("dblclick", (event) => {
       const { rect } = stageMetrics();
       toggleZoom(event.clientX - rect.left, event.clientY - rect.top);
@@ -357,8 +486,10 @@ export function createMermaidFullscreen() {
     trigger = sourceButton;
     pointers.clear();
     pinch = null;
+    tapCandidate = null;
     if (!overlay.isConnected) {
       document.body.append(overlay);
+      setBackgroundInert(true);
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("resize", onResize);
     }
@@ -367,8 +498,9 @@ export function createMermaidFullscreen() {
     overlay.querySelector(".diagram-lightbox-close")?.focus();
   }
 
-  function refresh(index, svg) {
+  function refresh(index, svg, sourceButton = null) {
     if (activeIndex !== index || !overlay?.isConnected) return;
+    if (sourceButton) trigger = sourceButton;
     if (!svg) {
       close();
       return;
@@ -381,9 +513,11 @@ export function createMermaidFullscreen() {
     activeIndex = null;
     pointers.clear();
     pinch = null;
+    tapCandidate = null;
     document.documentElement.classList.remove("diagram-lightbox-open");
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("resize", onResize);
+    setBackgroundInert(false);
     canvas?.replaceChildren();
     overlay?.remove();
     if (trigger?.isConnected) trigger.focus();
