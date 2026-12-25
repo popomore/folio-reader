@@ -1,4 +1,4 @@
-name: Folio CI gate
+name: "CI: Folio gate"
 
 on:
   workflow_call:

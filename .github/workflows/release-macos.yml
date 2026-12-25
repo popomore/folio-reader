@@ -1,4 +1,4 @@
-name: Release Folio for macOS
+name: "Release: Folio for macOS"
 on:
   push:
     tags: ['v*', '!v*-*']

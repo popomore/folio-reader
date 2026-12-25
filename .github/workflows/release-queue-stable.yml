@@ -1,4 +1,4 @@
-name: Queue stable Folio release
+name: "Release: Queue stable Folio"
 
 on:
   push:

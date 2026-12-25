@@ -11,4 +11,4 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: popomore/github-actions/pr-title@0daa23fe21bf2ee7329dbb7e546b4ec561f06d63 # github-actions PR #13
+      - uses: popomore/github-actions/pr-title@4305c22a84f26869061caa2e6284396e4cba4ca5 # github-actions PR #23
