@@ -144,7 +144,7 @@ final class LibraryRevisionTests: XCTestCase {
 
     func testWebExtractionPreservesContentAndSourceWithoutRunningPageScripts() async throws {
         let paragraphs = (1...8).map { "<p>Paragraph \($0). This article describes reading documents across your personal devices, preserving the original source and keeping a readable offline copy.</p>" }.joined()
-        let html = "<html><head><title>Offline Article</title><script>document.title='ATTACK'</script></head><body><nav>Menu</nav><article><h1>Offline Article</h1>\(paragraphs)<p><a href='/related'>Related article</a><a href='javascript:alert(1)'>Unsafe</a></p><img src='https://example.invalid/tracker.png'></article></body></html>"
+        let html = "<html><head><title>Offline Article</title><script>document.title='ATTACK'</script></head><body><nav>Menu</nav><article><h1>Offline Article</h1>\(paragraphs)<p>Read the <a href='/related'>Related article</a> or <a href='javascript:alert(1)'>Unsafe</a> link.</p><img src='https://example.invalid/tracker.png'></article></body></html>"
         let markdown = try await WebArticleImporter.extract(html: html, source: URL(string: "https://example.invalid/article")!)
         XCTAssertTrue(markdown.contains("Offline Article"))
         XCTAssertTrue(markdown.contains("Paragraph 8"))

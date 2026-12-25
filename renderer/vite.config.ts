@@ -29,13 +29,14 @@ export default defineConfig({
       },
     },
   },
-  // Separate output folders let the self-contained IIFEs build without a clean race.
+  // Separate output folders let the self-contained bundles build without a clean race.
+  // web-import uses format "es" (with no exports) so webxtract's top-level await runs inside callAsyncJavaScript.
   pack: ["reader", "model-viewer", "model-checks", "web-import"].map((name) => ({
     entry: { [name]: `${name}.js` },
     outDir: `dist/${name}`,
     clean: true,
     platform: "browser",
-    format: "iife",
+    format: name === "web-import" ? "es" : "iife",
     target: "safari17",
     dts: false,
     sourcemap: false,
