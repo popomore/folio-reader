@@ -87,7 +87,21 @@ final class ReaderTab: ObservableObject, Identifiable {
         return nil
     }
 
+    static func defaultsToSource(path: String, kind: FileKind) -> Bool {
+        guard kind == .text else { return false }
+        let url = URL(fileURLWithPath: path)
+        let ext = url.pathExtension.lowercased()
+        if ext.isEmpty {
+            return !["readme", "license", "changelog"].contains(url.lastPathComponent.lowercased())
+        }
+        return !["txt", "text", "log"].contains(ext)
+    }
+
     func load() {
+        load(preferDefaultMode: true)
+    }
+
+    func load(preferDefaultMode: Bool) {
         documentObserver?.stop()
         documentObserver = nil
         readTask?.cancel()
@@ -118,7 +132,14 @@ final class ReaderTab: ObservableObject, Identifiable {
             switch result {
             case .success(let document):
                 self.document = document
-                if document != nil { didOpen?() }
+                if let document {
+                    if preferDefaultMode, canEdit, let source = document.source,
+                       Self.defaultsToSource(path: location.path, kind: document.kind) {
+                        draft = source
+                        mode = .source
+                    }
+                    didOpen?()
+                }
                 if document != nil, let item = cloudItem {
                     var position = readingPosition
                     position.path = location.path
@@ -133,7 +154,7 @@ final class ReaderTab: ObservableObject, Identifiable {
 
     func observedFileChanged(_ moved: URL?) {
         if moved != nil { self.error = "This document moved. Open it again from its folder." }
-        else if !editing { resumePosition = readingPosition; scrollOffset = 0; load() }
+        else if !editing { resumePosition = readingPosition; scrollOffset = 0; load(preferDefaultMode: false) }
         else {
             previewNeedsReload = true
             if dirty { self.error = "This document changed elsewhere. Save checks for conflicts before replacing it." }
@@ -244,7 +265,7 @@ final class ReaderTab: ObservableObject, Identifiable {
             }
         }
         if reload || previewNeedsReload {
-            load()
+            load(preferDefaultMode: false)
         } else {
             mode = .reading
             clearDraftPreview()

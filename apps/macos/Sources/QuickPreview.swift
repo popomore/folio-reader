@@ -119,7 +119,7 @@ struct QuickPreview: View {
         let next = ReaderTab(location: location)
         next.pendingFragment = fragment
         tab = next
-        next.load()
+        next.load(preferDefaultMode: false)
     }
 
     private func follow(_ url: URL, from tab: ReaderTab) {

@@ -99,6 +99,7 @@ struct EbookCheck {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         try await verifyReaderPermissions(root: root)
+        try await verifyCodeDefaultMode(root: root)
         try await verifyObservedEditing(root: root)
         let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 860, height: 680),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -187,6 +188,39 @@ struct EbookCheck {
             } else {
                 try require(tab.canEdit && tab.editing && tab.save(), "An editable original must remain editable.")
                 try require(try String(contentsOf: file, encoding: .utf8) == changed, "The native reader did not save the editable fixture.")
+            }
+        }
+    }
+
+    @MainActor
+    static func verifyCodeDefaultMode(root: URL) async throws {
+        let cases: [(String, String, Bool, ReaderMode)] = [
+            ("sample.swift", "let answer = 42\n", false, .source),
+            ("config.json", "{\"ok\":true}\n", false, .source),
+            ("Makefile", "all:\n\t@echo ok\n", false, .source),
+            ("readonly.rs", "fn main() {}\n", true, .reading),
+            ("notes.txt", "Plain text note\n", false, .reading),
+            ("debug.log", "2026-12-25 OK\n", false, .reading),
+            ("README", "Plain readme\n", false, .reading),
+            ("guide.md", "# Guide\n", false, .reading),
+        ]
+        for (name, body, readOnly, expected) in cases {
+            let file = root.appendingPathComponent(name)
+            try Data(body.utf8).write(to: file)
+            let tab = ReaderTab(location: FileLocation(root: root, path: name), readOnly: readOnly)
+            tab.load()
+            let deadline = Date().addingTimeInterval(10)
+            while tab.loading, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            try require(!tab.loading && tab.document != nil, "Fixture \(name) failed to load.")
+            try require(tab.mode == expected, "Expected \(name) to open in \(expected), got \(tab.mode).")
+            try require(!tab.dirty, "Opening \(name) must not mark the tab dirty.")
+            if expected == .source {
+                tab.draft = body + "// edited\n"
+                try require(tab.save(), "Saving default-source code file \(name) failed.")
+                tab.setMode(.reading)
+                let reloadDeadline = Date().addingTimeInterval(10)
+                while tab.loading, Date() < reloadDeadline { try await Task.sleep(for: .milliseconds(50)) }
+                try require(tab.mode == .reading, "Explicitly switching \(name) to Reading must stay in Reading.")
             }
         }
     }
