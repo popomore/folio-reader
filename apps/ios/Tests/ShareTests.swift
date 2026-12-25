@@ -129,9 +129,41 @@ final class ShareTests: XCTestCase {
         let unnamed = await SharePreview.load(provider)
         XCTAssertEqual(unnamed.title, "Web Link")
         XCTAssertEqual(unnamed.detail, url.absoluteString)
+        XCTAssertEqual(unnamed.url, url)
         let named = await SharePreview.load(provider, title: "公众号文章：阅读与同步 📖")
         XCTAssertEqual(named.title, "公众号文章：阅读与同步 📖")
         XCTAssertEqual(named.detail, url.absoluteString)
+        XCTAssertEqual(named.url, url)
+    }
+
+    func testExtractedArticlePreviewParsesMetadataAndSavesWithoutLinkPlaceholder() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/blog/batched"))
+        let markdown = """
+        # Batched Writes: A/B \\*Guide\\*
+
+        Source: <https://example.invalid/blog/batched>
+
+        Jane Doe · 2026-05-04
+
+        First paragraph of the extracted article body.
+
+        Second paragraph with more offline notes.
+        """
+        let article = WebArticleImporter.parsePreview(markdown: markdown, source: url)
+        XCTAssertEqual(article.title, "Batched Writes: A/B *Guide*")
+        XCTAssertEqual(article.byline, "Jane Doe · 2026-05-04")
+        XCTAssertTrue(article.bodyPreview.hasPrefix("First paragraph of the extracted article body."))
+        XCTAssertEqual(article.source, url)
+
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try ShareReceiver.saveExtractedArticle(article, into: stage)
+        try inbox.commit(stage)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(receipt.names, ["Batched Writes_ A_B *Guide*.md"])
+        let saved = inbox.files.appendingPathComponent(receipt.directory).appendingPathComponent(receipt.names[0])
+        XCTAssertNil(WebArticleImporter.sharedURL(at: saved), "An extracted article must not be re-queued as an unclipped link.")
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), markdown)
     }
 
     func testTextWebLinksAndImagesUseTheSameDurableInbox() async throws {

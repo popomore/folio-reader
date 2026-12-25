@@ -596,6 +596,7 @@
 				"D212EBFD6B76E8D06DFACCFB",
 			);
 			"buildPhases" = (
+				"F49A3E210C8B41D7A62E9501",
 				"848EC7492DEE5B859153920B",
 				"88506322D4A94009F7C89251",
 				"BDCE555579F1301AF44C3741",
@@ -604,6 +605,22 @@
 			);
 			"dependencies" = (
 			);
+		};
+		"F49A3E210C8B41D7A62E9501" = {
+			"name" = "Prepare web-import resource";
+			"inputPaths" = (
+			);
+			"buildActionMask" = "2147483647";
+			"shellPath" = "/bin/bash";
+			"showEnvVarsInLog" = "0";
+			"outputPaths" = (
+			);
+			"isa" = "PBXShellScriptBuildPhase";
+			"runOnlyForDeploymentPostprocessing" = "0";
+			"shellScript" = "bash \"$PROJECT_DIR/../../scripts/prepare-ios-share\"\n";
+			"files" = (
+			);
+			"alwaysOutOfDate" = "1";
 		};
 		"C2128218D152782F76F793CC" = {
 			"isa" = "PBXContainerItemProxy";

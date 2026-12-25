@@ -3,6 +3,20 @@ import UniformTypeIdentifiers
 
 @MainActor
 enum ShareReceiver {
+    static func saveLink(_ url: URL, into stage: ShareInbox.Stage) throws {
+        guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else {
+            throw ShareInbox.Failure(message: "Share a file or a web link with Folio.")
+        }
+        try stage.text("# Shared Link\n\n<\(url.absoluteString)>\n", name: "Shared Link.md")
+    }
+
+    static func saveExtractedArticle(_ article: WebArticleImporter.ExtractedArticle, into stage: ShareInbox.Stage) throws {
+        let base = article.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stem = String((base.isEmpty ? "Saved Article" : base).prefix(120))
+        let name = ShareInbox.name(stem).hasSuffix(".md") ? ShareInbox.name(stem) : "\(ShareInbox.name(stem)).md"
+        try stage.text(article.markdown, name: name)
+    }
+
     static func receive(_ provider: NSItemProvider, into stage: ShareInbox.Stage) async throws {
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             do {

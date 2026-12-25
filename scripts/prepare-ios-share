@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+mkdir -p .build/ios-resources
+lock="$(shasum -a 256 renderer/package-lock.json | cut -d ' ' -f 1)"
+if [[ ! -d renderer/node_modules || ! -f .build/ios-resources/renderer-lock || "$(cat .build/ios-resources/renderer-lock)" != "$lock" ]]; then
+  npm ci --prefix renderer --ignore-scripts --no-audit --no-fund
+  printf '%s\n' "$lock" > .build/ios-resources/renderer-lock
+fi
+npm run --prefix renderer build -- "$PWD/.build/ios-resources"
+resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+mkdir -p "$resources"
+cp .build/ios-resources/web-import.js "$resources/"
+cp apps/ios/Resources/ThirdPartyNotices.txt "$resources/"

@@ -1,3 +1,4 @@
+import Network
 import XCTest
 import UIKit
 
@@ -172,8 +173,14 @@ final class LibraryFeatureTests: XCTestCase {
         assertShareHeaderFits()
         screenshot("Folio system share extension")
         save.tap()
-        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
-        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 30), .completed)
+        let openInFolio = app.buttons["open-in-folio"]
+        let close = app.buttons["close-share-sheet"]
+        XCTAssertTrue(openInFolio.waitForExistence(timeout: 30))
+        XCTAssertTrue(close.exists)
+        screenshot("Folio share saved confirmation")
+        close.tap()
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 15), .completed)
         app.terminate()
         app.launch()
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
@@ -189,15 +196,23 @@ final class LibraryFeatureTests: XCTestCase {
         app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity(fromExpandedList: true)
+        let extract = app.buttons["extract-web-article"]
         let save = app.buttons["save-to-folio"]
+        XCTAssertTrue(extract.waitForExistence(timeout: 10))
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["https://example.invalid/article"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Shared item 1"].exists)
-        assertShareHeaderFits()
+        assertShareHeaderFits(expectExtract: true)
         screenshot("Web link share preview and on-device destination")
         save.tap()
-        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
-        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 30), .completed)
+        let openInFolio = app.buttons["open-in-folio"]
+        let close = app.buttons["close-share-sheet"]
+        XCTAssertTrue(openInFolio.waitForExistence(timeout: 30))
+        XCTAssertTrue(close.exists)
+        screenshot("Web link saved with open and close actions")
+        close.tap()
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 15), .completed)
         app.terminate()
         app.launch()
         let openPage = app.buttons["Open Page to Import"]
@@ -217,6 +232,45 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.webViews.links["https://example.invalid/article"].exists)
     }
 
+    func testSystemShareExtensionExtractsArticleAndSavesText() throws {
+        let paragraphs = (1...5).map {
+            "<p>Paragraph \($0). Extracted offline article prose verified directly inside the Folio iOS share sheet before saving.</p>"
+        }.joined()
+        let html = "<!doctype html><html><head><meta charset='utf-8'><title>Extracted Share Article</title><meta name='author' content='Tae Kim'><meta property='article:published_time' content='2026-05-04'></head><body><article><h1>Extracted Share Article</h1>\(paragraphs)</article></body></html>"
+        let server = try LocalArticleServer(html: html)
+        defer { server.stop() }
+        app.launchEnvironment["FOLIO_UI_TEST_SHARED_INBOX"] = "1"
+        app.launchEnvironment["FOLIO_UI_TEST_SHARE_URL"] = server.url.absoluteString
+        sample()
+        tapFile("Welcome.md")
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
+        app.buttons["Document Actions"].tap()
+        app.buttons["Share File"].tap()
+        chooseFolioShareActivity()
+        let extract = app.buttons["extract-web-article"]
+        XCTAssertTrue(extract.waitForExistence(timeout: 10))
+        extract.tap()
+        let saveArticle = app.buttons["save-article"]
+        XCTAssertTrue(saveArticle.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Extracted Share Article"].exists)
+        XCTAssertTrue(app.staticTexts["share-extracted-preview"].exists)
+        screenshot("Extracted article preview in share sheet")
+        saveArticle.tap()
+        let openInFolio = app.buttons["open-in-folio"]
+        let close = app.buttons["close-share-sheet"]
+        XCTAssertTrue(openInFolio.waitForExistence(timeout: 20))
+        XCTAssertTrue(close.exists)
+        screenshot("Extracted article saved confirmation")
+        close.tap()
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 15), .completed)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.webViews.staticTexts["Extracted Share Article"].waitForExistence(timeout: documentTimeout))
+        XCTAssertFalse(app.buttons["Open Page to Import"].exists)
+        screenshot("Extracted article opened in Folio")
+    }
+
     func testWebClipShareHeaderFitsPhoneLandscape() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses the compact landscape sheet.")
         XCUIDevice.shared.orientation = .portrait
@@ -232,7 +286,7 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.buttons["save-to-folio"].waitForExistence(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
-        assertShareHeaderFits()
+        assertShareHeaderFits(expectExtract: true)
         screenshot("Web clip share header in phone landscape")
         let surface = app.otherElements["share-import-surface"]
         surface.buttons["Cancel"].tap()
@@ -262,7 +316,7 @@ final class LibraryFeatureTests: XCTestCase {
         add(geometry)
     }
 
-    private func assertShareHeaderFits() {
+    private func assertShareHeaderFits(expectExtract: Bool = false) {
         let surface = app.otherElements["share-import-surface"]
         XCTAssertTrue(surface.waitForExistence(timeout: 5))
         let title = surface.staticTexts["Save to Folio"]
@@ -270,11 +324,20 @@ final class LibraryFeatureTests: XCTestCase {
         let cancel = surface.buttons["Cancel"]
         XCTAssertTrue(title.exists)
         XCTAssertTrue(cancel.exists)
-        for action in [save, cancel] {
+        XCTAssertTrue(save.exists)
+        var actions = [save, cancel]
+        if expectExtract {
+            let extract = surface.buttons["extract-web-article"]
+            XCTAssertTrue(extract.exists)
+            XCTAssertFalse(extract.frame.intersects(save.frame), "Extract and Save Link buttons must not overlap.")
+            actions.append(extract)
+        }
+        for action in actions {
             XCTAssertGreaterThanOrEqual(action.frame.minY - surface.frame.minY, 12,
                                         "Share actions need space below the sheet's top edge.")
             XCTAssertGreaterThanOrEqual(action.frame.minX - surface.frame.minX, 12)
             XCTAssertGreaterThanOrEqual(surface.frame.maxX - action.frame.maxX, 12)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44)
             XCTAssertFalse(action.frame.intersects(title.frame), "Actions must not overlap the sheet title.")
         }
         let geometry = XCTAttachment(string: "Surface: \(surface.frame)\nSave: \(save.frame)\nCancel: \(cancel.frame)\nTitle: \(title.frame)")
@@ -372,5 +435,43 @@ final class LibraryFeatureTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+private final class LocalArticleServer: @unchecked Sendable {
+    let url: URL
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "FolioUITests.LocalArticleServer")
+
+    init(html: String) throws {
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+        let listener = try NWListener(using: params)
+        self.listener = listener
+        let body = Data(html.utf8)
+        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8) + body
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.signal() }
+            else if case .failed = state { ready.signal() }
+        }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global(qos: .userInitiated))
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { _, _, _, _ in
+                connection.send(content: response, completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+            }
+        }
+        listener.start(queue: queue)
+        guard ready.wait(timeout: .now() + 5) == .success, let port = listener.port?.rawValue else {
+            listener.cancel()
+            throw NSError(domain: "LocalArticleServer", code: 1)
+        }
+        url = URL(string: "http://127.0.0.1:\(port)/article")!
+    }
+
+    func stop() {
+        listener.cancel()
     }
 }

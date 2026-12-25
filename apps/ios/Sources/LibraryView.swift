@@ -193,6 +193,10 @@ struct LibraryView: View {
             get: { library.error != nil }, set: { if !$0 { library.error = nil } }
         )) { Button("OK") { library.error = nil } } message: { Text(library.error ?? "") }
         .onOpenURL { url in
+            if url.scheme?.lowercased() == "folio-reader" {
+                Task { await receiveShares(openImmediately: true) }
+                return
+            }
             guard url.isFileURL else { return }
             perform {
                 let folder = try await library.importFiles([url])
@@ -854,18 +858,24 @@ struct LibraryView: View {
         }
     }
 
-    private func receiveShares() async {
+    private func receiveShares(openImmediately: Bool = false) async {
         let environment = ProcessInfo.processInfo.environment
         guard environment["FOLIO_UI_TEST_LIBRARY"] == nil || environment["FOLIO_UI_TEST_SHARED_INBOX"] == "1" else { return }
         do {
             let batch = try await library.receiveShares(in: ShareInbox())
             if let files = batch {
                 let queued = library.inboxFiles.contains { $0.destination != nil && $0.path.hasPrefix(files.path + "/") }
-                if navigation.selected != nil { received = files }
+                if openImmediately {
+                    showReceived(files)
+                } else if navigation.selected != nil { received = files }
                 else if queued {
                     tabs.destination = .inbox
                     navigation.routes = []
                 } else { showReceived(files) }
+            } else if openImmediately {
+                received = nil
+                tabs.destination = .inbox
+                navigation.routes = []
             }
             await library.processWebClips()
             await refreshInbox()

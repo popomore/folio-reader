@@ -151,7 +151,7 @@ struct ShareInbox: Sendable {
 
         func text(_ text: String, name: String) throws {
             let data = Data(text.utf8)
-            guard data.count <= 1_024 * 1_024 else { throw Failure(message: "Shared text exceeds the 1 MiB limit.") }
+            guard data.count <= 4 * 1_024 * 1_024 else { throw Failure(message: "Shared text exceeds the 4 MiB limit.") }
             guard data.count <= (try remainingBytes()) else { throw Failure(message: "Shared files exceed the 512 MiB total limit.") }
             try data.write(to: target(name), options: .atomic)
         }
