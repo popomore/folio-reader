@@ -217,6 +217,25 @@ struct EbookCheck {
             if expected == .source {
                 try require(tab.canFind, "Default source mode for \(name) must keep Find available.")
                 try require(!tab.blocksUpdateRestart, "Untouched default source tab \(name) must not block update restart.")
+                if name == "sample.swift" {
+                    let external = "let answer = 99\n"
+                    try Data(external.utf8).write(to: file)
+                    tab.observedFileChanged(nil)
+                    let obsDeadline = Date().addingTimeInterval(10)
+                    while tab.loading, Date() < obsDeadline { try await Task.sleep(for: .milliseconds(50)) }
+                    try require(!tab.loading && tab.mode == .source && tab.draft == external && !tab.dirty,
+                                "Clean default-source tab must refresh external changes while staying in source mode.")
+                    tab.draft = external + "// local draft\n"
+                    try Data("let answer = 100\n".utf8).write(to: file)
+                    tab.observedFileChanged(nil)
+                    try require(tab.draft == external + "// local draft\n" && tab.error != nil,
+                                "Dirty default-source tab must keep unsaved draft and warn on external changes.")
+                    tab.error = nil
+                    try Data(body.utf8).write(to: file)
+                    tab.load()
+                    let resetDeadline = Date().addingTimeInterval(10)
+                    while tab.loading, Date() < resetDeadline { try await Task.sleep(for: .milliseconds(50)) }
+                }
                 tab.draft = body + "// edited\n"
                 try require(tab.blocksUpdateRestart, "Dirty default source tab \(name) must block update restart.")
                 try require(tab.save(), "Saving default-source code file \(name) failed.")

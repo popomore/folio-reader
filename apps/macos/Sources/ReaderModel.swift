@@ -163,6 +163,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     func observedFileChanged(_ moved: URL?) {
         if moved != nil { self.error = "This document moved. Open it again from its folder." }
         else if !editing { resumePosition = readingPosition; scrollOffset = 0; load(preferDefaultMode: false) }
+        else if defaultSourceMode && !dirty { load(preferDefaultMode: true) }
         else {
             previewNeedsReload = true
             if dirty { self.error = "This document changed elsewhere. Save checks for conflicts before replacing it." }

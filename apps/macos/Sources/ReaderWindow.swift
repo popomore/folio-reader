@@ -304,10 +304,18 @@ struct TabDocument: View {
             case .reading:
                 readingPane
             case .source:
-                SourceEditor(text: $tab.draft, name: tab.title, theme: theme) { tab.sourceView = $0 }
+                SourceEditor(
+                    text: $tab.draft, name: tab.title, theme: theme,
+                    onAttach: { tab.sourceView = $0 },
+                    onDetach: { if tab.sourceView === $0 { tab.sourceView = nil } }
+                )
             case .split:
                 ReaderSplit(isSplit: true, style: .sourcePreview) {
-                    SourceEditor(text: $tab.draft, name: tab.title, theme: theme) { tab.sourceView = $0 }
+                    SourceEditor(
+                        text: $tab.draft, name: tab.title, theme: theme,
+                        onAttach: { tab.sourceView = $0 },
+                        onDetach: { if tab.sourceView === $0 { tab.sourceView = nil } }
+                    )
                 } right: {
                     readingPane
                 }

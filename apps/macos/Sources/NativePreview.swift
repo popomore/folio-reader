@@ -108,7 +108,8 @@ struct SourceEditor: NSViewRepresentable {
     @Binding var text: String
     let name: String
     let theme: FolioTheme
-    var onAttach: (SourceTextView?) -> Void = { _ in }
+    var onAttach: (SourceTextView) -> Void = { _ in }
+    var onDetach: (SourceTextView) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -166,7 +167,9 @@ struct SourceEditor: NSViewRepresentable {
 
     static func dismantleNSView(_ view: NSScrollView, coordinator: Coordinator) {
         coordinator.highlightTask?.cancel()
-        coordinator.owner.onAttach(nil)
+        if let editor = view.documentView as? SourceTextView {
+            coordinator.owner.onDetach(editor)
+        }
     }
 
     @MainActor
