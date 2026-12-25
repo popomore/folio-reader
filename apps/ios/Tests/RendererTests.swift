@@ -253,6 +253,68 @@ final class RendererTests: XCTestCase {
         XCTAssertEqual(probe.page, 2)
     }
 
+    func testMermaidDiagramOpensZoomsAndClosesFullscreenViewer() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioMermaidFullscreen-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = """
+        # Architecture
+
+        ```mermaid
+        flowchart LR
+            Client --> Gateway --> Worker
+        ```
+        """
+        try Data(source.utf8).write(to: root.appendingPathComponent("diagram.md"))
+        let folder = try await WorkspaceIO.remember(root)
+        let opened = try await WorkspaceIO.open(folder, path: "diagram.md")
+        let preview = try XCTUnwrap(opened.document.preview)
+        let reader = ReaderWeb(access: opened.access, path: "diagram.md", html: preview.html,
+                               size: 17, serif: false, heading: nil, error: .constant(nil), follow: { _, _ in })
+        let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .light))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+
+        let web = try await waitForWebView(in: controller.view)
+        let rendered = try await waitForScript("""
+            document.readyState === 'complete' &&
+            document.querySelectorAll('.diagram.diagram-mermaid svg').length === 1 &&
+            document.querySelectorAll('.diagram-expand').length === 1
+            """, in: web)
+        XCTAssertTrue(rendered, "Mermaid diagram should render with a full-screen expand button.")
+        guard rendered else { return }
+
+        _ = try await web.evaluateJavaScript("document.querySelector('.diagram-expand').click()")
+        let openedFullscreen = try await waitForScript("""
+            document.documentElement.classList.contains('diagram-lightbox-open') &&
+            document.querySelectorAll('.diagram-lightbox .diagram-canvas > svg').length === 1
+            """, in: web)
+        XCTAssertTrue(openedFullscreen, "Clicking Full Screen must open the lightbox with the Mermaid SVG.")
+
+        let initialZoom = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox-zoom')?.textContent") as? String
+        _ = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox-btn[aria-label=\"Zoom in\"]').click()")
+        let zoomedIn = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox-zoom')?.textContent") as? String
+        XCTAssertNotEqual(initialZoom, zoomedIn, "Zoom in must update the fullscreen zoom level.")
+
+        let beforeSvgId = try await web.evaluateJavaScript("document.querySelector('.diagram-lightbox .diagram-canvas > svg')?.id") as? String
+        _ = try await web.evaluateJavaScript("window.folioAppearance('dark', 17, 700, false, {})")
+        let refreshed = try await waitForScript("""
+            document.querySelector('.diagram-lightbox .diagram-canvas > svg')?.id !== \(String(reflecting: beforeSvgId ?? ""))
+            """, in: web)
+        XCTAssertTrue(refreshed, "Color scheme changes must refresh the fullscreen Mermaid SVG.")
+
+        _ = try await web.evaluateJavaScript("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+        let closed = try await waitForScript("""
+            !document.documentElement.classList.contains('diagram-lightbox-open') &&
+            document.querySelector('.diagram-lightbox') === null
+            """, in: web)
+        XCTAssertTrue(closed, "Pressing Escape must close the fullscreen Mermaid lightbox.")
+    }
+
     func testEveryBundledModelFormatRendersOfflineInIOSWebKit() async throws {
         let root = try TestProject.url.appendingPathComponent("3D Models")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

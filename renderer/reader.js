@@ -2,6 +2,7 @@ import mermaid from "mermaid";
 import { View, parse } from "vega";
 import { compile } from "vega-lite";
 import { expressionInterpreter } from "vega-interpreter";
+import { attachMermaidExpand, createMermaidFullscreen } from "./diagram-fullscreen.js";
 import { chartSpec, mermaidSource } from "./spec.js";
 
 const article = document.querySelector("article");
@@ -16,6 +17,7 @@ const original = [
 let draw = Promise.resolve();
 let generation = 0;
 const views = new Map();
+const fullscreen = createMermaidFullscreen();
 
 async function diagrams(current) {
   mermaid.initialize({
@@ -44,7 +46,12 @@ async function diagrams(current) {
           `diagram-${current}-${index}`,
           mermaidSource(chart.source),
         );
+        figure.classList.add("diagram-mermaid");
         figure.innerHTML = svg;
+        attachMermaidExpand(figure, index, fullscreen);
+        if (fullscreen.activeIndex === index) {
+          fullscreen.refresh(index, figure.querySelector("svg"));
+        }
       } else {
         const spec = chartSpec(chart.source);
         const style = getComputedStyle(article);
@@ -84,7 +91,9 @@ async function diagrams(current) {
         await view.runAsync();
       }
     } catch (error) {
+      if (fullscreen.activeIndex === index) fullscreen.close();
       figure.replaceChildren();
+      figure.classList.remove("diagram-mermaid");
       figure.classList.add("diagram-error");
       figure.textContent =
         error instanceof Error ? error.message.split("\n")[0] : "The chart could not be rendered.";
