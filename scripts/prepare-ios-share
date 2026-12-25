@@ -4,30 +4,25 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 mkdir -p .build/ios-resources
-renderer_lock=".build/ios-renderer.lock"
-release_renderer_lock() {
-  if [[ -f "$renderer_lock/pid" && "$(cat "$renderer_lock/pid" 2>/dev/null || true)" == "$$" ]]; then
-    rm -rf "$renderer_lock"
-  fi
-}
-trap release_renderer_lock EXIT
-while ! mkdir "$renderer_lock" 2>/dev/null; do
-  holder="$(cat "$renderer_lock/pid" 2>/dev/null || true)"
-  if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
-    rm -rf "$renderer_lock"
-    continue
-  fi
-  sleep 0.2
-done
-printf '%s\n' "$$" > "$renderer_lock/pid"
-lock="$(shasum -a 256 renderer/package-lock.json | cut -d ' ' -f 1)"
-if [[ ! -d renderer/node_modules || ! -f .build/ios-resources/renderer-lock || "$(cat .build/ios-resources/renderer-lock)" != "$lock" ]]; then
-  npm ci --prefix renderer --ignore-scripts --no-audit --no-fund
-  printf '%s\n' "$lock" > .build/ios-resources/renderer-lock
-fi
-npm run --prefix renderer build -- "$PWD/.build/ios-resources"
 resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
-mkdir -p "$resources"
-cp .build/ios-resources/web-import.js "$resources/"
-release_renderer_lock
+python3 - "$PWD" "$resources" web-import.js <<'PY'
+import fcntl, hashlib, pathlib, shutil, subprocess, sys
+
+root = pathlib.Path(sys.argv[1])
+resources = pathlib.Path(sys.argv[2])
+files = sys.argv[3:]
+staging = root / ".build/ios-resources"
+staging.mkdir(parents=True, exist_ok=True)
+with open(staging / ".lock", "w") as lock_file:
+    fcntl.flock(lock_file, fcntl.LOCK_EX)
+    lock = hashlib.sha256((root / "renderer/package-lock.json").read_bytes()).hexdigest()
+    stamp = staging / "renderer-lock"
+    if not (root / "renderer/node_modules").is_dir() or not stamp.is_file() or stamp.read_text().strip() != lock:
+        subprocess.run(["npm", "ci", "--prefix", "renderer", "--ignore-scripts", "--no-audit", "--no-fund"], check=True)
+        stamp.write_text(lock + "\n")
+    subprocess.run(["npm", "run", "--prefix", "renderer", "build", "--", str(staging)], check=True)
+    resources.mkdir(parents=True, exist_ok=True)
+    for name in files:
+        shutil.copy2(staging / name, resources / name)
+PY
 cp apps/ios/Resources/ThirdPartyNotices.txt "$resources/"
