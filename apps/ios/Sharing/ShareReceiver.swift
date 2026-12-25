@@ -11,10 +11,14 @@ enum ShareReceiver {
     }
 
     static func saveExtractedArticle(_ article: WebArticleImporter.ExtractedArticle, into stage: ShareInbox.Stage) throws {
-        let base = article.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stem = String((base.isEmpty ? "Saved Article" : base).prefix(120))
-        let name = ShareInbox.name(stem).hasSuffix(".md") ? ShareInbox.name(stem) : "\(ShareInbox.name(stem)).md"
-        try stage.text(article.markdown, name: name)
+        var stem = article.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if stem.lowercased().hasSuffix(".md") {
+            stem = String(stem.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if stem.isEmpty { stem = "Saved Article" }
+        // Reserve 3 UTF-8 bytes for ".md" so Stage.target's 200-byte cap never trims the suffix.
+        let sanitized = ShareInbox.name(stem, maxBytes: 197)
+        try stage.text(article.markdown, name: "\(sanitized).md")
     }
 
     static func receive(_ provider: NSItemProvider, into stage: ShareInbox.Stage) async throws {

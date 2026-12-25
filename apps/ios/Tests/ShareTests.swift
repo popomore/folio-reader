@@ -143,7 +143,7 @@ final class ShareTests: XCTestCase {
 
         Source: <https://example.invalid/blog/batched>
 
-        Jane Doe · 2026-05-04
+        Author: Jane Doe · 2026-05-04
 
         First paragraph of the extracted article body.
 
@@ -155,13 +155,41 @@ final class ShareTests: XCTestCase {
         XCTAssertTrue(article.bodyPreview.hasPrefix("First paragraph of the extracted article body."))
         XCTAssertEqual(article.source, url)
 
+        let authorOnly = WebArticleImporter.parsePreview(
+            markdown: "# Author Only\n\nSource: <https://example.invalid/a>\n\nAuthor: Jane Doe\n\nFirst body paragraph.\n",
+            source: url
+        )
+        XCTAssertEqual(authorOnly.byline, "Jane Doe")
+        XCTAssertEqual(authorOnly.bodyPreview, "First body paragraph.")
+
+        let noMetadata = WebArticleImporter.parsePreview(
+            markdown: "# Short Prose\n\nSource: <https://example.invalid/b>\n\nHello world\n\nSecond paragraph.\n",
+            source: url
+        )
+        XCTAssertNil(noMetadata.byline)
+        XCTAssertTrue(noMetadata.bodyPreview.hasPrefix("Hello world"))
+
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let stage = try inbox.stage()
         try ShareReceiver.saveExtractedArticle(article, into: stage)
+        let longCJKTitle = String(repeating: "文", count: 66) + "AB"
+        let longArticle = WebArticleImporter.ExtractedArticle(
+            title: longCJKTitle,
+            byline: nil,
+            source: url,
+            bodyPreview: "Body",
+            markdown: "# \(longCJKTitle)\n\nSource: <\(url.absoluteString)>\n\nBody\n",
+            characterCount: 4
+        )
+        try ShareReceiver.saveExtractedArticle(longArticle, into: stage)
         try inbox.commit(stage)
         let receipt = try XCTUnwrap(inbox.pending().first)
-        XCTAssertEqual(receipt.names, ["Batched Writes_ A_B *Guide*.md"])
-        let saved = inbox.files.appendingPathComponent(receipt.directory).appendingPathComponent(receipt.names[0])
+        XCTAssertEqual(receipt.names.count, 2)
+        XCTAssertTrue(receipt.names.contains("Batched Writes_ A_B *Guide*.md"))
+        let longName = try XCTUnwrap(receipt.names.first { $0.hasPrefix("文") })
+        XCTAssertTrue(longName.hasSuffix(".md"), "Long UTF-8 title must keep the .md extension: \(longName)")
+        XCTAssertLessThanOrEqual(longName.utf8.count, 200)
+        let saved = inbox.files.appendingPathComponent(receipt.directory).appendingPathComponent("Batched Writes_ A_B *Guide*.md")
         XCTAssertNil(WebArticleImporter.sharedURL(at: saved), "An extracted article must not be re-queued as an unclipped link.")
         XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), markdown)
     }

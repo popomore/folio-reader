@@ -875,6 +875,7 @@ struct LibraryView: View {
             } else if openImmediately {
                 received = nil
                 tabs.destination = .inbox
+                navigation.selected = nil
                 navigation.routes = []
             }
             await library.processWebClips()

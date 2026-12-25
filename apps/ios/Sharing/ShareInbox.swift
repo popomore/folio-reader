@@ -103,11 +103,11 @@ struct ShareInbox: Sendable {
         try FileManager.default.removeItem(at: queue.appendingPathComponent("\(receipt.id.uuidString).json"))
     }
 
-    static func name(_ proposed: String) -> String {
+    static func name(_ proposed: String, maxBytes: Int = 200) -> String {
         var result = ""
         for scalar in proposed.unicodeScalars {
             let part = "/\\:".unicodeScalars.contains(scalar) || CharacterSet.controlCharacters.contains(scalar) ? "_" : String(scalar)
-            guard result.utf8.count + part.utf8.count <= 200 else { break }
+            guard result.utf8.count + part.utf8.count <= maxBytes else { break }
             result += part
         }
         if result.isEmpty || result == "." || result == ".." || result.lowercased() == ".git" { return "Shared File" }
