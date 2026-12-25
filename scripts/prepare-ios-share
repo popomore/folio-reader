@@ -4,6 +4,22 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 mkdir -p .build/ios-resources
+renderer_lock=".build/ios-renderer.lock"
+release_renderer_lock() {
+  if [[ -f "$renderer_lock/pid" && "$(cat "$renderer_lock/pid" 2>/dev/null || true)" == "$$" ]]; then
+    rm -rf "$renderer_lock"
+  fi
+}
+trap release_renderer_lock EXIT
+while ! mkdir "$renderer_lock" 2>/dev/null; do
+  holder="$(cat "$renderer_lock/pid" 2>/dev/null || true)"
+  if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
+    rm -rf "$renderer_lock"
+    continue
+  fi
+  sleep 0.2
+done
+printf '%s\n' "$$" > "$renderer_lock/pid"
 lock="$(shasum -a 256 renderer/package-lock.json | cut -d ' ' -f 1)"
 if [[ ! -d renderer/node_modules || ! -f .build/ios-resources/renderer-lock || "$(cat .build/ios-resources/renderer-lock)" != "$lock" ]]; then
   npm ci --prefix renderer --ignore-scripts --no-audit --no-fund
@@ -13,4 +29,5 @@ npm run --prefix renderer build -- "$PWD/.build/ios-resources"
 resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
 mkdir -p "$resources"
 cp .build/ios-resources/web-import.js "$resources/"
+release_renderer_lock
 cp apps/ios/Resources/ThirdPartyNotices.txt "$resources/"
