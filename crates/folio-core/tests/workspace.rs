@@ -1,4 +1,6 @@
-use folio_core::{Error, FileKind, Workspace, render_markdown, sanitize_html};
+use folio_core::{
+    Error, FileKind, Workspace, read_plaintext_preview, render_markdown, sanitize_html,
+};
 use std::{fs, path::Path};
 use tempfile::tempdir;
 
@@ -311,6 +313,161 @@ fn git_changes_are_scoped_and_show_removed_file_patches() -> Result<(), Error> {
     assert!(matches!(
         workspace.git_patch("../outside.md", None),
         Err(Error::OutsideWorkspace)
+    ));
+    Ok(())
+}
+
+#[test]
+fn unsupported_extensions_preview_plaintext_read_only_and_reject_binary() -> Result<(), Error> {
+    let root = tempdir()?;
+    let workspace = Workspace::open(root.path())?;
+
+    let plain_path = root.path().join("notes.unknown-ext");
+    fs::write(
+        &plain_path,
+        b"\xef\xbb\xbfHello <world>\t\x0c\x1b[32mok\x1b[0m\r\n",
+    )?;
+    let empty_path = root.path().join("empty.unknown-ext");
+    fs::write(&empty_path, b"")?;
+    let script_path = root.path().join("run-tool");
+    fs::write(&script_path, "#!/usr/bin/env bash\necho hi\n")?;
+
+    // Multibyte UTF-8 character ("中", 3 bytes) split across the 8 KiB sniff boundary.
+    let mut split_utf8 = vec![b'a'; 8191];
+    split_utf8.extend_from_slice("中文边界测试\n".as_bytes());
+    let split_path = root.path().join("boundary.unknown-ext");
+    fs::write(&split_path, &split_utf8)?;
+
+    // Directory listing stays path-only without sniffing contents.
+    let entries = workspace.list("")?;
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.kind == Some(FileKind::Other))
+    );
+
+    let plain = workspace.read("notes.unknown-ext")?;
+    assert_eq!(plain.kind, FileKind::Text);
+    assert!(plain.source.is_none());
+    assert!(plain.revision.is_none());
+    let html = plain.preview.unwrap().html;
+    assert!(html.contains("&lt;world&gt;"));
+    assert!(!html.contains('\u{feff}'));
+    assert_eq!(FileKind::detect(&plain_path)?, FileKind::Text);
+    assert!(
+        read_plaintext_preview(&plain_path, 1024)?
+            .unwrap()
+            .html
+            .contains("Hello &lt;world&gt;")
+    );
+
+    // Fallback plaintext files remain read-only on save.
+    let known = root.path().join("editable.md");
+    fs::write(&known, "base")?;
+    let revision = workspace.read("editable.md")?.revision.unwrap();
+    assert!(matches!(
+        workspace.save("notes.unknown-ext", &revision, "edited"),
+        Err(Error::ReadOnly)
+    ));
+
+    let empty = workspace.read("empty.unknown-ext")?;
+    assert_eq!(empty.kind, FileKind::Text);
+    assert_eq!(empty.bytes, 0);
+    assert!(empty.source.is_none() && empty.revision.is_none());
+    assert_eq!(empty.preview.unwrap().html, "<pre class=\"plain\"></pre>");
+    assert_eq!(FileKind::detect(&empty_path)?, FileKind::Text);
+    assert_eq!(
+        read_plaintext_preview(&empty_path, 1024)?.unwrap().html,
+        "<pre class=\"plain\"></pre>"
+    );
+
+    let script = workspace.read("run-tool")?;
+    assert_eq!(script.kind, FileKind::Text);
+    assert!(script.source.is_none() && script.revision.is_none());
+    assert!(script.preview.unwrap().html.contains("echo hi"));
+    assert_eq!(FileKind::detect(&script_path)?, FileKind::Text);
+
+    let boundary = workspace.read("boundary.unknown-ext")?;
+    assert_eq!(boundary.kind, FileKind::Text);
+    assert!(boundary.preview.unwrap().html.contains("中文边界测试"));
+    assert_eq!(FileKind::detect(&split_path)?, FileKind::Text);
+
+    let mut late_binary = vec![b'a'; 9000];
+    late_binary.push(0x00);
+    late_binary.extend_from_slice(b"tail");
+    let binary_cases: [(&str, &[u8]); 7] = [
+        ("nul.unknown-ext", b"hello\0world"),
+        ("invalid-utf8.unknown-ext", b"\xff\xfehello"),
+        ("utf16.unknown-ext", b"\xff\xfeH\x00i\x00"),
+        ("c0-control.unknown-ext", b"\x01\x02\x03\x04"),
+        ("bell.unknown-ext", b"abc\x07def"),
+        ("elf.unknown-ext", b"\x7fELF"),
+        ("incomplete-eof.unknown-ext", b"hello\xe4\xb8"),
+    ];
+    for (name, bytes) in binary_cases {
+        let path = root.path().join(name);
+        fs::write(&path, bytes)?;
+        let document = workspace.read(name)?;
+        assert_eq!(document.kind, FileKind::Other, "{name}");
+        assert!(
+            document.preview.is_none() && document.source.is_none(),
+            "{name}"
+        );
+        assert_eq!(FileKind::detect(&path)?, FileKind::Other, "{name}");
+        assert!(read_plaintext_preview(&path, 1024)?.is_none(), "{name}");
+    }
+
+    let late_path = root.path().join("late-binary.unknown-ext");
+    fs::write(&late_path, &late_binary)?;
+    let late = workspace.read("late-binary.unknown-ext")?;
+    assert_eq!(late.kind, FileKind::Other);
+    assert!(late.preview.is_none());
+    assert_eq!(FileKind::detect(&late_path)?, FileKind::Other);
+    assert!(read_plaintext_preview(&late_path, 16 * 1024)?.is_none());
+
+    // Oversized binary files stay FileKind::Other instead of failing with TooLarge,
+    // while oversized plaintext files report TooLarge on read and Text on detect.
+    let large_binary_path = root.path().join("large-binary.unknown-ext");
+    let mut large_binary = vec![0x00u8; 8 * 1024 * 1024 + 16];
+    large_binary[..16].copy_from_slice(b"\x89PNG\r\n\x1a\n01234567");
+    fs::write(&large_binary_path, &large_binary)?;
+    let large_binary_doc = workspace.read("large-binary.unknown-ext")?;
+    assert_eq!(large_binary_doc.kind, FileKind::Other);
+    assert!(large_binary_doc.preview.is_none());
+    assert_eq!(FileKind::detect(&large_binary_path)?, FileKind::Other);
+    assert!(read_plaintext_preview(&large_binary_path, 16 * 1024)?.is_none());
+
+    let late_large_binary_path = root.path().join("late-large-binary.unknown-ext");
+    let mut late_large_binary = vec![b'a'; 8 * 1024 * 1024 + 16];
+    late_large_binary[9000] = 0x00;
+    fs::write(&late_large_binary_path, &late_large_binary)?;
+    let late_large_doc = workspace.read("late-large-binary.unknown-ext")?;
+    assert_eq!(late_large_doc.kind, FileKind::Other);
+    assert_eq!(FileKind::detect(&late_large_binary_path)?, FileKind::Other);
+
+    let large_text_path = root.path().join("large-text.unknown-ext");
+    fs::write(&large_text_path, vec![b'x'; 8 * 1024 * 1024 + 1])?;
+    assert!(matches!(
+        workspace.read("large-text.unknown-ext"),
+        Err(Error::TooLarge)
+    ));
+    assert_eq!(FileKind::detect(&large_text_path)?, FileKind::Text);
+    assert!(matches!(
+        read_plaintext_preview(&large_text_path, 16 * 1024),
+        Err(Error::TooLarge)
+    ));
+
+    // Known extensions keep their path-based kind and directories return InvalidPath.
+    let known_image = root.path().join("ascii.png");
+    fs::write(&known_image, b"plain text inside png extension")?;
+    assert_eq!(FileKind::detect(&known_image)?, FileKind::Image);
+    assert!(matches!(
+        FileKind::detect(root.path()),
+        Err(Error::InvalidPath)
+    ));
+    assert!(matches!(
+        read_plaintext_preview(root.path(), 1024),
+        Err(Error::InvalidPath)
     ));
     Ok(())
 }

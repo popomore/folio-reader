@@ -112,8 +112,19 @@ struct Core {
         return try call(body)
     }
 
+    private struct PlaintextPreviewRequest: Encodable {
+        let op: String
+        let path: String
+        let max_bytes: Int
+    }
+
     static func kind(of name: String) throws -> FileKind {
         let kind: FileKind? = try call(["op": "file_kind", "name": name])
+        return kind ?? .other
+    }
+
+    static func detectKind(at file: URL) throws -> FileKind {
+        let kind: FileKind? = try call(["op": "detect_file_kind", "path": file.path])
         return kind ?? .other
     }
 
@@ -121,11 +132,15 @@ struct Core {
         try call(["op": "render_text_preview", "name": name, "source": source])
     }
 
+    static func plaintextPreview(at file: URL, maxBytes: Int) throws -> Document.Preview? {
+        try call(PlaintextPreviewRequest(op: "read_plaintext_preview", path: file.path, max_bytes: maxBytes))
+    }
+
     static func sourceHighlights(for name: String, source: String) throws -> [SourceHighlight] {
         try call(["op": "highlight_source", "name": name, "source": source]) ?? []
     }
 
-    private static func call<T: Decodable>(_ body: [String: String]) throws -> T? {
+    private static func call<Body: Encodable, T: Decodable>(_ body: Body) throws -> T? {
         let data = try JSONEncoder().encode(body)
         let json = String(decoding: data, as: UTF8.self)
         guard let result = json.withCString({ folio_call($0) }) else {

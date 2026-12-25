@@ -7,7 +7,7 @@ use std::{
     sync::Mutex,
 };
 
-const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
+use crate::document::{MAX_TEXT_BYTES, PlaintextProbe};
 const MAX_ENTRIES: usize = 5_000;
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -113,6 +113,16 @@ impl Workspace {
             document.load_text(&bytes, &resolved)?;
             if kind.editable() && resolved == self.root.join(path) {
                 document.revision = Some(Revision::of(&bytes));
+            }
+        } else if kind == FileKind::Other {
+            let file = fs::File::open(&resolved)?;
+            match document::probe_plaintext_file(&file, MAX_TEXT_BYTES)? {
+                PlaintextProbe::Text(source) => {
+                    document.kind = FileKind::Text;
+                    document.preview = Some(document::plaintext_preview(&source));
+                }
+                PlaintextProbe::TooLarge => return Err(Error::TooLarge),
+                PlaintextProbe::Binary => {}
             }
         }
         Ok(document)

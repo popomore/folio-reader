@@ -21,15 +21,26 @@ TOML
 # Keep this independent consumer on the source workspace's dependency versions.
 cp Cargo.lock "$consumer/Cargo.lock"
 cat > "$consumer/src/main.rs" <<'RS'
-use folio_core::{FileKind, Workspace};
+use folio_core::{FileKind, Workspace, read_plaintext_preview};
 use std::path::Path;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let workspace = Workspace::open("fixture")?;
-    assert_eq!(workspace.list("")?.len(), 1);
+    assert_eq!(workspace.list("")?.len(), 3);
     let document = workspace.read("note.md")?;
     assert_eq!(document.kind, FileKind::Markdown);
     assert_eq!(document.preview.unwrap().headings[0].title, "Notes");
+    let fallback = workspace.read("notes.unknown")?;
+    assert_eq!(fallback.kind, FileKind::Text);
+    assert!(fallback.revision.is_none());
+    assert!(fallback.preview.unwrap().html.contains("Fallback"));
+    let binary = workspace.read("blob.unknown")?;
+    assert_eq!(binary.kind, FileKind::Other);
+    assert!(binary.preview.is_none());
+    assert_eq!(FileKind::detect(Path::new("fixture/notes.unknown"))?, FileKind::Text);
+    assert_eq!(FileKind::detect(Path::new("fixture/blob.unknown"))?, FileKind::Other);
+    assert!(read_plaintext_preview(Path::new("fixture/notes.unknown"), 1024)?.is_some());
+    assert!(read_plaintext_preview(Path::new("fixture/blob.unknown"), 1024)?.is_none());
     assert_eq!(FileKind::from_path(Path::new("files.zip")), FileKind::Archive);
     assert!(!FileKind::Archive.editable());
     assert_eq!(FileKind::from_path(Path::new("book.EPUB")), FileKind::Ebook);
@@ -41,6 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 RS
 mkdir "$consumer/fixture"
 printf '# Notes\n' > "$consumer/fixture/note.md"
+printf 'Fallback\n' > "$consumer/fixture/notes.unknown"
+printf '\000\001\002' > "$consumer/fixture/blob.unknown"
 cd "$consumer"
 rustup run "$version" cargo run --quiet
 rustup run "$version" cargo run --quiet --no-default-features

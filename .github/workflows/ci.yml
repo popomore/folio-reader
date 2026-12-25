@@ -188,6 +188,16 @@ jobs:
           test "$("$cli" supports -- "-Notes Pack.ZIP")" = archive
           test "$("$cli" supports "activity.vl.json")" = vega
           test "$("$cli" supports "README")" = text
+          supports_dir="$(mktemp -d)"
+          printf 'plain text\n' > "$supports_dir/notes.unsupported-folio-format"
+          : > "$supports_dir/empty.unsupported-folio-format"
+          printf '\000\001\002' > "$supports_dir/blob.unsupported-folio-format"
+          test "$("$cli" supports "$supports_dir/notes.unsupported-folio-format")" = text
+          test "$("$cli" supports "$supports_dir/empty.unsupported-folio-format")" = text
+          status=0
+          "$cli" supports "$supports_dir/blob.unsupported-folio-format" || status=$?
+          test "$status" -eq 1
+          rm -rf "$supports_dir"
           status=0
           "$cli" supports "file.unsupported-folio-format" || status=$?
           test "$status" -eq 1
