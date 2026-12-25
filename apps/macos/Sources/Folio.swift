@@ -62,7 +62,7 @@ struct Folio: App {
                 Button("Reload from Disk", action: model.reload).keyboardShortcut("r").disabled(!workspaceFocused || model.gitLocation == nil)
             }
             CommandGroup(after: .textEditing) {
-                Button("Find in Document") { findTab?.findTarget.finding = true }
+                Button("Find in Document") { findTab?.startFind() }
                     .keyboardShortcut("f").disabled(findTab?.canFind != true || (workspaceFocused && model.showingGit))
                 Button(model.active?.editing == true ? "Return to Reading" : "Edit Source") {
                     if let active = model.active { active.setMode(active.editing ? .reading : .source) }

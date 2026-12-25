@@ -39,6 +39,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published private(set) var document: Document?
     @Published private(set) var loading = false
     @Published private(set) var mode: ReaderMode = .reading
+    @Published private(set) var defaultSourceMode = false
     @Published var draft = "" {
         didSet { if mode == .split { renderDraft() } }
     }
@@ -52,6 +53,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var query = ""
 
     weak var web: ReaderWeb.Coordinator?
+    weak var sourceView: SourceTextView?
     var pendingFragment: String?
     var scrollOffset = 0.0
     @Published var cloudItem: CloudItem?
@@ -74,9 +76,12 @@ final class ReaderTab: ObservableObject, Identifiable {
 
     var editing: Bool { mode != .reading }
     var dirty: Bool { editing && document?.source != draft }
+    var blocksUpdateRestart: Bool { loading || dirty || (editing && !defaultSourceMode) }
     var title: String { location.name }
     var findTarget: ReaderTab { bookChapter ?? self }
-    var canFind: Bool { bookChapter?.canFind ?? (mode != .source && preview != nil && previewError == nil) }
+    var canFind: Bool {
+        bookChapter?.canFind ?? (mode == .source ? document?.source != nil : (preview != nil && previewError == nil))
+    }
     var canEdit: Bool { !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
     var preview: Document.Preview? {
         if case .success(let preview) = draftPreview { return preview }
@@ -113,6 +118,7 @@ final class ReaderTab: ObservableObject, Identifiable {
             }
         }
         mode = .reading
+        defaultSourceMode = false
         clearDraftPreview()
         draft = ""
         document = nil
@@ -133,9 +139,11 @@ final class ReaderTab: ObservableObject, Identifiable {
             case .success(let document):
                 self.document = document
                 if let document {
-                    if preferDefaultMode, canEdit, let source = document.source,
+                    if preferDefaultMode, resumePosition == nil, pendingFragment == nil,
+                       canEdit, let source = document.source,
                        Self.defaultsToSource(path: location.path, kind: document.kind) {
                         draft = source
+                        defaultSourceMode = true
                         mode = .source
                     }
                     didOpen?()
@@ -169,12 +177,24 @@ final class ReaderTab: ObservableObject, Identifiable {
         }
         guard canEdit, let source = document?.source else { return }
         if !editing { draft = source }
+        defaultSourceMode = false
         self.mode = mode
         if mode == .split {
             renderDraft()
         } else {
             finding = false
             clearDraftPreview()
+        }
+    }
+
+    func startFind() {
+        if mode == .source, let editor = sourceView {
+            editor.window?.makeFirstResponder(editor)
+            let item = NSMenuItem()
+            item.tag = NSTextFinder.Action.showFindInterface.rawValue
+            editor.performFindPanelAction(item)
+        } else {
+            findTarget.finding = true
         }
     }
 
@@ -267,6 +287,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         if reload || previewNeedsReload {
             load(preferDefaultMode: false)
         } else {
+            defaultSourceMode = false
             mode = .reading
             clearDraftPreview()
         }
@@ -340,7 +361,7 @@ final class ReaderModel: ObservableObject {
 
     var hasUpdateActivity: Bool {
         !activeMedia.isEmpty || openPanels > 0 ||
-            groups.values.contains { $0.tabs.contains { $0.editing || $0.loading } }
+            groups.values.contains { $0.tabs.contains { $0.blocksUpdateRestart } }
     }
 
     func setMediaActivity(_ id: UUID, active: Bool) {

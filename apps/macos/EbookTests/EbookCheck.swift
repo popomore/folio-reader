@@ -215,14 +215,26 @@ struct EbookCheck {
             try require(tab.mode == expected, "Expected \(name) to open in \(expected), got \(tab.mode).")
             try require(!tab.dirty, "Opening \(name) must not mark the tab dirty.")
             if expected == .source {
+                try require(tab.canFind, "Default source mode for \(name) must keep Find available.")
+                try require(!tab.blocksUpdateRestart, "Untouched default source tab \(name) must not block update restart.")
                 tab.draft = body + "// edited\n"
+                try require(tab.blocksUpdateRestart, "Dirty default source tab \(name) must block update restart.")
                 try require(tab.save(), "Saving default-source code file \(name) failed.")
+                try require(!tab.blocksUpdateRestart, "Saved default source tab \(name) must stop blocking update restart.")
                 tab.setMode(.reading)
                 let reloadDeadline = Date().addingTimeInterval(10)
                 while tab.loading, Date() < reloadDeadline { try await Task.sleep(for: .milliseconds(50)) }
-                try require(tab.mode == .reading, "Explicitly switching \(name) to Reading must stay in Reading.")
+                try require(!tab.loading && tab.document != nil && tab.loadError == nil && tab.mode == .reading,
+                            "Explicitly switching \(name) to Reading must finish loading in Reading.")
             }
         }
+        let resumed = ReaderTab(location: FileLocation(root: root, path: "sample.swift"))
+        resumed.resumePosition = CloudPosition(path: "sample.swift", heading: nil, block: 1, progress: 0.5, page: nil, revision: nil)
+        resumed.load()
+        let resumeDeadline = Date().addingTimeInterval(10)
+        while resumed.loading, Date() < resumeDeadline { try await Task.sleep(for: .milliseconds(50)) }
+        try require(!resumed.loading && resumed.document != nil && resumed.loadError == nil && resumed.mode == .reading,
+                    "A code file with a pending cloud continuation position must stay in Reading to restore it.")
     }
 
     @MainActor

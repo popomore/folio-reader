@@ -304,10 +304,10 @@ struct TabDocument: View {
             case .reading:
                 readingPane
             case .source:
-                SourceEditor(text: $tab.draft, name: tab.title, theme: theme)
+                SourceEditor(text: $tab.draft, name: tab.title, theme: theme) { tab.sourceView = $0 }
             case .split:
                 ReaderSplit(isSplit: true, style: .sourcePreview) {
-                    SourceEditor(text: $tab.draft, name: tab.title, theme: theme)
+                    SourceEditor(text: $tab.draft, name: tab.title, theme: theme) { tab.sourceView = $0 }
                 } right: {
                     readingPane
                 }
@@ -321,7 +321,7 @@ struct TabDocument: View {
 
     private var readingPane: some View {
         VStack(spacing: 0) {
-            if tab.finding, tab.canFind {
+            if tab.finding, tab.canFind, tab.mode != .source {
                 HStack(spacing: 8) {
                     HStack(spacing: 6) {
                         Image(systemName: "magnifyingglass")

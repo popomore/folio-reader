@@ -108,6 +108,7 @@ struct SourceEditor: NSViewRepresentable {
     @Binding var text: String
     let name: String
     let theme: FolioTheme
+    var onAttach: (SourceTextView?) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -135,10 +136,13 @@ struct SourceEditor: NSViewRepresentable {
         editor.isAutomaticQuoteSubstitutionEnabled = false
         editor.isAutomaticDashSubstitutionEnabled = false
         editor.isAutomaticTextReplacementEnabled = false
+        editor.usesFindBar = true
+        editor.isIncrementalSearchingEnabled = true
         editor.setAccessibilityLabel("Document Source")
         scroll.hasVerticalRuler = true
         scroll.verticalRulerView = SourceLineRuler(scrollView: scroll, editor: editor)
         scroll.rulersVisible = true
+        onAttach(editor)
         context.coordinator.highlight(editor, immediately: true)
         DispatchQueue.main.async { editor.window?.makeFirstResponder(editor) }
         return scroll
@@ -162,6 +166,7 @@ struct SourceEditor: NSViewRepresentable {
 
     static func dismantleNSView(_ view: NSScrollView, coordinator: Coordinator) {
         coordinator.highlightTask?.cancel()
+        coordinator.owner.onAttach(nil)
     }
 
     @MainActor
