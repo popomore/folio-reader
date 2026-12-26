@@ -4,7 +4,7 @@ English lives at `/`; Simplified Chinese lives at `/zh/`. The site introduces th
 
 ## Folio facts and sources
 
-The format list describes the [linked macOS preview](https://github.com/popomore/folio-reader/tree/v0.1.1.1794846141-a710e4b). See the [current source](../../README.md) for features added since that release. The iPhone and iPad FAQ links to the [source build instructions](../../README.md#build-ios-from-source).
+The format list describes the [linked macOS preview](https://github.com/popomore/folio-reader/tree/v0.1.1.1794846141-a710e4b). See the [current source](../../README.md) for features added since that release. The footer links to [instructions for building Folio from source for iPhone and iPad](../../README.md#build-ios-from-source).
 
 - Saved local folders, file tree, multiple tabs, adjustable left/right panes, optional Markdown outline and focused reading.
 - Markdown/GFM, UTF-8 text and code, PDF, static HTML, RTF, images, audio/video and CSV/TSV. Image and media decoding depends on macOS. Mermaid and Vega-Lite are supported in the application; avoid claiming all embedded HTML or remote chart resources are supported.
