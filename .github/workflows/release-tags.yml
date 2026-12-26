@@ -1,4 +1,5 @@
 name: "Release: tags"
+# Standard semantic-release tag planner for `release` branch (currently paused via `auto_on_release: false` in `.release/units/folio.json` until cutover from `release-stable.yml`).
 on:
   push:
     branches: [release]
