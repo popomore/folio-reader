@@ -95,10 +95,10 @@ jobs:
   verification:
     if: github.event_name == 'workflow_dispatch'
     needs: source
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,12 +130,12 @@ jobs:
     if: ${{ !github.event.repository.private && github.event_name == 'push' && needs.source.outputs.needs-build == 'true' && ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') || (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) }}
     needs: source
     environment: ${{ needs.source.outputs.channel == 'timestamp' && 'folio-macos-preview' || 'folio-macos-release' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 80
     permissions:
       contents: read
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       FOLIO_RELEASE_REPOSITORY: ${{ github.repository }}
       FOLIO_VERSION: ${{ needs.source.outputs.version }}
       FOLIO_TAG: ${{ needs.source.outputs.tag }}
