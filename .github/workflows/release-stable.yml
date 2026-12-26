@@ -1,4 +1,4 @@
-name: Release stable Folio for macOS
+name: "Release: Stable Folio for macOS"
 
 on:
   workflow_dispatch:
