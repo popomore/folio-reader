@@ -126,8 +126,8 @@ enum InboxIO {
                     let sourceAssets = try existingAssetsDirectory(for: source, in: sourceRoot)
                     guard let target else {
                         guard !copy else { throw CloudFailure.unsafe }
+                        if let sourceAssets { try manager.removeItem(at: sourceAssets) }
                         try manager.removeItem(at: source)
-                        if let sourceAssets { try? manager.removeItem(at: sourceAssets) }
                         return nil
                     }
                     if let connection, target.pathComponents.starts(with: connection.root.pathComponents) {
@@ -148,14 +148,29 @@ enum InboxIO {
                         suffix += 1
                     }
                     let destAssets = sourceAssets != nil ? assetsDirectory(for: url) : nil
+                    let rewrittenData: Data?
+                    if let sourceAssets, let destAssets,
+                       sourceAssets.lastPathComponent != destAssets.lastPathComponent {
+                        let text = try String(contentsOf: source, encoding: .utf8)
+                        let oldEncoded = encodePathComponent(sourceAssets.lastPathComponent)
+                        let newEncoded = encodePathComponent(destAssets.lastPathComponent)
+                        let updated = text.replacingOccurrences(of: "(\(oldEncoded)/", with: "(\(newEncoded)/")
+                        rewrittenData = updated == text ? nil : Data(updated.utf8)
+                    } else {
+                        rewrittenData = nil
+                    }
                     if copy {
                         if let sourceAssets, let destAssets {
                             try manager.copyItem(at: sourceAssets, to: destAssets)
                         }
                         do {
                             try manager.copyItem(at: source, to: url)
+                            if let rewrittenData {
+                                try rewrittenData.write(to: url, options: .atomic)
+                            }
                             try? manager.setAttributes([.creationDate: Date()], ofItemAtPath: url.path)
                         } catch {
+                            try? manager.removeItem(at: url)
                             if let destAssets { try? manager.removeItem(at: destAssets) }
                             throw error
                         }
@@ -167,22 +182,20 @@ enum InboxIO {
                         do {
                             try manager.moveItem(at: source, to: url)
                             coordinator.item(at: source, didMoveTo: url)
+                            if let rewrittenData {
+                                try rewrittenData.write(to: url, options: .atomic)
+                            }
                         } catch {
-                            if let sourceAssets, let destAssets {
+                            if manager.fileExists(atPath: url.path), !manager.fileExists(atPath: source.path) {
+                                try? manager.moveItem(at: url, to: source)
+                                coordinator.item(at: url, didMoveTo: source)
+                            }
+                            if let sourceAssets, let destAssets,
+                               manager.fileExists(atPath: destAssets.path), !manager.fileExists(atPath: sourceAssets.path) {
                                 try? manager.moveItem(at: destAssets, to: sourceAssets)
                                 coordinator.item(at: destAssets, didMoveTo: sourceAssets)
                             }
                             throw error
-                        }
-                    }
-                    if let sourceAssets, let destAssets,
-                       sourceAssets.lastPathComponent != destAssets.lastPathComponent,
-                       let text = try? String(contentsOf: url, encoding: .utf8) {
-                        let oldEncoded = encodePathComponent(sourceAssets.lastPathComponent)
-                        let newEncoded = encodePathComponent(destAssets.lastPathComponent)
-                        let updated = text.replacingOccurrences(of: "(\(oldEncoded)/", with: "(\(newEncoded)/")
-                        if updated != text {
-                            try? Data(updated.utf8).write(to: url, options: .atomic)
                         }
                     }
                     return url

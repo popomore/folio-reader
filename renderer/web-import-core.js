@@ -146,7 +146,8 @@ function rewriteInline(line, base, insideLink = false) {
       if (bracketed && destination) {
         const label = bracketed.content.trim() || "Image";
         if (insideLink) {
-          out += label;
+          const resolved = safeUrl(destination.url, base, ["http:", "https:"]);
+          out += resolved ? `![${label}](<${resolved}>)` : label;
         } else {
           const resolved = safeUrl(destination.url, base, ["http:", "https:"]);
           if (resolved) out += `![${label}](<${resolved}>)`;
@@ -199,7 +200,7 @@ function quoteDepth(line) {
   return { depth, text: rest };
 }
 
-function sanitizeMarkdown(markdown, base) {
+export function sanitizeMarkdown(markdown, base) {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const out = [];
   let fence = null;

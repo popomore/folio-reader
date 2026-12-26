@@ -192,9 +192,17 @@ struct LibraryView: View {
         .alert("Unable to Complete Action", isPresented: Binding(
             get: { library.error != nil }, set: { if !$0 { library.error = nil } }
         )) { Button("OK") { library.error = nil } } message: { Text(library.error ?? "") }
-        .onChange(of: library.lastRename) { _, rename in
-            guard let rename else { return }
-            tabs.replacePath(folderID: rename.folderID, oldPath: rename.oldPath, newPath: rename.newPath)
+        .onAppear {
+            library.isProtected = { folderID, path in
+                tabs.hasProtectedDraft(folderID: folderID, path: path)
+            }
+        }
+        .onChange(of: library.pendingRenames) { _, _ in
+            let renames = library.consumePendingRenames()
+            guard !renames.isEmpty else { return }
+            for rename in renames {
+                tabs.replacePath(folderID: rename.folderID, oldPath: rename.oldPath, newPath: rename.newPath)
+            }
             Task { await refreshInbox() }
         }
         .onOpenURL { url in

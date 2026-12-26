@@ -201,8 +201,10 @@ final class LibraryRevisionTests: XCTestCase {
         let updated = try store.saveWebArticle(articleWithImage, images: [.init(filename: "image-01.png", data: png)],
                                                for: entry, original: store.webImportOriginal(entry))
         XCTAssertTrue(updated.path.hasSuffix("/Visible Article.md"), updated.path)
-        XCTAssertEqual(store.lastRename?.oldPath, entry.path)
-        XCTAssertEqual(store.lastRename?.newPath, updated.path)
+        let renames = store.consumePendingRenames()
+        XCTAssertEqual(renames.count, 1)
+        XCTAssertEqual(renames.first?.oldPath, entry.path)
+        XCTAssertEqual(renames.first?.newPath, updated.path)
         let restored = LibraryStore(base: base.appendingPathComponent("App"))
         XCTAssertEqual(restored.looseFiles.first?.clipState, "saved")
         XCTAssertEqual(restored.looseFiles.first?.name, "Visible Article")
@@ -389,5 +391,31 @@ final class LibraryRevisionTests: XCTestCase {
         }
         XCTAssertEqual(requests, ["b", "a"])
         XCTAssertTrue(store.looseFiles.allSatisfy { $0.clipState == "saved" })
+    }
+
+    func testBackgroundWebImportDefersWhenPlaceholderHasProtectedDraft() async throws {
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let placeholder = "# Shared Link\n\n<https://example.invalid/protected>\n"
+        try stage.text(placeholder, name: "Shared Link.md")
+        try inbox.commit(stage)
+        _ = try await store.receiveShares(in: inbox)
+        let entry = try XCTUnwrap(store.looseFiles.first)
+        let folder = try XCTUnwrap(store.folders.first)
+        let target = try FolderAccess(folder: folder).root.appendingPathComponent(entry.path)
+        store.isProtected = { folderID, path in
+            folderID == entry.folderID && path == entry.path
+        }
+
+        await store.processWebClips { _ in
+            "# Downloaded Article\n\nSource: <https://example.invalid/protected>\n\nBody.\n"
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path), "Protected placeholder must not be renamed or deleted.")
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), placeholder)
+        XCTAssertEqual(store.looseFiles.first?.path, entry.path)
+        XCTAssertEqual(store.looseFiles.first?.clipState, "failed")
+        XCTAssertTrue(store.pendingRenames.isEmpty)
     }
 }

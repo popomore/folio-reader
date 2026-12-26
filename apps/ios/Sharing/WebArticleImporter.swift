@@ -76,9 +76,15 @@ enum WebArticleImporter {
         if stem.lowercased().hasSuffix(".md") {
             stem = String(stem.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        // Strip leading dots so titles like ".NET Guide" never become hidden dotfiles skipped by Inbox enumeration.
+        while stem.hasPrefix(".") {
+            stem = String(stem.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         if stem.isEmpty { stem = "Saved Article" }
         // Reserve space for ".assets" (7 bytes) and collision suffixes like " (99)" within the 200-byte filename cap.
-        return ShareInbox.name(stem, maxBytes: 185)
+        let sanitized = ShareInbox.name(stem, maxBytes: 185)
+        let visible = String(sanitized.drop(while: { $0 == "." })).trimmingCharacters(in: .whitespacesAndNewlines)
+        return visible.isEmpty ? "Saved Article" : visible
     }
 
     static func articleFilename(for title: String) -> String {
@@ -142,11 +148,7 @@ enum WebArticleImporter {
         }
         let body = blocks.dropFirst(index).joined(separator: "\n\n")
         let rawPreview = body.isEmpty ? normalized.trimmingCharacters(in: .whitespacesAndNewlines) : body
-        let preview = rawPreview.replacingOccurrences(
-            of: #"!\[([^\]]*)\]\(__FOLIO_ASSETS__/[^)]+\)"#,
-            with: "[$1]",
-            options: .regularExpression
-        )
+        let preview = stripAssetPlaceholders(from: rawPreview)
         return ExtractedArticle(
             title: title,
             byline: byline,
@@ -156,6 +158,53 @@ enum WebArticleImporter {
             characterCount: preview.count,
             images: images
         )
+    }
+
+    private static func stripAssetPlaceholders(from text: String) -> String {
+        guard text.contains(assetPlaceholderDirectory) else { return text }
+        var output = ""
+        var index = text.startIndex
+        while index < text.endIndex {
+            if text[index] == "!" {
+                let next = text.index(after: index)
+                if next < text.endIndex, text[next] == "[",
+                   let (alt, closeBracket) = parseBracketedAlt(in: text, openBracket: next, end: text.endIndex) {
+                    let openParen = text.index(after: closeBracket)
+                    let prefix = "(\(assetPlaceholderDirectory)/"
+                    if openParen < text.endIndex, text[openParen...].hasPrefix(prefix),
+                       let closeParen = text[text.index(openParen, offsetBy: prefix.count)...].firstIndex(of: ")") {
+                        output += "[\(alt)]"
+                        index = text.index(after: closeParen)
+                        continue
+                    }
+                }
+            }
+            output.append(text[index])
+            index = text.index(after: index)
+        }
+        return output
+    }
+
+    private static func parseBracketedAlt(in text: String, openBracket: String.Index, end: String.Index) -> (String, String.Index)? {
+        var index = text.index(after: openBracket)
+        var depth = 1
+        while index < end {
+            let ch = text[index]
+            if ch == "\\" {
+                let next = text.index(after: index)
+                index = next < end ? text.index(after: next) : end
+                continue
+            }
+            if ch == "[" { depth += 1 }
+            else if ch == "]" {
+                depth -= 1
+                if depth == 0 {
+                    return (String(text[text.index(after: openBracket)..<index]), index)
+                }
+            }
+            index = text.index(after: index)
+        }
+        return nil
     }
 
     private static func unescapeInlineMarkdown(_ text: String) -> String {
@@ -238,8 +287,9 @@ enum WebArticleImporter {
         let fetchImage = downloader ?? { url, referer, cookies in
             await downloadImage(url, referer: referer, cookies: cookies)
         }
-        var downloadedByURL: [String: (Data, String)] = [:]
-        await withTaskGroup(of: (String, (Data, String)?)?.self) { group in
+        var retainedByURL: [String: (Data, String)] = [:]
+        var retainedBytes = 0
+        await withTaskGroup(of: (String, (Data, String))?.self) { group in
             var next = 0
             let concurrency = min(4, uniqueURLs.count)
             for _ in 0..<concurrency {
@@ -254,7 +304,14 @@ enum WebArticleImporter {
             }
             while let result = await group.next() {
                 if let (key, payload) = result {
-                    downloadedByURL[key] = payload
+                    if retainedBytes + payload.0.count <= maximumTotalImageBytes {
+                        retainedBytes += payload.0.count
+                        retainedByURL[key] = payload
+                    }
+                }
+                if retainedBytes >= maximumTotalImageBytes {
+                    group.cancelAll()
+                    break
                 }
                 if next < uniqueURLs.count {
                     let target = uniqueURLs[next]
@@ -271,11 +328,8 @@ enum WebArticleImporter {
 
         var images: [DownloadedImage] = []
         var filenameByURL: [String: String] = [:]
-        var totalBytes = 0
         for url in uniqueURLs {
-            guard let (data, ext) = downloadedByURL[url.absoluteString],
-                  totalBytes + data.count <= maximumTotalImageBytes else { continue }
-            totalBytes += data.count
+            guard let (data, ext) = retainedByURL[url.absoluteString] else { continue }
             let filename = String(format: "image-%02d.%@", images.count + 1, ext)
             images.append(DownloadedImage(filename: filename, data: data))
             filenameByURL[url.absoluteString] = filename
@@ -333,6 +387,7 @@ enum WebArticleImporter {
             }
 
             var index = line.startIndex
+            var linkDepth = 0
             while index < line.endIndex {
                 let ch = markdown[index]
                 if ch == "\\" {
@@ -357,14 +412,15 @@ enum WebArticleImporter {
                     let bracketStart = markdown.index(after: index)
                     if bracketStart < line.endIndex, markdown[bracketStart] == "[",
                        let parsed = parseAngleImage(in: markdown, bang: index, lineEnd: line.endIndex) {
-                        let insideLink = index > line.startIndex
-                            && markdown[markdown.index(before: index)] == "["
-                            && parsed.range.upperBound < line.endIndex
-                            && markdown[parsed.range.upperBound] == "]"
-                        results.append(ImageReference(range: parsed.range, alt: parsed.alt, url: parsed.url, insideLink: insideLink))
+                        results.append(ImageReference(range: parsed.range, alt: parsed.alt, url: parsed.url, insideLink: linkDepth > 0))
                         index = parsed.range.upperBound
                         continue
                     }
+                }
+                if ch == "[" {
+                    linkDepth += 1
+                } else if ch == "]" && linkDepth > 0 {
+                    linkDepth -= 1
                 }
                 index = markdown.index(after: index)
             }
@@ -467,6 +523,40 @@ enum WebArticleImporter {
         return (bang..<text.index(after: closeParen), alt, url)
     }
 
+    nonisolated static func refererHeader(for url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty else { return nil }
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = host
+        components.port = url.port
+        components.path = "/"
+        return components.url?.absoluteString
+    }
+
+    nonisolated static func matchingCookies(_ cookies: [HTTPCookie], for url: URL, now: Date = Date()) -> [HTTPCookie] {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return [] }
+        let isHTTPS = url.scheme?.lowercased() == "https"
+        let requestPath = url.path.isEmpty ? "/" : url.path
+        return cookies.filter { cookie in
+            if let expires = cookie.expiresDate, expires <= now { return false }
+            if cookie.isSecure && !isHTTPS { return false }
+            let domain = cookie.domain.lowercased()
+            let domainMatches: Bool
+            if domain.hasPrefix(".") {
+                let bare = String(domain.dropFirst())
+                domainMatches = host == bare || host.hasSuffix(domain)
+            } else {
+                domainMatches = host == domain
+            }
+            guard domainMatches else { return false }
+            let cookiePath = cookie.path.isEmpty ? "/" : cookie.path
+            if cookiePath == "/" || requestPath == cookiePath { return true }
+            let prefix = cookiePath.hasSuffix("/") ? cookiePath : cookiePath + "/"
+            return requestPath.hasPrefix(prefix)
+        }
+    }
+
     private nonisolated static func downloadImage(_ url: URL, referer: URL, cookies: [HTTPCookie]) async -> (Data, String?)? {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
               url.user == nil, url.password == nil else { return nil }
@@ -478,13 +568,11 @@ enum WebArticleImporter {
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url)
         request.setValue("image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8", forHTTPHeaderField: "Accept")
-        request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
+        if let originReferer = refererHeader(for: referer) {
+            request.setValue(originReferer, forHTTPHeaderField: "Referer")
+        }
         if !cookies.isEmpty {
-            let matching = cookies.filter { cookie in
-                guard let host = url.host?.lowercased() else { return false }
-                let domain = cookie.domain.lowercased()
-                return domain.hasPrefix(".") ? (host == String(domain.dropFirst()) || host.hasSuffix(domain)) : host == domain
-            }
+            let matching = matchingCookies(cookies, for: url)
             if !matching.isEmpty {
                 for (field, value) in HTTPCookie.requestHeaderFields(with: matching) {
                     request.setValue(value, forHTTPHeaderField: field)
@@ -509,23 +597,8 @@ enum WebArticleImporter {
     }
 
     nonisolated static func imageExtension(for data: Data, mimeType: String?, url: URL) -> String? {
-        if let sniffed = sniffImageExtension(data) { return sniffed }
-        switch mimeType?.lowercased() {
-        case "image/jpeg", "image/jpg": return "jpg"
-        case "image/png": return "png"
-        case "image/gif": return "gif"
-        case "image/webp": return "webp"
-        case "image/avif": return "avif"
-        case "image/bmp", "image/x-ms-bmp": return "bmp"
-        default:
-            // Never accept SVG or non-image content from untrusted web downloads.
-            let ext = url.pathExtension.lowercased()
-            if ["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp"].contains(ext),
-               mimeType == nil || mimeType == "application/octet-stream" {
-                return ext == "jpeg" ? "jpg" : ext
-            }
-            return nil
-        }
+        // Require a recognized raster file signature so mislabeled SVG/HTML responses fall back to clickable links.
+        sniffImageExtension(data)
     }
 
     private nonisolated static func sniffImageExtension(_ data: Data) -> String? {

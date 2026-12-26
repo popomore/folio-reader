@@ -43,12 +43,19 @@ final class LibraryStore {
 
     private var state = State()
     @ObservationIgnored private var receiveTask: Task<ReceivedFiles?, Error>?
+    @ObservationIgnored var isProtected: (@MainActor (UUID, String) -> Bool)?
     private var clipping = false
     let documents: URL
     let storage: URL
     var error: String?
     var busy = false
-    private(set) var lastRename: PathRename?
+    private(set) var pendingRenames: [PathRename] = []
+
+    func consumePendingRenames() -> [PathRename] {
+        let items = pendingRenames
+        pendingRenames.removeAll()
+        return items
+    }
     var folders: [SavedFolder] { state.folders }
     var listedFolders: [SavedFolder] { folders.filter { !(state.hidden ?? []).contains($0.id) } }
     var looseFiles: [LibraryLooseFile] { state.loose ?? [] }
@@ -266,6 +273,7 @@ final class LibraryStore {
         guard !clipping else { return }
         clipping = true
         defer { clipping = false }
+        let drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
         while !Task.isCancelled, let file = looseFiles.first(where: { $0.webURL != nil && ["pending", "fetching"].contains($0.clipState ?? "") }) {
             guard let index = state.loose?.firstIndex(where: { $0.id == file.id }) else { return }
             guard let folder = folders.first(where: { $0.id == file.folderID }), let url = file.webURL else {
@@ -283,8 +291,29 @@ final class LibraryStore {
                 guard before == Data("# Shared Link\n\n<\(url.absoluteString)>\n".utf8) else {
                     throw CoreError(message: "This saved file was edited. Import the link again to keep both versions.")
                 }
+                let draftKey = "\(file.folderID)/\(file.path)"
+                if isProtected?(file.folderID, file.path) == true {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
+                if try await drafts.read(draftKey) != nil {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
                 let (content, images) = try await fetch(url)
+                try Task.checkCancellation()
+                if isProtected?(file.folderID, file.path) == true {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
+                if try await drafts.read(draftKey) != nil {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
                 try saveWebArticle(content, images: images, for: file, original: before)
+            } catch is CancellationError {
+                if let current = state.loose?.firstIndex(where: { $0.id == file.id }),
+                   state.loose?[current].clipState == "fetching" {
+                    state.loose?[current].clipState = "pending"
+                }
+                persist()
+                return
             } catch {
                 if let current = state.loose?.firstIndex(where: { $0.id == file.id }) {
                     state.loose?[current].clipState = (error as? WebArticleImporter.Failure) == .verificationRequired ? "verification" : "failed"
@@ -324,67 +353,109 @@ final class LibraryStore {
         let parsedTitle = WebArticleImporter.parsePreview(markdown: content, source: url).title
         let parent = target.deletingLastPathComponent()
         let manager = FileManager.default
-        let finalStem: String
-        let finalTarget: URL
-        if target.lastPathComponent == "Shared Link.md" {
-            let baseStem = WebArticleImporter.articleStem(for: parsedTitle)
-            var candidate = baseStem
-            var suffix = 2
-            while manager.fileExists(atPath: parent.appendingPathComponent("\(candidate).md").path)
-                    || (!images.isEmpty && manager.fileExists(atPath: parent.appendingPathComponent("\(candidate).assets").path)) {
-                candidate = "\(baseStem) \(suffix)"
-                suffix += 1
-            }
-            finalStem = candidate
-            finalTarget = try CloudPaths.contained(parent.appendingPathComponent("\(candidate).md"), in: access.root)
-        } else {
-            finalStem = target.deletingPathExtension().lastPathComponent
-            finalTarget = target
-        }
+        let shouldRename = target.lastPathComponent == "Shared Link.md"
+        let baseStem = shouldRename ? WebArticleImporter.articleStem(for: parsedTitle) : target.deletingPathExtension().lastPathComponent
 
-        let assetsName = "\(finalStem).assets"
-        let finalContent = images.isEmpty
-            ? content
-            : WebArticleImporter.materializeMarkdown(content, assetsDirectoryName: assetsName)
-        let data = Data(finalContent.utf8)
-        guard data.count <= WebArticleImporter.maximumBytes else {
-            throw CoreError(message: "This article exceeds the 4 MiB import limit.")
-        }
-        let assetsURL = images.isEmpty ? nil : try CloudPaths.contained(parent.appendingPathComponent(assetsName, isDirectory: true), in: access.root)
-        let renamed = finalTarget.standardizedFileURL.path != target.standardizedFileURL.path
-        let newRelativePath = try CloudPaths.relative(finalTarget, in: access.root)
-
+        var writtenTarget = target
+        var writtenAssetsURL: URL?
+        var writtenData = Data()
         let before = state
         try WorkspaceIO.coordinated(at: target, writing: true) { coordinated in
             let actual = try CloudPaths.contained(coordinated, in: access.root)
             guard try Data(contentsOf: actual) == original else {
                 throw CoreError(message: "This saved link was edited. The edited file was kept.")
             }
-            if let assetsURL {
-                try manager.createDirectory(at: assetsURL, withIntermediateDirectories: true)
-                do {
-                    for image in images {
-                        guard ShareInbox.name(image.filename) == image.filename else {
-                            throw CoreError(message: "A downloaded article image could not be saved.")
-                        }
-                        try image.data.write(to: assetsURL.appendingPathComponent(image.filename),
-                                             options: [.atomic, .completeFileProtectionUnlessOpen])
+            if shouldRename {
+                var suffix = 1
+                while true {
+                    let candidateStem = suffix == 1 ? baseStem : "\(baseStem) \(suffix)"
+                    let candidateFile = try CloudPaths.contained(parent.appendingPathComponent("\(candidateStem).md"), in: access.root)
+                    let assetsName = "\(candidateStem).assets"
+                    let candidateAssets = images.isEmpty ? nil : try CloudPaths.contained(parent.appendingPathComponent(assetsName, isDirectory: true), in: access.root)
+                    let materialized = images.isEmpty ? content : WebArticleImporter.materializeMarkdown(content, assetsDirectoryName: assetsName)
+                    let candidateData = Data(materialized.utf8)
+                    guard candidateData.count <= WebArticleImporter.maximumBytes else {
+                        throw CoreError(message: "This article exceeds the 4 MiB import limit.")
                     }
+                    if let candidateAssets {
+                        do {
+                            try manager.createDirectory(at: candidateAssets, withIntermediateDirectories: false)
+                        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileWriteFileExists.rawValue {
+                            suffix += 1
+                            continue
+                        }
+                    }
+                    do {
+                        try candidateData.write(to: candidateFile, options: [.withoutOverwriting, .completeFileProtectionUnlessOpen])
+                    } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileWriteFileExists.rawValue {
+                        if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
+                        suffix += 1
+                        continue
+                    } catch {
+                        if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
+                        throw error
+                    }
+                    do {
+                        if let candidateAssets {
+                            for image in images {
+                                guard ShareInbox.name(image.filename) == image.filename else {
+                                    throw CoreError(message: "A downloaded article image could not be saved.")
+                                }
+                                try image.data.write(to: candidateAssets.appendingPathComponent(image.filename),
+                                                     options: [.atomic, .completeFileProtectionUnlessOpen])
+                            }
+                        }
+                        if candidateFile.standardizedFileURL.path != actual.standardizedFileURL.path {
+                            try manager.removeItem(at: actual)
+                        }
+                    } catch {
+                        if candidateFile.standardizedFileURL.path != actual.standardizedFileURL.path {
+                            try? manager.removeItem(at: candidateFile)
+                        }
+                        if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
+                        throw error
+                    }
+                    writtenTarget = candidateFile
+                    writtenAssetsURL = candidateAssets
+                    writtenData = candidateData
+                    break
+                }
+            } else {
+                let assetsName = "\(baseStem).assets"
+                let candidateAssets = images.isEmpty ? nil : try CloudPaths.contained(parent.appendingPathComponent(assetsName, isDirectory: true), in: access.root)
+                let materialized = images.isEmpty ? content : WebArticleImporter.materializeMarkdown(content, assetsDirectoryName: assetsName)
+                let candidateData = Data(materialized.utf8)
+                guard candidateData.count <= WebArticleImporter.maximumBytes else {
+                    throw CoreError(message: "This article exceeds the 4 MiB import limit.")
+                }
+                if let candidateAssets {
+                    try manager.createDirectory(at: candidateAssets, withIntermediateDirectories: true)
+                    do {
+                        for image in images {
+                            guard ShareInbox.name(image.filename) == image.filename else {
+                                throw CoreError(message: "A downloaded article image could not be saved.")
+                            }
+                            try image.data.write(to: candidateAssets.appendingPathComponent(image.filename),
+                                                 options: [.atomic, .completeFileProtectionUnlessOpen])
+                        }
+                    } catch {
+                        try? manager.removeItem(at: candidateAssets)
+                        throw error
+                    }
+                }
+                do {
+                    try candidateData.write(to: actual, options: [.atomic, .completeFileProtectionUnlessOpen])
                 } catch {
-                    try? manager.removeItem(at: assetsURL)
+                    if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
                     throw error
                 }
-            }
-            do {
-                try data.write(to: finalTarget, options: [.atomic, .completeFileProtectionUnlessOpen])
-            } catch {
-                if let assetsURL { try? manager.removeItem(at: assetsURL) }
-                throw error
-            }
-            if renamed {
-                try? manager.removeItem(at: actual)
+                writtenTarget = actual
+                writtenAssetsURL = candidateAssets
+                writtenData = candidateData
             }
         }
+        let renamed = writtenTarget.standardizedFileURL.path != target.standardizedFileURL.path
+        let newRelativePath = try CloudPaths.relative(writtenTarget, in: access.root)
         state.loose?[index].path = newRelativePath
         state.loose?[index].title = parsedTitle
         state.loose?[index].clipState = "saved"
@@ -400,18 +471,27 @@ final class LibraryStore {
             state = before
             try? WorkspaceIO.coordinated(at: target, writing: true) { coordinated in
                 let actual = try CloudPaths.contained(coordinated, in: access.root)
+                var removedGeneratedArticle = false
                 if renamed {
+                    if !manager.fileExists(atPath: actual.path) {
+                        try? original.write(to: actual, options: [.withoutOverwriting])
+                    }
+                    if (try? Data(contentsOf: writtenTarget)) == writtenData {
+                        try? manager.removeItem(at: writtenTarget)
+                        removedGeneratedArticle = true
+                    }
+                } else if (try? Data(contentsOf: actual)) == writtenData {
                     try? original.write(to: actual, options: .atomic)
-                    if (try? Data(contentsOf: finalTarget)) == data { try? manager.removeItem(at: finalTarget) }
-                } else if (try? Data(contentsOf: actual)) == data {
-                    try? original.write(to: actual, options: .atomic)
+                    removedGeneratedArticle = true
                 }
-                if let assetsURL { try? manager.removeItem(at: assetsURL) }
+                if removedGeneratedArticle, let writtenAssetsURL {
+                    try? manager.removeItem(at: writtenAssetsURL)
+                }
             }
             throw error
         }
         if renamed {
-            lastRename = PathRename(folderID: file.folderID, oldPath: file.path, newPath: newRelativePath)
+            pendingRenames.append(PathRename(folderID: file.folderID, oldPath: file.path, newPath: newRelativePath))
         }
         return state.loose?[index] ?? file
     }

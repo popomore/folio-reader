@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { importWebArticle } from "./web-import-core.js";
+import { importWebArticle, sanitizeMarkdown } from "./web-import-core.js";
 
 test("extracts article metadata, rich Markdown, and safe offline links", async () => {
   const html = `<!doctype html>
@@ -136,5 +136,17 @@ test("preserves lazy-loaded WeChat data-src images in extracted markdown", async
   assert.ok(
     markdown.includes("![Chart](<https://mmbiz.qpic.cn/mmbiz_jpg/abc123/640?wx_fmt=jpeg>)"),
     markdown,
+  );
+});
+
+test("preserves safe images inside mixed prose-and-image links while falling back on unsafe URLs", () => {
+  const input =
+    "[Read ![Badge](/badge.png) guide](https://example.org/docs) and [See ![Unsafe](javascript:alert(1)) note](https://example.org/safe).";
+
+  const markdown = sanitizeMarkdown(input, "https://example.org/post");
+
+  assert.equal(
+    markdown,
+    "[Read ![Badge](<https://example.org/badge.png>) guide](<https://example.org/docs>) and [See Unsafe note](<https://example.org/safe>).",
   );
 });
