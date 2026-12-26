@@ -337,6 +337,17 @@ final class LibraryStore {
         return original
     }
 
+    static func isDefaultSharedLinkPlaceholder(_ filename: String) -> Bool {
+        if filename == "Shared Link.md" { return true }
+        let prefix = "Shared Link "
+        let suffix = ".md"
+        guard filename.hasPrefix(prefix), filename.hasSuffix(suffix) else { return false }
+        let middle = filename.dropFirst(prefix.count).dropLast(suffix.count)
+        guard !middle.isEmpty, middle.allSatisfy(\.isASCII), middle.allSatisfy(\.isNumber),
+              let number = Int(middle), number >= 2, String(number) == middle else { return false }
+        return true
+    }
+
     @discardableResult
     func saveWebArticle(_ content: String, images: [WebArticleImporter.DownloadedImage] = [],
                         for file: LibraryLooseFile, original: Data) throws -> LibraryLooseFile {
@@ -353,7 +364,7 @@ final class LibraryStore {
         let parsedTitle = WebArticleImporter.parsePreview(markdown: content, source: url).title
         let parent = target.deletingLastPathComponent()
         let manager = FileManager.default
-        let shouldRename = target.lastPathComponent == "Shared Link.md"
+        let shouldRename = Self.isDefaultSharedLinkPlaceholder(target.lastPathComponent)
         let baseStem = shouldRename ? WebArticleImporter.articleStem(for: parsedTitle) : target.deletingPathExtension().lastPathComponent
 
         var writtenTarget = target

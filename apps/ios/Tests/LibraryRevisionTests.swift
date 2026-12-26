@@ -418,4 +418,30 @@ final class LibraryRevisionTests: XCTestCase {
         XCTAssertEqual(store.looseFiles.first?.clipState, "failed")
         XCTAssertTrue(store.pendingRenames.isEmpty)
     }
+
+    func testMultipleSharedLinksInSingleStageAllRenameToArticleTitles() async throws {
+        XCTAssertTrue(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link.md"))
+        XCTAssertTrue(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 2.md"))
+        XCTAssertTrue(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 12.md"))
+        XCTAssertFalse(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 1.md"))
+        XCTAssertFalse(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 02.md"))
+        XCTAssertFalse(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link Notes.md"))
+
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try stage.text("# Shared Link\n\n<https://example.invalid/one>\n", name: "Shared Link.md")
+        try stage.text("# Shared Link\n\n<https://example.invalid/two>\n", name: "Shared Link.md")
+        try inbox.commit(stage)
+        _ = try await store.receiveShares(in: inbox)
+
+        await store.processWebClips { url in
+            let title = url.lastPathComponent == "one" ? "First Article" : "Second Article"
+            return "# \(title)\n\nSource: <\(url.absoluteString)>\n\nBody.\n"
+        }
+
+        let filenames = Set(store.looseFiles.map { URL(fileURLWithPath: $0.path).lastPathComponent })
+        XCTAssertEqual(filenames, ["First Article.md", "Second Article.md"])
+        XCTAssertEqual(store.consumePendingRenames().count, 2)
+    }
 }
