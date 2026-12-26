@@ -245,7 +245,7 @@ private struct UpdateSettings: View {
             }
             if updates.isConfigured {
                 Section("Automatic Updates") {
-                    Toggle("Check every 24 hours", isOn: Binding(get: { updates.automaticChecks }, set: updates.setAutomaticChecks))
+                    Toggle("Check every 24 hours", isOn: Binding(get: { updates.automaticChecks }, set: { updates.setAutomaticChecks($0) }))
                     Toggle("Download available updates", isOn: $updates.automaticDownloads)
                     Toggle("Install and restart when Folio is idle", isOn: $updates.automaticInstalls)
                     Text("Automatic download applies to scheduled checks. Installation waits for edits, file opening, and media playback.")
