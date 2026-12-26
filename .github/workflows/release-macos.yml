@@ -6,14 +6,6 @@ on:
     inputs:
       preview-tag: {type: string, required: true}
       plan-sha256: {type: string, required: true}
-    secrets:
-      FOLIO_ICLOUD_PROFILE_BASE64: {required: false}
-      FOLIO_APPLE_CERTIFICATE: {required: false}
-      FOLIO_APPLE_CERTIFICATE_PASSWORD: {required: false}
-      FOLIO_UPDATE_PRIVATE_KEY: {required: false}
-      FOLIO_APPLE_NOTARY_KEY: {required: false}
-      FOLIO_APPLE_NOTARY_KEY_ID: {required: false}
-      FOLIO_APPLE_NOTARY_ISSUER: {required: false}
   workflow_dispatch:
     inputs:
       tag:
@@ -28,6 +20,8 @@ jobs:
   source:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     outputs:
       source-sha: ${{ steps.source.outputs.source-sha }}
       version: ${{ steps.source.outputs.version }}
@@ -49,13 +43,70 @@ jobs:
           FOLIO_TAG: ${{ inputs.preview-tag }}
           FOLIO_PLAN_SHA256: ${{ inputs.plan-sha256 }}
         run: node scripts/semantic-release/verify-preview.mjs
+  inspect:
+    if: >-
+      !github.event.repository.private && github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') ||
+      (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable'))
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      signed-artifact-id: ${{ steps.signed.outputs.id }}
+      needs-build: ${{ steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.source-sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Inspect existing release
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FOLIO_RELEASE_REPOSITORY: ${{ github.repository }}
+          FOLIO_TAG: ${{ needs.source.outputs.tag }}
+        run: scripts/stage-macos-release inspect >> "$GITHUB_OUTPUT"
+      - name: Look for signed packages from this run
+        if: steps.published.outputs.release-id == ''
+        id: signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_DRAFT: ${{ steps.published.outputs.draft }}
+        run: |
+          set -euo pipefail
+          artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --method GET -f name=folio-signed-packages)
+          count=$(jq -er '.total_count' <<< "$artifacts")
+          case "$count" in
+            0)
+              if [[ "$HAS_DRAFT" == true ]]; then
+                echo "::error::The incomplete release has no retained signed packages in this run. Use the original run and its packages."
+                exit 1
+              fi
+              ;;
+            1)
+              id=$(jq -er '.artifacts[0] | select(.name == "folio-signed-packages" and .expired == false) | .id | select(type == "number")' <<< "$artifacts") || {
+                echo "::error::The retained signed packages have expired or cannot be identified."
+                exit 1
+              }
+              printf 'id=%s\n' "$id" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::More than one signed package artifact matches this run."
+              exit 1
+              ;;
+          esac
   verification:
     if: github.event_name == 'workflow_dispatch'
     needs: source
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,21 +135,50 @@ jobs:
           export FOLIO_UPDATE_PUBLIC_KEY FOLIO_UPDATE_PRIVATE_KEY="$seed"
           scripts/package-macos-preview --verify-only
   release:
-    if: ${{ !github.event.repository.private && github.event_name == 'push' && ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') || (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) }}
-    needs: source
+    if: ${{ !github.event.repository.private && github.event_name == 'push' && needs.inspect.outputs.needs-build == 'true' && ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') || (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) }}
+    needs: [source, inspect]
     environment: ${{ needs.source.outputs.channel == 'timestamp' && 'folio-macos-preview' || 'folio-macos-release' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 80
     permissions:
-      actions: read
-      contents: write
+      contents: read
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       FOLIO_RELEASE_REPOSITORY: ${{ github.repository }}
       FOLIO_VERSION: ${{ needs.source.outputs.version }}
       FOLIO_TAG: ${{ needs.source.outputs.tag }}
       FOLIO_RELEASE_CHANNEL: ${{ needs.source.outputs.channel }}
     steps:
+      - name: Validate signing credentials before compiling
+        env:
+          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
+          FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
+          FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
+          FOLIO_APPLE_NOTARY_KEY: ${{ secrets.FOLIO_APPLE_NOTARY_KEY }}
+          FOLIO_APPLE_NOTARY_KEY_ID: ${{ secrets.FOLIO_APPLE_NOTARY_KEY_ID }}
+          FOLIO_APPLE_NOTARY_ISSUER: ${{ secrets.FOLIO_APPLE_NOTARY_ISSUER }}
+          FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
+          FOLIO_UPDATE_PUBLIC_KEY: ${{ vars.FOLIO_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          required=(
+            FOLIO_ICLOUD_PROFILE_BASE64
+            FOLIO_APPLE_CERTIFICATE
+            FOLIO_APPLE_CERTIFICATE_PASSWORD
+            FOLIO_UPDATE_PRIVATE_KEY
+            FOLIO_UPDATE_PUBLIC_KEY
+          )
+          if [[ "$FOLIO_RELEASE_CHANNEL" == stable ]]; then
+            required+=(FOLIO_APPLE_NOTARY_KEY FOLIO_APPLE_NOTARY_KEY_ID FOLIO_APPLE_NOTARY_ISSUER)
+          fi
+          missing=()
+          for name in "${required[@]}"; do
+            [[ -n "${!name:-}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing macOS $FOLIO_RELEASE_CHANNEL signing credentials: ${missing[*]}"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.source.outputs.source-sha }}
@@ -125,6 +205,114 @@ jobs:
           gh api "repos/$FOLIO_RELEASE_REPOSITORY" | jq -e '.private == false'
           if [[ "$FOLIO_RELEASE_CHANNEL" == timestamp ]]; then
             stem="dist/Folio-$FOLIO_VERSION-arm64"
+            files=$(jq -cn --arg stem "$stem" '[$stem+".zip", $stem+".dmg", $stem+".dmg.sha256", "dist/appcast.xml"]')
+          else
+            stem="dist/Folio-$FOLIO_VERSION"
+            files=$(jq -cn --arg stem "$stem" '[$stem+".zip", $stem+".dmg", "dist/appcast.xml"]')
+          fi
+          {
+            printf 'paths<<END_PATHS\n'
+            jq -r '.[]' <<< "$files"
+            printf 'END_PATHS\n'
+          } >> "$GITHUB_OUTPUT"
+      - if: hashFiles('package-lock.json') != ''
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - if: needs.source.outputs.channel == 'timestamp'
+        name: Sign the preview with Developer ID and production iCloud
+        env:
+          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
+          FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
+          FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
+          FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
+          FOLIO_UPDATE_PUBLIC_KEY: ${{ vars.FOLIO_UPDATE_PUBLIC_KEY }}
+        run: bash scripts/sign-macos-release preview
+      - if: needs.source.outputs.channel == 'stable'
+        name: Import Developer ID and build notarized packages
+        env:
+          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
+          FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
+          FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
+          FOLIO_APPLE_NOTARY_KEY: ${{ secrets.FOLIO_APPLE_NOTARY_KEY }}
+          FOLIO_APPLE_NOTARY_KEY_ID: ${{ secrets.FOLIO_APPLE_NOTARY_KEY_ID }}
+          FOLIO_APPLE_NOTARY_ISSUER: ${{ secrets.FOLIO_APPLE_NOTARY_ISSUER }}
+          FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
+          FOLIO_UPDATE_PUBLIC_KEY: ${{ vars.FOLIO_UPDATE_PUBLIC_KEY }}
+        run: bash scripts/sign-macos-release
+      - name: Remove temporary signing material
+        if: always()
+        run: |
+          shopt -s nullglob
+          for dir in "$RUNNER_TEMP"/folio-signing.*; do
+            security delete-keychain "$dir/signing.keychain-db" >/dev/null 2>&1 || true
+            rm -rf "$dir"
+          done
+      - name: Retain the exact signed packages before staging
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: folio-signed-packages
+          path: ${{ steps.distribution.outputs.paths }}
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [source, inspect, release]
+    if: >-
+      always() && !github.event.repository.private && github.event_name == 'push' &&
+      needs.source.result == 'success' && needs.inspect.result == 'success' &&
+      ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') ||
+      (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) &&
+      (needs.release.result == 'success' ||
+      (needs.release.result == 'skipped' && needs.inspect.outputs.needs-build == 'false'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      FOLIO_RELEASE_REPOSITORY: ${{ github.repository }}
+      FOLIO_VERSION: ${{ needs.source.outputs.version }}
+      FOLIO_TAG: ${{ needs.source.outputs.tag }}
+      FOLIO_RELEASE_CHANNEL: ${{ needs.source.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.source-sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Inspect existing release
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/stage-macos-release inspect >> "$GITHUB_OUTPUT"
+      - if: steps.published.outputs.release-id != ''
+        name: Resume verified distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.published.outputs.release-id }}
+        run: scripts/publish-macos-channel "$FOLIO_VERSION" "$RELEASE_ID" resume
+      - if: steps.published.outputs.release-id == '' && needs.inspect.outputs.signed-artifact-id != ''
+        name: Download retained signed packages from prior attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.inspect.outputs.signed-artifact-id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          path: dist
+      - if: steps.published.outputs.release-id == '' && needs.inspect.outputs.signed-artifact-id == ''
+        name: Download signed packages from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: folio-signed-packages
+          path: dist
+      - if: steps.published.outputs.release-id == ''
+        name: Select staged assets and release notes
+        id: distribution
+        run: |
+          set -euo pipefail
+          if [[ "$FOLIO_RELEASE_CHANNEL" == timestamp ]]; then
+            stem="dist/Folio-$FOLIO_VERSION-arm64"
             notes=".release/preview-notes.txt"
             files=$(jq -cn --arg stem "$stem" '[$stem+".zip", $stem+".dmg", $stem+".dmg.sha256", "dist/appcast.xml"]')
           else
@@ -137,88 +325,6 @@ jobs:
             jq -r '.[]' <<< "$files"
             printf 'END_PATHS\n'
           } >> "$GITHUB_OUTPUT"
-      - name: Inspect existing release
-        id: published
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/stage-macos-release inspect >> "$GITHUB_OUTPUT"
-      - if: steps.published.outputs.release-id != ''
-        name: Resume verified distribution
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ steps.published.outputs.release-id }}
-        run: scripts/publish-macos-channel "$FOLIO_VERSION" "$RELEASE_ID" resume
-      - if: steps.published.outputs.release-id == ''
-        id: signed
-        name: Look for signed packages from this run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HAS_DRAFT: ${{ steps.published.outputs.draft }}
-        run: |
-          set -euo pipefail
-          artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
-            --method GET -f name=folio-signed-packages)
-          count=$(jq -er '.total_count' <<< "$artifacts")
-          case "$count" in
-            0)
-              if [[ "$HAS_DRAFT" == true ]]; then
-                echo "::error::The incomplete release has no retained signed packages in this run. Use the original run and its packages."
-                exit 1
-              fi
-              ;;
-            1)
-              id=$(jq -er '.artifacts[0] | select(.name == "folio-signed-packages" and .expired == false) | .id | select(type == "number")' <<< "$artifacts") || {
-                echo "::error::The retained signed packages have expired or cannot be identified."
-                exit 1
-              }
-              printf 'id=%s\n' "$id" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "::error::More than one signed package artifact matches this run."
-              exit 1
-              ;;
-          esac
-      - if: steps.signed.outputs.id != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ steps.signed.outputs.id }}
-          github-token: ${{ github.token }}
-          run-id: ${{ github.run_id }}
-          path: dist
-      - if: steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' && hashFiles('package-lock.json') != ''
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - if: steps.published.outputs.release-id == '' && steps.signed.outputs.id == ''
-        name: Install the pinned Rust toolchain
-        run: rustup toolchain install --no-self-update
-      - if: steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' && needs.source.outputs.channel == 'timestamp'
-        name: Sign the preview with Developer ID and production iCloud
-        env:
-          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
-          FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
-          FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
-          FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
-          FOLIO_UPDATE_PUBLIC_KEY: ${{ vars.FOLIO_UPDATE_PUBLIC_KEY }}
-        run: bash scripts/sign-macos-release preview
-      - if: steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' && needs.source.outputs.channel == 'stable'
-        name: Import Developer ID and build notarized packages
-        env:
-          FOLIO_ICLOUD_PROFILE_BASE64: ${{ secrets.FOLIO_ICLOUD_PROFILE_BASE64 }}
-          FOLIO_APPLE_CERTIFICATE: ${{ secrets.FOLIO_APPLE_CERTIFICATE }}
-          FOLIO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_APPLE_CERTIFICATE_PASSWORD }}
-          FOLIO_APPLE_NOTARY_KEY: ${{ secrets.FOLIO_APPLE_NOTARY_KEY }}
-          FOLIO_APPLE_NOTARY_KEY_ID: ${{ secrets.FOLIO_APPLE_NOTARY_KEY_ID }}
-          FOLIO_APPLE_NOTARY_ISSUER: ${{ secrets.FOLIO_APPLE_NOTARY_ISSUER }}
-          FOLIO_UPDATE_PRIVATE_KEY: ${{ secrets.FOLIO_UPDATE_PRIVATE_KEY }}
-          FOLIO_UPDATE_PUBLIC_KEY: ${{ vars.FOLIO_UPDATE_PUBLIC_KEY }}
-        run: bash scripts/sign-macos-release
-      - if: steps.published.outputs.release-id == '' && steps.signed.outputs.id == ''
-        name: Retain the exact signed packages before staging
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: folio-signed-packages
-          path: ${{ steps.distribution.outputs.paths }}
-          if-no-files-found: error
-          compression-level: 0
       - if: steps.published.outputs.release-id == ''
         name: Stage signed release assets
         id: stage

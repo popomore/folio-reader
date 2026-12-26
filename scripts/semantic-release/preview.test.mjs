@@ -119,9 +119,15 @@ test('CI directly calls macOS packaging and dispatch stays read-only', () => {
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.match(ci, /needs: tag[\s\S]*uses: \.\/\.github\/workflows\/release-macos.yml/);
   assert.doesNotMatch(ci, /actions: write|NOTARY_KEY/);
+  assert.doesNotMatch(ci, /uses: \.\/\.github\/workflows\/release-macos\.yml[\s\S]*?secrets:/);
+  assert.doesNotMatch(workflow, /workflow_call:[\s\S]*?secrets:/);
   assert.doesNotMatch(workflow, /publish-preview/);
   assert.match(workflow, /tags: \['v\*', '!v\*-\*'\]/);
   assert.match(workflow, /release:\n    if: .*github.event_name == 'push'/);
+  assert.match(workflow, /inspect:[\s\S]*?contents: write[\s\S]*?stage-macos-release inspect/);
+  assert.match(workflow, /Validate signing credentials before compiling/);
+  assert.match(workflow, /Remove temporary signing material\n        if: always\(\)/);
+  assert.match(workflow, /publish:\n    needs: \[source, inspect, release\][\s\S]*?runs-on: ubuntu-latest[\s\S]*?stage-macos-release inspect/);
   assert.doesNotMatch(readFileSync('scripts/semantic-release/preview.mjs', 'utf8'), /'workflow', 'run'/);
 });
 
