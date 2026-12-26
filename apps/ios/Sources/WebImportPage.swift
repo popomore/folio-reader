@@ -36,6 +36,15 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
     }
 
     func article() async throws -> String {
+        let (markdown, _) = try await captureArticle(downloadImages: false)
+        return markdown
+    }
+
+    func articleWithImages() async throws -> (markdown: String, images: [WebArticleImporter.DownloadedImage]) {
+        try await captureArticle(downloadImages: true)
+    }
+
+    private func captureArticle(downloadImages: Bool) async throws -> (markdown: String, images: [WebArticleImporter.DownloadedImage]) {
         guard hasPage, !loading else { throw CoreError(message: "Wait for the article to finish loading.") }
         let documentURL = web.url ?? source
         try WebArticleImporter.validatePage(documentURL)
@@ -71,7 +80,12 @@ final class WebImportPage: NSObject, WKNavigationDelegate {
         }
         let base = capture.1.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil } ?? documentURL
         try WebArticleImporter.validatePage(documentURL, html: capture.0)
-        return try await WebArticleImporter.extract(html: capture.0, source: base, citation: source, allowShortArticle: true)
+        if downloadImages {
+            let cookies = await web.configuration.websiteDataStore.httpCookieStore.allCookies()
+            return try await WebArticleImporter.extractWithImages(html: capture.0, source: base, citation: source, allowShortArticle: true, cookies: cookies)
+        }
+        let markdown = try await WebArticleImporter.extract(html: capture.0, source: base, citation: source, allowShortArticle: true)
+        return (markdown, [])
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -107,9 +121,9 @@ struct WebArticleImportView: View {
     @State private var page: WebImportPage
     @State private var saving = false
     @State private var task: Task<Void, Never>?
-    let save: (String) throws -> Void
+    let save: (String, [WebArticleImporter.DownloadedImage]) throws -> Void
 
-    init(source: URL, save: @escaping (String) throws -> Void) {
+    init(source: URL, save: @escaping (String, [WebArticleImporter.DownloadedImage]) throws -> Void) {
         _page = State(initialValue: WebImportPage(source: source))
         self.save = save
     }
@@ -161,9 +175,9 @@ struct WebArticleImportView: View {
         task = Task {
             defer { saving = false }
             do {
-                let markdown = try await page.article()
+                let (markdown, images) = try await page.articleWithImages()
                 try Task.checkCancellation()
-                try save(markdown)
+                try save(markdown, images)
                 dismiss()
             } catch is CancellationError { }
             catch { page.error = error.localizedDescription }

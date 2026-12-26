@@ -192,6 +192,11 @@ struct LibraryView: View {
         .alert("Unable to Complete Action", isPresented: Binding(
             get: { library.error != nil }, set: { if !$0 { library.error = nil } }
         )) { Button("OK") { library.error = nil } } message: { Text(library.error ?? "") }
+        .onChange(of: library.lastRename) { _, rename in
+            guard let rename else { return }
+            tabs.replacePath(folderID: rename.folderID, oldPath: rename.oldPath, newPath: rename.newPath)
+            Task { await refreshInbox() }
+        }
         .onOpenURL { url in
             if url.scheme?.lowercased() == "folio-reader" {
                 let components = URLComponents(url: url, resolvingAgainstBaseURL: false)

@@ -114,6 +114,19 @@ struct LibraryNavigation {
         routes.removeAll { if case .file = $0 { true } else { false } }
         if compact, let selected { routes.append(.file(selected)) }
     }
+
+    @MainActor mutating func replacePath(folderID: UUID, oldPath: String, newPath: String) {
+        if let current = selected, current.folder.id == folderID, current.path == oldPath {
+            selected = FileSelection(folder: current.folder, path: newPath, fragment: current.fragment,
+                                     cloudItem: current.cloudItem, position: current.position, readOnly: current.readOnly)
+        }
+        for index in routes.indices {
+            if case .file(let file) = routes[index], file.folder.id == folderID, file.path == oldPath {
+                routes[index] = .file(FileSelection(folder: file.folder, path: newPath, fragment: file.fragment,
+                                                    cloudItem: file.cloudItem, position: file.position, readOnly: file.readOnly))
+            }
+        }
+    }
 }
 
 struct LibraryTabs {
@@ -136,5 +149,9 @@ struct LibraryTabs {
             update(&stack)
             self[destination] = stack
         }
+    }
+
+    @MainActor mutating func replacePath(folderID: UUID, oldPath: String, newPath: String) {
+        updateEach { $0.replacePath(folderID: folderID, oldPath: oldPath, newPath: newPath) }
     }
 }
