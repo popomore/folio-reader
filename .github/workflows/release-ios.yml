@@ -1,0 +1,102 @@
+name: "Release: Folio for iOS"
+# Tag-driven iOS release workflow following Apple dual-channel standard:
+#   - preview / timestamp (vX.Y.Z-preview.N or vX.Y.Z.<ts>-<sha>) -> TestFlight (folio-ios-preview)
+#   - stable (vX.Y.Z)                                             -> App Store  (folio-ios-release)
+# Note: Automated main-push TestFlight delivery is also wired in ci.yml.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing immutable v* tag to verify without uploading.
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: folio-ios-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.preview_source.outputs.tag || steps.source.outputs.tag }}
+      sha: ${{ steps.preview_source.outputs.source-sha || steps.source.outputs.source-sha }}
+      version: ${{ steps.preview_source.outputs.version || steps.source.outputs.version }}
+      channel: ${{ steps.preview_source.outputs.channel || steps.source.outputs.channel }}
+      target: ${{ steps.route.outputs.target }}
+      environment: ${{ steps.route.outputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: preview_source
+        if: contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.')
+        uses: popomore/github-actions/release-source@4ed0c8c92780e2b5d2a527e45677ee242aadd4dd # github-actions PR #24
+        with:
+          manifest: .release/units/folio.json
+          tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          dry-run: ${{ github.event_name != 'push' }}
+      - id: source
+        if: ${{ !contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.') }}
+        name: Validate the release tag and source
+        env:
+          FOLIO_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        run: scripts/validate-release-source "$FOLIO_TAG" >> "$GITHUB_OUTPUT"
+      - id: route
+        name: Resolve iOS delivery channel
+        env:
+          CHANNEL: ${{ steps.preview_source.outputs.channel || steps.source.outputs.channel }}
+        run: |
+          set -euo pipefail
+          case "$CHANNEL" in
+            prerelease|timestamp)
+              echo "target=testflight" >> "$GITHUB_OUTPUT"
+              echo "environment=folio-ios-preview" >> "$GITHUB_OUTPUT"
+              ;;
+            stable)
+              echo "target=app-store" >> "$GITHUB_OUTPUT"
+              echo "environment=folio-ios-release" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Unsupported release channel: $CHANNEL" >&2
+              exit 1
+              ;;
+          esac
+
+  deliver:
+    if: ${{ !github.event.repository.private && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
+    needs: prepare
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: ${{ needs.prepare.outputs.environment }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      FOLIO_TAG: ${{ needs.prepare.outputs.tag }}
+      FOLIO_VERSION: ${{ needs.prepare.outputs.version }}
+      FOLIO_CHANNEL: ${{ needs.prepare.outputs.channel }}
+      FOLIO_IOS_TARGET: ${{ needs.prepare.outputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify iOS archive and delivery prerequisites
+        run: |
+          set -euo pipefail
+          echo "Resolved Folio iOS release: tag=$FOLIO_TAG version=$FOLIO_VERSION channel=$FOLIO_CHANNEL target=$FOLIO_IOS_TARGET"
+          test -f scripts/archive-ios-testflight
+          test -f scripts/publish_testflight.py
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            echo "Dry-run verification completed without signing or uploading."
+            exit 0
+          fi
+          if [ ! -f scripts/release-ios-tag.sh ]; then
+            echo "::error::Tag-driven iOS $FOLIO_IOS_TARGET delivery requires scripts/release-ios-tag.sh (main-push TestFlight remains handled by ci.yml)." >&2
+            exit 1
+          fi
+          bash scripts/release-ios-tag.sh "$FOLIO_IOS_TARGET" "$FOLIO_VERSION" "$FOLIO_TAG"
