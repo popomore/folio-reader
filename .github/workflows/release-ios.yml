@@ -1,7 +1,8 @@
 name: "Release: Folio for iOS"
 # Tag-driven iOS release workflow following Apple dual-channel standard:
-#   - preview / timestamp (vX.Y.Z-preview.N) -> TestFlight (folio-ios-preview)
-#   - stable (vX.Y.Z)                        -> App Store  (folio-ios-release)
+#   - preview / timestamp (vX.Y.Z-preview.N or vX.Y.Z.<ts>-<sha>) -> TestFlight (folio-ios-preview)
+#   - stable (vX.Y.Z)                                             -> App Store  (folio-ios-release)
+# Note: Automated main-push TestFlight delivery is also wired in ci.yml.
 on:
   push:
     tags: ['v*']
@@ -33,11 +34,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: source
-        uses: popomore/github-actions/release-source@4ed0c8c92780e2b5d2a527e45677ee242aadd4dd # github-actions PR #24
-        with:
-          manifest: .release/units/folio.json
-          tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
-          dry-run: ${{ github.event_name != 'push' }}
+        name: Validate the release tag and source
+        env:
+          FOLIO_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        run: scripts/validate-release-source "$FOLIO_TAG" >> "$GITHUB_OUTPUT"
       - id: route
         name: Resolve iOS delivery channel
         env:
@@ -75,16 +75,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify iOS TestFlight / App Store scripts and prerequisites
-        env:
-          FOLIO_IOS_CERTIFICATE: ${{ secrets.FOLIO_IOS_CERTIFICATE }}
-          FOLIO_IOS_CERTIFICATE_PASSWORD: ${{ secrets.FOLIO_IOS_CERTIFICATE_PASSWORD }}
-          FOLIO_IOS_PROVISION_PROFILE: ${{ secrets.FOLIO_IOS_PROVISION_PROFILE }}
-          FOLIO_APPLE_NOTARY_KEY: ${{ secrets.FOLIO_APPLE_NOTARY_KEY }}
-          FOLIO_APPLE_NOTARY_KEY_ID: ${{ secrets.FOLIO_APPLE_NOTARY_KEY_ID }}
-          FOLIO_APPLE_NOTARY_ISSUER: ${{ secrets.FOLIO_APPLE_NOTARY_ISSUER }}
+      - name: Verify iOS archive and delivery prerequisites
         run: |
           set -euo pipefail
           echo "Resolved Folio iOS release: tag=$FOLIO_TAG version=$FOLIO_VERSION channel=$FOLIO_CHANNEL target=$FOLIO_IOS_TARGET"
@@ -94,15 +87,8 @@ jobs:
             echo "Dry-run verification completed without signing or uploading."
             exit 0
           fi
-          missing=()
-          for key in FOLIO_IOS_CERTIFICATE FOLIO_IOS_CERTIFICATE_PASSWORD FOLIO_IOS_PROVISION_PROFILE FOLIO_APPLE_NOTARY_KEY FOLIO_APPLE_NOTARY_KEY_ID FOLIO_APPLE_NOTARY_ISSUER; do
-            if [ -z "${!key:-}" ]; then
-              missing+=("$key")
-            fi
-          done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::notice::Skipping iOS $FOLIO_IOS_TARGET upload because credentials are not configured yet: ${missing[*]}"
-            exit 0
+          if [ ! -f scripts/release-ios-tag.sh ]; then
+            echo "::error::Tag-driven iOS $FOLIO_IOS_TARGET delivery requires scripts/release-ios-tag.sh (main-push TestFlight remains handled by ci.yml)." >&2
+            exit 1
           fi
-          bash scripts/archive-ios-testflight
-          python3 scripts/publish_testflight.py
+          bash scripts/release-ios-tag.sh "$FOLIO_IOS_TARGET" "$FOLIO_VERSION" "$FOLIO_TAG"
