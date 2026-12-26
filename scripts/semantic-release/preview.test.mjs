@@ -124,9 +124,10 @@ test('CI directly calls macOS packaging and dispatch stays read-only', () => {
   assert.doesNotMatch(workflow, /publish-preview/);
   assert.match(workflow, /tags: \['v\*', '!v\*-\*'\]/);
   assert.match(workflow, /release:\n    if: .*github.event_name == 'push'/);
+  assert.match(workflow, /inspect:[\s\S]*?contents: write[\s\S]*?stage-macos-release inspect/);
   assert.match(workflow, /Validate signing credentials before compiling/);
   assert.match(workflow, /Remove temporary signing material\n        if: always\(\)/);
-  assert.match(workflow, /publish:\n    needs: \[source, release\][\s\S]*?runs-on: ubuntu-latest/);
+  assert.match(workflow, /publish:\n    needs: \[source, inspect, release\][\s\S]*?runs-on: ubuntu-latest[\s\S]*?stage-macos-release inspect/);
   assert.doesNotMatch(readFileSync('scripts/semantic-release/preview.mjs', 'utf8'), /'workflow', 'run'/);
 });
 

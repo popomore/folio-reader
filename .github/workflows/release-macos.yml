@@ -21,16 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read
       contents: read
     outputs:
       source-sha: ${{ steps.source.outputs.source-sha }}
       version: ${{ steps.source.outputs.version }}
       channel: ${{ steps.source.outputs.channel }}
       tag: ${{ steps.source.outputs.tag }}
-      release-id: ${{ steps.published.outputs.release-id }}
-      signed-artifact-id: ${{ steps.signed.outputs.id }}
-      needs-build: ${{ github.event_name == 'push' && steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,23 +43,35 @@ jobs:
           FOLIO_TAG: ${{ inputs.preview-tag }}
           FOLIO_PLAN_SHA256: ${{ inputs.plan-sha256 }}
         run: node scripts/semantic-release/verify-preview.mjs
+  inspect:
+    if: >-
+      !github.event.repository.private && github.event_name == 'push' &&
+      ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') ||
+      (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable'))
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      signed-artifact-id: ${{ steps.signed.outputs.id }}
+      needs-build: ${{ steps.published.outputs.release-id == '' && steps.signed.outputs.id == '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.source-sha }}
+          fetch-depth: 1
+          persist-credentials: false
       - name: Inspect existing release
-        if: >-
-          !github.event.repository.private && github.event_name == 'push' &&
-          ((github.ref == 'refs/heads/main' && steps.source.outputs.channel == 'timestamp') ||
-          (github.ref_type == 'tag' && steps.source.outputs.channel == 'stable'))
         id: published
         env:
           GH_TOKEN: ${{ github.token }}
           FOLIO_RELEASE_REPOSITORY: ${{ github.repository }}
-          FOLIO_TAG: ${{ steps.source.outputs.tag }}
+          FOLIO_TAG: ${{ needs.source.outputs.tag }}
         run: scripts/stage-macos-release inspect >> "$GITHUB_OUTPUT"
       - name: Look for signed packages from this run
-        if: >-
-          !github.event.repository.private && github.event_name == 'push' &&
-          ((github.ref == 'refs/heads/main' && steps.source.outputs.channel == 'timestamp') ||
-          (github.ref_type == 'tag' && steps.source.outputs.channel == 'stable')) &&
-          steps.published.outputs.release-id == ''
+        if: steps.published.outputs.release-id == ''
         id: signed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,8 +135,8 @@ jobs:
           export FOLIO_UPDATE_PUBLIC_KEY FOLIO_UPDATE_PRIVATE_KEY="$seed"
           scripts/package-macos-preview --verify-only
   release:
-    if: ${{ !github.event.repository.private && github.event_name == 'push' && needs.source.outputs.needs-build == 'true' && ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') || (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) }}
-    needs: source
+    if: ${{ !github.event.repository.private && github.event_name == 'push' && needs.inspect.outputs.needs-build == 'true' && ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') || (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) }}
+    needs: [source, inspect]
     environment: ${{ needs.source.outputs.channel == 'timestamp' && 'folio-macos-preview' || 'folio-macos-release' }}
     runs-on: macos-26
     timeout-minutes: 80
@@ -249,14 +257,14 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [source, release]
+    needs: [source, inspect, release]
     if: >-
       always() && !github.event.repository.private && github.event_name == 'push' &&
-      needs.source.result == 'success' &&
+      needs.source.result == 'success' && needs.inspect.result == 'success' &&
       ((github.ref == 'refs/heads/main' && needs.source.outputs.channel == 'timestamp') ||
       (github.ref_type == 'tag' && needs.source.outputs.channel == 'stable')) &&
       (needs.release.result == 'success' ||
-      (needs.release.result == 'skipped' && needs.source.outputs.needs-build == 'false'))
+      (needs.release.result == 'skipped' && needs.inspect.outputs.needs-build == 'false'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -273,27 +281,32 @@ jobs:
           ref: ${{ needs.source.outputs.source-sha }}
           fetch-depth: 1
           persist-credentials: false
-      - if: needs.source.outputs.release-id != ''
+      - name: Inspect existing release
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/stage-macos-release inspect >> "$GITHUB_OUTPUT"
+      - if: steps.published.outputs.release-id != ''
         name: Resume verified distribution
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_ID: ${{ needs.source.outputs.release-id }}
+          RELEASE_ID: ${{ steps.published.outputs.release-id }}
         run: scripts/publish-macos-channel "$FOLIO_VERSION" "$RELEASE_ID" resume
-      - if: needs.source.outputs.release-id == '' && needs.source.outputs.signed-artifact-id != ''
+      - if: steps.published.outputs.release-id == '' && needs.inspect.outputs.signed-artifact-id != ''
         name: Download retained signed packages from prior attempt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.source.outputs.signed-artifact-id }}
+          artifact-ids: ${{ needs.inspect.outputs.signed-artifact-id }}
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
           path: dist
-      - if: needs.source.outputs.release-id == '' && needs.source.outputs.signed-artifact-id == ''
+      - if: steps.published.outputs.release-id == '' && needs.inspect.outputs.signed-artifact-id == ''
         name: Download signed packages from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: folio-signed-packages
           path: dist
-      - if: needs.source.outputs.release-id == ''
+      - if: steps.published.outputs.release-id == ''
         name: Select staged assets and release notes
         id: distribution
         run: |
@@ -312,7 +325,7 @@ jobs:
             jq -r '.[]' <<< "$files"
             printf 'END_PATHS\n'
           } >> "$GITHUB_OUTPUT"
-      - if: needs.source.outputs.release-id == ''
+      - if: steps.published.outputs.release-id == ''
         name: Stage signed release assets
         id: stage
         env:
@@ -323,7 +336,7 @@ jobs:
           paths=()
           while IFS= read -r path; do paths+=("$path"); done <<< "$PACKAGE_PATHS"
           scripts/stage-macos-release stage "$RELEASE_NOTES" "${paths[@]}" >> "$GITHUB_OUTPUT"
-      - if: needs.source.outputs.release-id == ''
+      - if: steps.published.outputs.release-id == ''
         name: Verify public downloads and publish the selected channel
         env:
           GH_TOKEN: ${{ github.token }}
