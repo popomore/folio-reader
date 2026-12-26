@@ -429,7 +429,7 @@ final class LibraryStore {
                     throw CoreError(message: "This article exceeds the 4 MiB import limit.")
                 }
                 if let candidateAssets {
-                    try manager.createDirectory(at: candidateAssets, withIntermediateDirectories: true)
+                    try manager.createDirectory(at: candidateAssets, withIntermediateDirectories: false)
                     do {
                         for image in images {
                             guard ShareInbox.name(image.filename) == image.filename else {
@@ -473,16 +473,30 @@ final class LibraryStore {
                 let actual = try CloudPaths.contained(coordinated, in: access.root)
                 var removedGeneratedArticle = false
                 if renamed {
-                    if !manager.fileExists(atPath: actual.path) {
-                        try? original.write(to: actual, options: [.withoutOverwriting])
+                    var placeholderPresent = manager.fileExists(atPath: actual.path)
+                    if !placeholderPresent {
+                        do {
+                            try original.write(to: actual, options: [.withoutOverwriting])
+                            placeholderPresent = true
+                        } catch {
+                            placeholderPresent = false
+                        }
                     }
-                    if (try? Data(contentsOf: writtenTarget)) == writtenData {
-                        try? manager.removeItem(at: writtenTarget)
-                        removedGeneratedArticle = true
+                    if placeholderPresent, (try? Data(contentsOf: writtenTarget)) == writtenData {
+                        do {
+                            try manager.removeItem(at: writtenTarget)
+                            removedGeneratedArticle = true
+                        } catch {
+                            removedGeneratedArticle = false
+                        }
                     }
                 } else if (try? Data(contentsOf: actual)) == writtenData {
-                    try? original.write(to: actual, options: .atomic)
-                    removedGeneratedArticle = true
+                    do {
+                        try original.write(to: actual, options: .atomic)
+                        removedGeneratedArticle = true
+                    } catch {
+                        removedGeneratedArticle = false
+                    }
                 }
                 if removedGeneratedArticle, let writtenAssetsURL {
                     try? manager.removeItem(at: writtenAssetsURL)

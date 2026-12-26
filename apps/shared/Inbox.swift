@@ -126,8 +126,20 @@ enum InboxIO {
                     let sourceAssets = try existingAssetsDirectory(for: source, in: sourceRoot)
                     guard let target else {
                         guard !copy else { throw CloudFailure.unsafe }
-                        if let sourceAssets { try manager.removeItem(at: sourceAssets) }
-                        try manager.removeItem(at: source)
+                        if let sourceAssets {
+                            let stagedAssets = sourceAssets.deletingLastPathComponent()
+                                .appendingPathComponent(".\(sourceAssets.lastPathComponent).deleting-\(UUID().uuidString)", isDirectory: true)
+                            try manager.moveItem(at: sourceAssets, to: stagedAssets)
+                            do {
+                                try manager.removeItem(at: source)
+                            } catch {
+                                try? manager.moveItem(at: stagedAssets, to: sourceAssets)
+                                throw error
+                            }
+                            try manager.removeItem(at: stagedAssets)
+                        } else {
+                            try manager.removeItem(at: source)
+                        }
                         return nil
                     }
                     if let connection, target.pathComponents.starts(with: connection.root.pathComponents) {
@@ -152,26 +164,36 @@ enum InboxIO {
                     if let sourceAssets, let destAssets,
                        sourceAssets.lastPathComponent != destAssets.lastPathComponent {
                         let text = try String(contentsOf: source, encoding: .utf8)
-                        let oldEncoded = encodePathComponent(sourceAssets.lastPathComponent)
-                        let newEncoded = encodePathComponent(destAssets.lastPathComponent)
-                        let updated = text.replacingOccurrences(of: "(\(oldEncoded)/", with: "(\(newEncoded)/")
+                        let oldRaw = sourceAssets.lastPathComponent
+                        let newRaw = destAssets.lastPathComponent
+                        let oldEncoded = encodePathComponent(oldRaw)
+                        let newEncoded = encodePathComponent(newRaw)
+                        var updated = text.replacingOccurrences(of: "(\(oldEncoded)/", with: "(\(newEncoded)/")
+                        updated = updated.replacingOccurrences(of: "(<\(oldRaw)/", with: "(<\(newRaw)/")
+                        if oldEncoded != oldRaw {
+                            updated = updated.replacingOccurrences(of: "(<\(oldEncoded)/", with: "(<\(newEncoded)/")
+                        }
                         rewrittenData = updated == text ? nil : Data(updated.utf8)
                     } else {
                         rewrittenData = nil
                     }
                     if copy {
-                        if let sourceAssets, let destAssets {
-                            try manager.copyItem(at: sourceAssets, to: destAssets)
-                        }
+                        var copiedAssets = false
+                        var copiedFile = false
                         do {
+                            if let sourceAssets, let destAssets {
+                                try manager.copyItem(at: sourceAssets, to: destAssets)
+                                copiedAssets = true
+                            }
                             try manager.copyItem(at: source, to: url)
+                            copiedFile = true
                             if let rewrittenData {
                                 try rewrittenData.write(to: url, options: .atomic)
                             }
                             try? manager.setAttributes([.creationDate: Date()], ofItemAtPath: url.path)
                         } catch {
-                            try? manager.removeItem(at: url)
-                            if let destAssets { try? manager.removeItem(at: destAssets) }
+                            if copiedFile { try? manager.removeItem(at: url) }
+                            if copiedAssets, let destAssets { try? manager.removeItem(at: destAssets) }
                             throw error
                         }
                     } else {

@@ -103,7 +103,7 @@ final class InboxTests: XCTestCase {
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         try png.write(to: staging.appendingPathComponent("Guide.assets/image-01.png"))
         let source = staging.appendingPathComponent("Guide.md")
-        try Data("# Guide\n\n![Pic](Guide.assets/image-01.png)\n".utf8).write(to: source)
+        try Data("# Guide\n\n![Pic](Guide.assets/image-01.png)\n![Angle](<Guide.assets/image-01.png>)\n".utf8).write(to: source)
 
         try InboxIO.prepare(connection.inbox, connection: connection)
         _ = try await InboxIO.transfer(InboxEntry(source), to: connection.inbox, connection: connection)
@@ -117,6 +117,7 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(moved.lastPathComponent, "Guide (2).md")
         let movedText = try String(contentsOf: moved, encoding: .utf8)
         XCTAssertTrue(movedText.contains("![Pic](Guide%20%282%29.assets/image-01.png)"), movedText)
+        XCTAssertTrue(movedText.contains("![Angle](<Guide (2).assets/image-01.png>)"), movedText)
         XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("Guide (2).assets/image-01.png")), png)
         XCTAssertFalse(FileManager.default.fileExists(atPath: connection.inbox.appendingPathComponent("Guide.assets").path))
 
