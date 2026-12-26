@@ -75,7 +75,29 @@ enum InboxIO {
         }.value
     }
 
-    // A nil destination is an explicit, confirmed deletion. Only single files are eligible.
+    static func assetsDirectory(for file: URL) -> URL? {
+        guard file.pathExtension.lowercased() == "md" else { return nil }
+        let stem = file.deletingPathExtension().lastPathComponent
+        guard !stem.isEmpty else { return nil }
+        return file.deletingLastPathComponent().appendingPathComponent("\(stem).assets", isDirectory: true)
+    }
+
+    private static func existingAssetsDirectory(for file: URL, in root: URL?) throws -> URL? {
+        guard let candidate = assetsDirectory(for: file),
+              FileManager.default.fileExists(atPath: candidate.path) else { return nil }
+        let values = try candidate.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else { return nil }
+        if let root { try CloudPaths.rejectLinks(candidate, under: root) }
+        return candidate
+    }
+
+    private static func encodePathComponent(_ component: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return component.addingPercentEncoding(withAllowedCharacters: allowed) ?? component
+    }
+
+    // A nil destination is an explicit, confirmed deletion. Only single files (with optional sibling .assets) are eligible.
     @discardableResult
     static func transfer(_ entry: InboxEntry, to directory: URL?, copy: Bool = false,
                          connection: CloudConnection? = nil) async throws -> URL? {
@@ -100,9 +122,24 @@ enum InboxIO {
                             .ubiquitousItemHasUnresolvedConflicts ?? false) else {
                         throw CloudFailure.message("The file changed. Refresh Inbox and try again.")
                     }
+                    let sourceRoot = entry.account != nil ? connection?.inbox : nil
+                    let sourceAssets = try existingAssetsDirectory(for: source, in: sourceRoot)
                     guard let target else {
                         guard !copy else { throw CloudFailure.unsafe }
-                        try manager.removeItem(at: source)
+                        if let sourceAssets {
+                            let stagedAssets = sourceAssets.deletingLastPathComponent()
+                                .appendingPathComponent(".\(sourceAssets.lastPathComponent).deleting-\(UUID().uuidString)", isDirectory: true)
+                            try manager.moveItem(at: sourceAssets, to: stagedAssets)
+                            do {
+                                try manager.removeItem(at: source)
+                            } catch {
+                                try? manager.moveItem(at: stagedAssets, to: sourceAssets)
+                                throw error
+                            }
+                            try manager.removeItem(at: stagedAssets)
+                        } else {
+                            try manager.removeItem(at: source)
+                        }
                         return nil
                     }
                     if let connection, target.pathComponents.starts(with: connection.root.pathComponents) {
@@ -115,18 +152,73 @@ enum InboxIO {
                     let original = target.appendingPathComponent(entry.name)
                     var url = original
                     var suffix = 2
-                    while manager.fileExists(atPath: url.path) {
+                    while manager.fileExists(atPath: url.path)
+                            || (sourceAssets != nil && assetsDirectory(for: url).map { manager.fileExists(atPath: $0.path) } == true) {
                         let ext = original.pathExtension
                         let name = original.deletingPathExtension().lastPathComponent + " (\(suffix))"
                         url = target.appendingPathComponent(ext.isEmpty ? name : name + "." + ext)
                         suffix += 1
                     }
-                    if copy {
-                        try manager.copyItem(at: source, to: url)
-                        try? manager.setAttributes([.creationDate: Date()], ofItemAtPath: url.path)
+                    let destAssets = sourceAssets != nil ? assetsDirectory(for: url) : nil
+                    let rewrittenData: Data?
+                    if let sourceAssets, let destAssets,
+                       sourceAssets.lastPathComponent != destAssets.lastPathComponent {
+                        let text = try String(contentsOf: source, encoding: .utf8)
+                        let oldRaw = sourceAssets.lastPathComponent
+                        let newRaw = destAssets.lastPathComponent
+                        let oldEncoded = encodePathComponent(oldRaw)
+                        let newEncoded = encodePathComponent(newRaw)
+                        var updated = text.replacingOccurrences(of: "(\(oldEncoded)/", with: "(\(newEncoded)/")
+                        updated = updated.replacingOccurrences(of: "(<\(oldRaw)/", with: "(<\(newRaw)/")
+                        if oldEncoded != oldRaw {
+                            updated = updated.replacingOccurrences(of: "(<\(oldEncoded)/", with: "(<\(newEncoded)/")
+                        }
+                        rewrittenData = updated == text ? nil : Data(updated.utf8)
                     } else {
-                        try manager.moveItem(at: source, to: url)
-                        coordinator.item(at: source, didMoveTo: url)
+                        rewrittenData = nil
+                    }
+                    if copy {
+                        var copiedAssets = false
+                        var copiedFile = false
+                        do {
+                            if let sourceAssets, let destAssets {
+                                try manager.copyItem(at: sourceAssets, to: destAssets)
+                                copiedAssets = true
+                            }
+                            try manager.copyItem(at: source, to: url)
+                            copiedFile = true
+                            if let rewrittenData {
+                                try rewrittenData.write(to: url, options: .atomic)
+                            }
+                            try? manager.setAttributes([.creationDate: Date()], ofItemAtPath: url.path)
+                        } catch {
+                            if copiedFile { try? manager.removeItem(at: url) }
+                            if copiedAssets, let destAssets { try? manager.removeItem(at: destAssets) }
+                            throw error
+                        }
+                    } else {
+                        if let sourceAssets, let destAssets {
+                            try manager.moveItem(at: sourceAssets, to: destAssets)
+                            coordinator.item(at: sourceAssets, didMoveTo: destAssets)
+                        }
+                        do {
+                            try manager.moveItem(at: source, to: url)
+                            coordinator.item(at: source, didMoveTo: url)
+                            if let rewrittenData {
+                                try rewrittenData.write(to: url, options: .atomic)
+                            }
+                        } catch {
+                            if manager.fileExists(atPath: url.path), !manager.fileExists(atPath: source.path) {
+                                try? manager.moveItem(at: url, to: source)
+                                coordinator.item(at: url, didMoveTo: source)
+                            }
+                            if let sourceAssets, let destAssets,
+                               manager.fileExists(atPath: destAssets.path), !manager.fileExists(atPath: sourceAssets.path) {
+                                try? manager.moveItem(at: destAssets, to: sourceAssets)
+                                coordinator.item(at: destAssets, didMoveTo: sourceAssets)
+                            }
+                            throw error
+                        }
                     }
                     return url
                 }

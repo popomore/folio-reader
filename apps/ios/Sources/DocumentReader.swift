@@ -68,12 +68,12 @@ struct DocumentReader: View {
                 }
             }
             .sheet(item: $webImport) { request in
-                WebArticleImportView(source: request.source) { content in
+                WebArticleImportView(source: request.source) { content, images in
                     let session = selection.session(storage: library.storage)
                     guard !session.hasChanges, !session.recovered, !session.editing, !session.saving else {
                         throw CoreError(message: "Save or discard your draft before importing the article.")
                     }
-                    try library.saveWebArticle(content, for: request.file, original: request.original)
+                    try library.saveWebArticle(content, images: images, for: request.file, original: request.original)
                 }
             }
     }

@@ -14,7 +14,7 @@ struct RecentFile: Codable, Hashable, Identifiable {
 
 struct LibraryLooseFile: Codable, Hashable, Identifiable {
     let folderID: UUID
-    let path: String
+    var path: String
     var webURL: URL?
     var clipState: String?
     var clipError: String?
@@ -27,6 +27,13 @@ struct LibraryLooseFile: Codable, Hashable, Identifiable {
 
 @MainActor @Observable
 final class LibraryStore {
+    struct PathRename: Equatable {
+        let id = UUID()
+        let folderID: UUID
+        let oldPath: String
+        let newPath: String
+    }
+
     private struct State: Codable {
         var folders: [SavedFolder] = []
         var recent: [RecentFile] = []
@@ -36,11 +43,19 @@ final class LibraryStore {
 
     private var state = State()
     @ObservationIgnored private var receiveTask: Task<ReceivedFiles?, Error>?
+    @ObservationIgnored var isProtected: (@MainActor (UUID, String) -> Bool)?
     private var clipping = false
     let documents: URL
     let storage: URL
     var error: String?
     var busy = false
+    private(set) var pendingRenames: [PathRename] = []
+
+    func consumePendingRenames() -> [PathRename] {
+        let items = pendingRenames
+        pendingRenames.removeAll()
+        return items
+    }
     var folders: [SavedFolder] { state.folders }
     var listedFolders: [SavedFolder] { folders.filter { !(state.hidden ?? []).contains($0.id) } }
     var looseFiles: [LibraryLooseFile] { state.loose ?? [] }
@@ -244,10 +259,21 @@ final class LibraryStore {
         Task { await processWebClips() }
     }
 
-    func processWebClips(fetch: (URL) async throws -> String = WebArticleImporter.fetch) async {
+    func processWebClips() async {
+        await processWebClipsWithImages(fetch: WebArticleImporter.fetchWithImages)
+    }
+
+    func processWebClips(fetch: (URL) async throws -> String) async {
+        await processWebClipsWithImages { url in
+            (try await fetch(url), [])
+        }
+    }
+
+    func processWebClipsWithImages(fetch: (URL) async throws -> (markdown: String, images: [WebArticleImporter.DownloadedImage])) async {
         guard !clipping else { return }
         clipping = true
         defer { clipping = false }
+        let drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
         while !Task.isCancelled, let file = looseFiles.first(where: { $0.webURL != nil && ["pending", "fetching"].contains($0.clipState ?? "") }) {
             guard let index = state.loose?.firstIndex(where: { $0.id == file.id }) else { return }
             guard let folder = folders.first(where: { $0.id == file.folderID }), let url = file.webURL else {
@@ -265,8 +291,29 @@ final class LibraryStore {
                 guard before == Data("# Shared Link\n\n<\(url.absoluteString)>\n".utf8) else {
                     throw CoreError(message: "This saved file was edited. Import the link again to keep both versions.")
                 }
-                let content = try await fetch(url)
-                try saveWebArticle(content, for: file, original: before)
+                let draftKey = "\(file.folderID)/\(file.path)"
+                if isProtected?(file.folderID, file.path) == true {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
+                if try await drafts.read(draftKey) != nil {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
+                let (content, images) = try await fetch(url)
+                try Task.checkCancellation()
+                if isProtected?(file.folderID, file.path) == true {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
+                if try await drafts.read(draftKey) != nil {
+                    throw CoreError(message: "Save or discard your draft before importing the article.")
+                }
+                try saveWebArticle(content, images: images, for: file, original: before)
+            } catch is CancellationError {
+                if let current = state.loose?.firstIndex(where: { $0.id == file.id }),
+                   state.loose?[current].clipState == "fetching" {
+                    state.loose?[current].clipState = "pending"
+                }
+                persist()
+                return
             } catch {
                 if let current = state.loose?.firstIndex(where: { $0.id == file.id }) {
                     state.loose?[current].clipState = (error as? WebArticleImporter.Failure) == .verificationRequired ? "verification" : "failed"
@@ -290,37 +337,188 @@ final class LibraryStore {
         return original
     }
 
-    func saveWebArticle(_ content: String, for file: LibraryLooseFile, original: Data) throws {
+    static func isDefaultSharedLinkPlaceholder(_ filename: String) -> Bool {
+        if filename == "Shared Link.md" { return true }
+        let prefix = "Shared Link "
+        let suffix = ".md"
+        guard filename.hasPrefix(prefix), filename.hasSuffix(suffix) else { return false }
+        let middle = filename.dropFirst(prefix.count).dropLast(suffix.count)
+        guard !middle.isEmpty, middle.allSatisfy(\.isASCII), middle.allSatisfy(\.isNumber),
+              let number = Int(middle), number >= 2, String(number) == middle else { return false }
+        return true
+    }
+
+    @discardableResult
+    func saveWebArticle(_ content: String, images: [WebArticleImporter.DownloadedImage] = [],
+                        for file: LibraryLooseFile, original: Data) throws -> LibraryLooseFile {
         guard content.utf8.count <= WebArticleImporter.maximumBytes,
               let index = state.loose?.firstIndex(where: { $0.id == file.id }),
-              let folder = folders.first(where: { $0.id == file.folderID }) else { throw CloudFailure.stale }
+              let folder = folders.first(where: { $0.id == file.folderID }),
+              let url = file.webURL else { throw CloudFailure.stale }
         guard try webImportOriginal(file) == original else {
             throw CoreError(message: "This saved link was edited. The edited file was kept.")
         }
         let access = try FolderAccess(folder: folder)
         defer { withExtendedLifetime(access) {} }
         let target = try CloudPaths.contained(access.root.appendingPathComponent(file.path), in: access.root)
+        let parsedTitle = WebArticleImporter.parsePreview(markdown: content, source: url).title
+        let parent = target.deletingLastPathComponent()
+        let manager = FileManager.default
+        let shouldRename = Self.isDefaultSharedLinkPlaceholder(target.lastPathComponent)
+        let baseStem = shouldRename ? WebArticleImporter.articleStem(for: parsedTitle) : target.deletingPathExtension().lastPathComponent
+
+        var writtenTarget = target
+        var writtenAssetsURL: URL?
+        var writtenData = Data()
         let before = state
-        let data = Data(content.utf8)
         try WorkspaceIO.coordinated(at: target, writing: true) { coordinated in
             let actual = try CloudPaths.contained(coordinated, in: access.root)
             guard try Data(contentsOf: actual) == original else {
                 throw CoreError(message: "This saved link was edited. The edited file was kept.")
             }
-            try data.write(to: actual, options: [.atomic, .completeFileProtectionUnlessOpen])
+            if shouldRename {
+                var suffix = 1
+                while true {
+                    let candidateStem = suffix == 1 ? baseStem : "\(baseStem) \(suffix)"
+                    let candidateFile = try CloudPaths.contained(parent.appendingPathComponent("\(candidateStem).md"), in: access.root)
+                    let assetsName = "\(candidateStem).assets"
+                    let candidateAssets = images.isEmpty ? nil : try CloudPaths.contained(parent.appendingPathComponent(assetsName, isDirectory: true), in: access.root)
+                    let materialized = images.isEmpty ? content : WebArticleImporter.materializeMarkdown(content, assetsDirectoryName: assetsName)
+                    let candidateData = Data(materialized.utf8)
+                    guard candidateData.count <= WebArticleImporter.maximumBytes else {
+                        throw CoreError(message: "This article exceeds the 4 MiB import limit.")
+                    }
+                    if let candidateAssets {
+                        do {
+                            try manager.createDirectory(at: candidateAssets, withIntermediateDirectories: false)
+                        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileWriteFileExists.rawValue {
+                            suffix += 1
+                            continue
+                        }
+                    }
+                    do {
+                        try candidateData.write(to: candidateFile, options: [.withoutOverwriting, .completeFileProtectionUnlessOpen])
+                    } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileWriteFileExists.rawValue {
+                        if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
+                        suffix += 1
+                        continue
+                    } catch {
+                        if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
+                        throw error
+                    }
+                    do {
+                        if let candidateAssets {
+                            for image in images {
+                                guard ShareInbox.name(image.filename) == image.filename else {
+                                    throw CoreError(message: "A downloaded article image could not be saved.")
+                                }
+                                try image.data.write(to: candidateAssets.appendingPathComponent(image.filename),
+                                                     options: [.atomic, .completeFileProtectionUnlessOpen])
+                            }
+                        }
+                        if candidateFile.standardizedFileURL.path != actual.standardizedFileURL.path {
+                            try manager.removeItem(at: actual)
+                        }
+                    } catch {
+                        if candidateFile.standardizedFileURL.path != actual.standardizedFileURL.path {
+                            try? manager.removeItem(at: candidateFile)
+                        }
+                        if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
+                        throw error
+                    }
+                    writtenTarget = candidateFile
+                    writtenAssetsURL = candidateAssets
+                    writtenData = candidateData
+                    break
+                }
+            } else {
+                let assetsName = "\(baseStem).assets"
+                let candidateAssets = images.isEmpty ? nil : try CloudPaths.contained(parent.appendingPathComponent(assetsName, isDirectory: true), in: access.root)
+                let materialized = images.isEmpty ? content : WebArticleImporter.materializeMarkdown(content, assetsDirectoryName: assetsName)
+                let candidateData = Data(materialized.utf8)
+                guard candidateData.count <= WebArticleImporter.maximumBytes else {
+                    throw CoreError(message: "This article exceeds the 4 MiB import limit.")
+                }
+                if let candidateAssets {
+                    try manager.createDirectory(at: candidateAssets, withIntermediateDirectories: false)
+                    do {
+                        for image in images {
+                            guard ShareInbox.name(image.filename) == image.filename else {
+                                throw CoreError(message: "A downloaded article image could not be saved.")
+                            }
+                            try image.data.write(to: candidateAssets.appendingPathComponent(image.filename),
+                                                 options: [.atomic, .completeFileProtectionUnlessOpen])
+                        }
+                    } catch {
+                        try? manager.removeItem(at: candidateAssets)
+                        throw error
+                    }
+                }
+                do {
+                    try candidateData.write(to: actual, options: [.atomic, .completeFileProtectionUnlessOpen])
+                } catch {
+                    if let candidateAssets { try? manager.removeItem(at: candidateAssets) }
+                    throw error
+                }
+                writtenTarget = actual
+                writtenAssetsURL = candidateAssets
+                writtenData = candidateData
+            }
         }
-        state.loose?[index].title = content.components(separatedBy: "\n").first.map { String($0.drop(while: { $0 == "#" || $0 == " " })) }
+        let renamed = writtenTarget.standardizedFileURL.path != target.standardizedFileURL.path
+        let newRelativePath = try CloudPaths.relative(writtenTarget, in: access.root)
+        state.loose?[index].path = newRelativePath
+        state.loose?[index].title = parsedTitle
         state.loose?[index].clipState = "saved"
         state.loose?[index].clipError = nil
+        for recentIndex in state.recent.indices
+            where state.recent[recentIndex].folderID == file.folderID && state.recent[recentIndex].path == file.path {
+            let old = state.recent[recentIndex]
+            state.recent[recentIndex] = RecentFile(folderID: old.folderID, path: newRelativePath, opened: old.opened,
+                                                   cloud: old.cloud, account: old.account)
+        }
         do { try saveState() }
         catch {
             state = before
             try? WorkspaceIO.coordinated(at: target, writing: true) { coordinated in
                 let actual = try CloudPaths.contained(coordinated, in: access.root)
-                if (try? Data(contentsOf: actual)) == data { try original.write(to: actual, options: .atomic) }
+                var removedGeneratedArticle = false
+                if renamed {
+                    var placeholderPresent = manager.fileExists(atPath: actual.path)
+                    if !placeholderPresent {
+                        do {
+                            try original.write(to: actual, options: [.withoutOverwriting])
+                            placeholderPresent = true
+                        } catch {
+                            placeholderPresent = false
+                        }
+                    }
+                    if placeholderPresent, (try? Data(contentsOf: writtenTarget)) == writtenData {
+                        do {
+                            try manager.removeItem(at: writtenTarget)
+                            removedGeneratedArticle = true
+                        } catch {
+                            removedGeneratedArticle = false
+                        }
+                    }
+                } else if (try? Data(contentsOf: actual)) == writtenData {
+                    do {
+                        try original.write(to: actual, options: .atomic)
+                        removedGeneratedArticle = true
+                    } catch {
+                        removedGeneratedArticle = false
+                    }
+                }
+                if removedGeneratedArticle, let writtenAssetsURL {
+                    try? manager.removeItem(at: writtenAssetsURL)
+                }
             }
             throw error
         }
+        if renamed {
+            pendingRenames.append(PathRename(folderID: file.folderID, oldPath: file.path, newPath: newRelativePath))
+        }
+        return state.loose?[index] ?? file
     }
 
     private func persist() {

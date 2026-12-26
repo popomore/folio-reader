@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { importWebArticle } from "./web-import-core.js";
+import { importWebArticle, sanitizeMarkdown } from "./web-import-core.js";
 
 test("extracts article metadata, rich Markdown, and safe offline links", async () => {
   const html = `<!doctype html>
@@ -41,9 +41,13 @@ test("extracts article metadata, rich Markdown, and safe offline links", async (
   assert.ok(markdown.includes("Author: Jane Doe · 2026-05-04\n\n"), markdown);
   assert.ok(markdown.includes("## Details"), markdown);
   assert.ok(markdown.includes("[next post](<https://example.org/related>)"), markdown);
-  assert.ok(markdown.includes("[Architecture](<https://example.org/diagram.png>)"), markdown);
-  assert.ok(markdown.includes("[Full view](<https://example.org/full>)"), markdown);
-  assert.ok(!markdown.includes("!["), "Remote images must be converted to links for offline CSP");
+  assert.ok(markdown.includes("![Architecture](<https://example.org/diagram.png>)"), markdown);
+  assert.ok(
+    markdown.includes(
+      "[![Full view](<https://example.org/thumb.png>)](<https://example.org/full>)",
+    ),
+    markdown,
+  );
   assert.ok(!markdown.includes("javascript:"), markdown);
   assert.ok(!markdown.includes("ATTACK"), markdown);
   assert.ok(markdown.includes("| Metric | Value |"), markdown);
@@ -107,7 +111,7 @@ test("preserves literal markdown inside blockquoted fenced code blocks and label
   assert.ok(markdown.includes("\n\nAuthor: Jane Doe\n\n"), markdown);
   assert.ok(markdown.includes("> ![literal](https://example.org/image.png)"), markdown);
   assert.ok(markdown.includes("> [unsafe](javascript:alert(1))"), markdown);
-  assert.ok(markdown.includes("[Real](<https://example.org/outside.png>)"), markdown);
+  assert.ok(markdown.includes("![Real](<https://example.org/outside.png>)"), markdown);
 });
 
 test("escapes markdown syntax in article titles and drops unsafe image protocols", async () => {
@@ -121,5 +125,28 @@ test("escapes markdown syntax in article titles and drops unsafe image protocols
 
   assert.ok(markdown.startsWith("# Hello \\<script\\> \\*World\\*\n\n"), markdown);
   assert.ok(!markdown.includes("data:image/png"), markdown);
-  assert.ok(markdown.includes("[Image](<https://example.invalid/photo.jpg>)"), markdown);
+  assert.ok(markdown.includes("![Image](<https://example.invalid/photo.jpg>)"), markdown);
+});
+
+test("preserves lazy-loaded WeChat data-src images in extracted markdown", async () => {
+  const html = `<article><h1>WeChat Visual Guide</h1><div id="js_content"><p>First paragraph introducing the architecture and offline image handling clearly for readers.</p><p><img data-src="https://mmbiz.qpic.cn/mmbiz_jpg/abc123/640?wx_fmt=jpeg" alt="Chart" /></p><p>Second paragraph explaining the chart above in detail for offline reference.</p></div></article>`;
+
+  const markdown = await importWebArticle(html, "https://mp.weixin.qq.com/s/visual-guide");
+
+  assert.ok(
+    markdown.includes("![Chart](<https://mmbiz.qpic.cn/mmbiz_jpg/abc123/640?wx_fmt=jpeg>)"),
+    markdown,
+  );
+});
+
+test("preserves safe images inside mixed prose-and-image links while falling back on unsafe URLs", () => {
+  const input =
+    "[Read ![Badge](/badge.png) guide](https://example.org/docs) and [See ![Unsafe](javascript:alert(1)) note](https://example.org/safe).";
+
+  const markdown = sanitizeMarkdown(input, "https://example.org/post");
+
+  assert.equal(
+    markdown,
+    "[Read ![Badge](<https://example.org/badge.png>) guide](<https://example.org/docs>) and [See Unsafe note](<https://example.org/safe>).",
+  );
 });

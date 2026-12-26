@@ -89,9 +89,13 @@ final class LibraryRevisionTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: state).write(to: store.storage.appendingPathComponent("library.json"))
         let restored = LibraryStore(base: base.appendingPathComponent("App"))
         await restored.processWebClips { _ in article }
-        XCTAssertEqual(restored.looseFiles.first?.clipState, "saved")
-        XCTAssertEqual(restored.looseFiles.first?.name, "Article Title")
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), article)
+        let savedEntry = try XCTUnwrap(restored.looseFiles.first)
+        XCTAssertEqual(savedEntry.clipState, "saved")
+        XCTAssertEqual(savedEntry.name, "Article Title")
+        XCTAssertTrue(savedEntry.path.hasSuffix("/Article Title.md"), savedEntry.path)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let renamedFile = try FolderAccess(folder: received.folder).root.appendingPathComponent(savedEntry.path)
+        XCTAssertEqual(try String(contentsOf: renamedFile, encoding: .utf8), article)
         XCTAssertTrue(try inbox.pending().isEmpty)
     }
 
@@ -192,11 +196,25 @@ final class LibraryRevisionTests: XCTestCase {
         XCTAssertThrowsError(try store.saveWebArticle(article, for: entry, original: original))
         XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "My notes while the page was open.")
         try Data(placeholder.utf8).write(to: target)
-        try store.saveWebArticle(article, for: entry, original: store.webImportOriginal(entry))
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01])
+        let articleWithImage = "# Visible Article\n\nSource: <https://mp.weixin.qq.com/s/example>\n\n![Photo](__FOLIO_ASSETS__/image-01.png)\n\nSaved article body.\n"
+        let updated = try store.saveWebArticle(articleWithImage, images: [.init(filename: "image-01.png", data: png)],
+                                               for: entry, original: store.webImportOriginal(entry))
+        XCTAssertTrue(updated.path.hasSuffix("/Visible Article.md"), updated.path)
+        let renames = store.consumePendingRenames()
+        XCTAssertEqual(renames.count, 1)
+        XCTAssertEqual(renames.first?.oldPath, entry.path)
+        XCTAssertEqual(renames.first?.newPath, updated.path)
         let restored = LibraryStore(base: base.appendingPathComponent("App"))
         XCTAssertEqual(restored.looseFiles.first?.clipState, "saved")
         XCTAssertEqual(restored.looseFiles.first?.name, "Visible Article")
-        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), article)
+        XCTAssertEqual(restored.looseFiles.first?.path, updated.path)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path), "Shared Link.md must be renamed to the article title.")
+        let renamedURL = try FolderAccess(folder: folder).root.appendingPathComponent(updated.path)
+        let savedText = try String(contentsOf: renamedURL, encoding: .utf8)
+        XCTAssertTrue(savedText.contains("![Photo](Visible%20Article.assets/image-01.png)"), savedText)
+        let assetURL = renamedURL.deletingLastPathComponent().appendingPathComponent("Visible Article.assets/image-01.png")
+        XCTAssertEqual(try Data(contentsOf: assetURL), png)
     }
 
     func testUserOpenedPageExportsRenderedContentThroughTheInertParser() async throws {
@@ -373,5 +391,57 @@ final class LibraryRevisionTests: XCTestCase {
         }
         XCTAssertEqual(requests, ["b", "a"])
         XCTAssertTrue(store.looseFiles.allSatisfy { $0.clipState == "saved" })
+    }
+
+    func testBackgroundWebImportDefersWhenPlaceholderHasProtectedDraft() async throws {
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        let placeholder = "# Shared Link\n\n<https://example.invalid/protected>\n"
+        try stage.text(placeholder, name: "Shared Link.md")
+        try inbox.commit(stage)
+        _ = try await store.receiveShares(in: inbox)
+        let entry = try XCTUnwrap(store.looseFiles.first)
+        let folder = try XCTUnwrap(store.folders.first)
+        let target = try FolderAccess(folder: folder).root.appendingPathComponent(entry.path)
+        store.isProtected = { folderID, path in
+            folderID == entry.folderID && path == entry.path
+        }
+
+        await store.processWebClips { _ in
+            "# Downloaded Article\n\nSource: <https://example.invalid/protected>\n\nBody.\n"
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path), "Protected placeholder must not be renamed or deleted.")
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), placeholder)
+        XCTAssertEqual(store.looseFiles.first?.path, entry.path)
+        XCTAssertEqual(store.looseFiles.first?.clipState, "failed")
+        XCTAssertTrue(store.pendingRenames.isEmpty)
+    }
+
+    func testMultipleSharedLinksInSingleStageAllRenameToArticleTitles() async throws {
+        XCTAssertTrue(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link.md"))
+        XCTAssertTrue(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 2.md"))
+        XCTAssertTrue(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 12.md"))
+        XCTAssertFalse(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 1.md"))
+        XCTAssertFalse(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link 02.md"))
+        XCTAssertFalse(LibraryStore.isDefaultSharedLinkPlaceholder("Shared Link Notes.md"))
+
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try stage.text("# Shared Link\n\n<https://example.invalid/one>\n", name: "Shared Link.md")
+        try stage.text("# Shared Link\n\n<https://example.invalid/two>\n", name: "Shared Link.md")
+        try inbox.commit(stage)
+        _ = try await store.receiveShares(in: inbox)
+
+        await store.processWebClips { url in
+            let title = url.lastPathComponent == "one" ? "First Article" : "Second Article"
+            return "# \(title)\n\nSource: <\(url.absoluteString)>\n\nBody.\n"
+        }
+
+        let filenames = Set(store.looseFiles.map { URL(fileURLWithPath: $0.path).lastPathComponent })
+        XCTAssertEqual(filenames, ["First Article.md", "Second Article.md"])
+        XCTAssertEqual(store.consumePendingRenames().count, 2)
     }
 }

@@ -114,6 +114,31 @@ struct LibraryNavigation {
         routes.removeAll { if case .file = $0 { true } else { false } }
         if compact, let selected { routes.append(.file(selected)) }
     }
+
+    @MainActor func hasProtectedDraft(folderID: UUID, path: String) -> Bool {
+        if let current = selected, current.folder.id == folderID, current.path == path, current.hasProtectedDraft {
+            return true
+        }
+        return routes.contains { route in
+            if case .file(let file) = route, file.folder.id == folderID, file.path == path, file.hasProtectedDraft {
+                return true
+            }
+            return false
+        }
+    }
+
+    @MainActor mutating func replacePath(folderID: UUID, oldPath: String, newPath: String) {
+        if let current = selected, current.folder.id == folderID, current.path == oldPath, !current.hasProtectedDraft {
+            selected = FileSelection(folder: current.folder, path: newPath, fragment: current.fragment,
+                                     cloudItem: current.cloudItem, position: current.position, readOnly: current.readOnly)
+        }
+        for index in routes.indices {
+            if case .file(let file) = routes[index], file.folder.id == folderID, file.path == oldPath, !file.hasProtectedDraft {
+                routes[index] = .file(FileSelection(folder: file.folder, path: newPath, fragment: file.fragment,
+                                                    cloudItem: file.cloudItem, position: file.position, readOnly: file.readOnly))
+            }
+        }
+    }
 }
 
 struct LibraryTabs {
@@ -136,5 +161,13 @@ struct LibraryTabs {
             update(&stack)
             self[destination] = stack
         }
+    }
+
+    @MainActor func hasProtectedDraft(folderID: UUID, path: String) -> Bool {
+        LibraryDestination.allCases.contains { self[$0].hasProtectedDraft(folderID: folderID, path: path) }
+    }
+
+    @MainActor mutating func replacePath(folderID: UUID, oldPath: String, newPath: String) {
+        updateEach { $0.replacePath(folderID: folderID, oldPath: oldPath, newPath: newPath) }
     }
 }

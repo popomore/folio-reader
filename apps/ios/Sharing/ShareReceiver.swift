@@ -11,14 +11,8 @@ enum ShareReceiver {
     }
 
     static func saveExtractedArticle(_ article: WebArticleImporter.ExtractedArticle, into stage: ShareInbox.Stage) throws {
-        var stem = article.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if stem.lowercased().hasSuffix(".md") {
-            stem = String(stem.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if stem.isEmpty { stem = "Saved Article" }
-        // Reserve 3 UTF-8 bytes for ".md" so Stage.target's 200-byte cap never trims the suffix.
-        let sanitized = ShareInbox.name(stem, maxBytes: 197)
-        try stage.text(article.markdown, name: "\(sanitized).md")
+        let stem = WebArticleImporter.articleStem(for: article.title)
+        try stage.markdownWithAssets(article.markdown, stem: stem, images: article.images)
     }
 
     static func receive(_ provider: NSItemProvider, into stage: ShareInbox.Stage) async throws {

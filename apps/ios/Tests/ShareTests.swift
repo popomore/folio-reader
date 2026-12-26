@@ -240,4 +240,96 @@ final class ShareTests: XCTestCase {
         }
         XCTAssertEqual(fetchCount, 0, "Verification-required links must not trigger a second background fetch.")
     }
+
+    func testLocalizeImagesDownloadsValidImagesFallsBackOnFailureAndStagesAssets() async throws {
+        let source = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/visual"))
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00])
+        let svg = Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8)
+        let markdown = """
+        # Visual Guide
+
+        Source: <https://mp.weixin.qq.com/s/visual>
+
+        Lead paragraph with ![Chart](<https://mmbiz.qpic.cn/chart?wx_fmt=png>) and ![Chart Again](<https://mmbiz.qpic.cn/chart?wx_fmt=png>).
+
+        Unsupported ![Vector](<https://example.invalid/icon.svg>) and broken [![Thumb](<https://example.invalid/missing.jpg>)](<https://example.invalid/full>).
+
+        ```md
+        ![Literal](<https://example.invalid/fenced.png>)
+        ```
+
+        Inline `![Code](<https://example.invalid/inline.png>)`.
+        """
+
+        let (localized, images) = await WebArticleImporter.localizeImages(in: markdown, referer: source) { url, referer, _ in
+            XCTAssertEqual(referer, source)
+            if url.absoluteString == "https://mmbiz.qpic.cn/chart?wx_fmt=png" {
+                return (png, "image/png")
+            }
+            if url.absoluteString == "https://example.invalid/icon.svg" {
+                return (svg, "image/svg+xml")
+            }
+            return nil
+        }
+
+        XCTAssertEqual(images.count, 1)
+        XCTAssertEqual(images.first?.filename, "image-01.png")
+        XCTAssertEqual(images.first?.data, png)
+        XCTAssertTrue(localized.contains("![Chart](__FOLIO_ASSETS__/image-01.png)"), localized)
+        XCTAssertTrue(localized.contains("![Chart Again](__FOLIO_ASSETS__/image-01.png)"), localized)
+        XCTAssertTrue(localized.contains("[Vector](<https://example.invalid/icon.svg>)"), localized)
+        XCTAssertTrue(localized.contains("[Thumb](<https://example.invalid/full>)"), localized)
+        XCTAssertTrue(localized.contains("![Literal](<https://example.invalid/fenced.png>)"), localized)
+        XCTAssertTrue(localized.contains("`![Code](<https://example.invalid/inline.png>)`"), localized)
+
+        let article = WebArticleImporter.parsePreview(markdown: localized, source: source, images: images)
+        XCTAssertFalse(article.bodyPreview.contains("__FOLIO_ASSETS__"))
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let stage = try inbox.stage()
+        try ShareReceiver.saveExtractedArticle(article, into: stage)
+        try inbox.commit(stage)
+        let receipt = try XCTUnwrap(inbox.pending().first)
+        XCTAssertEqual(receipt.names, ["Visual Guide.md"])
+        let dir = inbox.files.appendingPathComponent(receipt.directory)
+        let savedMarkdown = try String(contentsOf: dir.appendingPathComponent("Visual Guide.md"), encoding: .utf8)
+        XCTAssertTrue(savedMarkdown.contains("![Chart](Visual%20Guide.assets/image-01.png)"), savedMarkdown)
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("Visual Guide.assets/image-01.png")), png)
+    }
+
+    func testImageImportSanitizesHiddenTitlesHeadersCookiesAndPreviewBrackets() async throws {
+        XCTAssertEqual(WebArticleImporter.articleStem(for: ".NET Guide"), "NET Guide")
+        XCTAssertEqual(WebArticleImporter.articleStem(for: "..."), "Saved Article")
+
+        let articleURL = try XCTUnwrap(URL(string: "https://mp.weixin.qq.com/s/secret?token=123#frag"))
+        XCTAssertEqual(WebArticleImporter.refererHeader(for: articleURL), "https://mp.weixin.qq.com/")
+
+        let privateCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: "example.org", .path: "/private", .name: "sid", .value: "secret", .secure: "TRUE"
+        ]))
+        let publicCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: ".example.org", .path: "/", .name: "pub", .value: "ok"
+        ]))
+        let expiredCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: "example.org", .path: "/", .name: "old", .value: "x", .expires: Date(timeIntervalSinceNow: -60)
+        ]))
+        let publicHTTPS = try XCTUnwrap(URL(string: "https://example.org/public/img.png"))
+        let privateHTTP = try XCTUnwrap(URL(string: "http://example.org/private/img.png"))
+        let privateHTTPS = try XCTUnwrap(URL(string: "https://example.org/private/img.png"))
+        XCTAssertEqual(WebArticleImporter.matchingCookies([privateCookie, publicCookie, expiredCookie], for: publicHTTPS).map(\.name), ["pub"])
+        XCTAssertEqual(WebArticleImporter.matchingCookies([privateCookie, publicCookie, expiredCookie], for: privateHTTP).map(\.name), ["pub"])
+        XCTAssertEqual(Set(WebArticleImporter.matchingCookies([privateCookie, publicCookie, expiredCookie], for: privateHTTPS).map(\.name)), ["pub", "sid"])
+
+        XCTAssertNil(WebArticleImporter.imageExtension(for: Data("<html>404</html>".utf8), mimeType: "image/png", url: publicHTTPS))
+
+        let mixedMarkdown = "# Bracket Test\n\nSource: <https://example.org/post>\n\n[Read ![Icon](<https://example.invalid/miss.png>) guide](<https://example.org/doc>)\n"
+        let (localized, images) = await WebArticleImporter.localizeImages(in: mixedMarkdown, referer: articleURL) { _, _, _ in nil }
+        XCTAssertTrue(images.isEmpty)
+        XCTAssertTrue(localized.contains("[Read Icon guide](<https://example.org/doc>)"), localized)
+
+        let previewArticle = WebArticleImporter.parsePreview(
+            markdown: "# Title\n\nSource: <https://example.org/p>\n\nSee ![Chart [A]](__FOLIO_ASSETS__/image-01.png) now.\n",
+            source: articleURL
+        )
+        XCTAssertEqual(previewArticle.bodyPreview, "See [Chart [A]] now.")
+    }
 }

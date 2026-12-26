@@ -472,7 +472,7 @@ struct ShareSheetView: View {
                         .padding(.vertical, 4)
                         .background(SharePalette.success.opacity(0.12), in: Capsule())
                     Spacer(minLength: 8)
-                    Text(lengthLabel(for: article.bodyPreview))
+                    Text(articleSummaryLabel(article))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(SharePalette.secondaryInk)
                 }
@@ -784,6 +784,14 @@ struct ShareSheetView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
+    }
+
+    private func articleSummaryLabel(_ article: WebArticleImporter.ExtractedArticle) -> String {
+        let length = lengthLabel(for: article.bodyPreview)
+        guard !article.images.isEmpty else { return length }
+        let count = article.images.count
+        let imageText = count == 1 ? "1 image" : "\(count) images"
+        return "\(imageText) · \(length)"
     }
 
     private func lengthLabel(for text: String) -> String {

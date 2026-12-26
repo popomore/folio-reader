@@ -50,7 +50,67 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        @Bindable var library = library
+        lifecycleContent
+            .onChange(of: cloud.retired) { previous, retired in
+                tabs.updateEach { $0.retireCloudItems(retired.subtracting(previous), protecting: cloud.protectedCopies) }
+            }
+            .onChange(of: cloud.account) { old, new in
+                cloudInbox.removeAll { $0.account != new }
+                if old != nil, old != new {
+                    tabs.updateEach { $0.retireCloudItems([], all: true, protecting: cloud.protectedCopies) }
+                }
+            }
+            .onChange(of: cloud.eviction) { _, event in
+                guard let event else { return }
+                evictCloudItem(event.item)
+            }
+            .onChange(of: cloud.review) { _, request in
+                guard let request, let item = cloud.item(request.item) else { return }
+                settings = false
+                perform { try await openCloud(item, localReview: true) }
+            }
+            .onChange(of: compactLayout) { _, next in
+                tabs.updateEach { $0.adapt(toCompact: next) }
+            }
+            .onChange(of: navigation.routes) { _, _ in
+                if compactLayout { navigation.synchronizeCompactSelection() }
+                if navigation.selected == nil { Task { await refreshInbox() } }
+            }
+    }
+
+    private var lifecycleContent: some View {
+        presentedContent
+            .onAppear {
+                library.isProtected = { folderID, path in
+                    tabs.hasProtectedDraft(folderID: folderID, path: path)
+                }
+            }
+            .onChange(of: library.pendingRenames) { _, _ in applyPendingRenames() }
+            .onOpenURL(perform: handleOpenURL)
+            .onContinueUserActivity(CloudEnvironment.activityType, perform: handleUserActivity)
+            .task(id: scenePhase) {
+                if scenePhase == .active {
+                    async let initial: Void = cloud.refresh()
+                    await receiveShares()
+                    await initial
+                    await refreshInbox()
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(30)) } catch { break }
+                        await cloud.refresh()
+                        await refreshInbox()
+                    }
+                } else { await cloud.flushPositions() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                Task { await receiveShares() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)) { _ in
+                cloud.accountChanged()
+                Task { await cloud.refresh(); await refreshInbox() }
+            }
+    }
+
+    private var contentLayout: some View {
         Group {
             if compactLayout {
                 TabView(selection: $tabs.destination) {
@@ -126,7 +186,11 @@ struct LibraryView: View {
                 .overlay(alignment: .bottom) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
         }
-        .fileImporter(isPresented: $showingPicker,
+    }
+
+    private var presentedContent: some View {
+        contentLayout
+            .fileImporter(isPresented: $showingPicker,
                       allowedContentTypes: pickerMode == .folder ? [.folder] : [.item],
                       allowsMultipleSelection: pickerMode == .files) { result in
             switch result {
@@ -192,80 +256,53 @@ struct LibraryView: View {
         .alert("Unable to Complete Action", isPresented: Binding(
             get: { library.error != nil }, set: { if !$0 { library.error = nil } }
         )) { Button("OK") { library.error = nil } } message: { Text(library.error ?? "") }
-        .onOpenURL { url in
-            if url.scheme?.lowercased() == "folio-reader" {
-                let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-                let verify = components?.queryItems?.contains { $0.name == "verify" && $0.value == "1" } == true
-                Task { await receiveShares(openImmediately: true, openWebImport: verify) }
-                return
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        if url.scheme?.lowercased() == "folio-reader" {
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let verify = components?.queryItems?.contains { $0.name == "verify" && $0.value == "1" } == true
+            Task { await receiveShares(openImmediately: true, openWebImport: verify) }
+            return
+        }
+        guard url.isFileURL else { return }
+        perform {
+            let folder = try await library.importFiles([url])
+            showImported(folder, count: 1)
+        }
+    }
+
+    private func handleUserActivity(_ activity: NSUserActivity) {
+        guard let continuation = CloudContinuation.read(activity) else { return }
+        perform {
+            await cloud.refresh()
+            guard let item = cloud.item(continuation.identity.id), item.identity == continuation.identity else { throw CloudFailure.stale }
+            if item.storage == .linked, let folder = continuation.folder {
+                try? await cloud.bind(item, to: folder)
             }
-            guard url.isFileURL else { return }
-            perform {
-                let folder = try await library.importFiles([url])
-                showImported(folder, count: 1)
+            if cloud.needsFolder(item) { pick(.folder, connecting: item, position: continuation.position) }
+            else { try await openCloud(item, position: continuation.position) }
+        }
+    }
+
+    private func applyPendingRenames() {
+        let renames = library.consumePendingRenames()
+        guard !renames.isEmpty else { return }
+        for rename in renames {
+            tabs.replacePath(folderID: rename.folderID, oldPath: rename.oldPath, newPath: rename.newPath)
+        }
+        Task { await refreshInbox() }
+    }
+
+    private func evictCloudItem(_ itemID: UUID) {
+        tabs.updateEach { stack in
+            if let selected = stack.selected, selected.readOnly, selected.sharedItem?.id == itemID, !selected.hasProtectedDraft {
+                stack.selected = nil
             }
-        }
-        .onContinueUserActivity(CloudEnvironment.activityType) { activity in
-            guard let continuation = CloudContinuation.read(activity) else { return }
-            perform {
-                await cloud.refresh()
-                guard let item = cloud.item(continuation.identity.id), item.identity == continuation.identity else { throw CloudFailure.stale }
-                if item.storage == .linked, let folder = continuation.folder {
-                    try? await cloud.bind(item, to: folder)
-                }
-                if cloud.needsFolder(item) { pick(.folder, connecting: item, position: continuation.position) }
-                else { try await openCloud(item, position: continuation.position) }
+            stack.routes.removeAll { route in
+                guard case .file(let file) = route else { return false }
+                return file.readOnly && file.sharedItem?.id == itemID && !file.hasProtectedDraft
             }
-        }
-        .task(id: scenePhase) {
-            if scenePhase == .active {
-                async let initial: Void = cloud.refresh()
-                await receiveShares()
-                await initial
-                await refreshInbox()
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(30)) } catch { break }
-                    await cloud.refresh()
-                    await refreshInbox()
-                }
-            } else { await cloud.flushPositions() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            Task { await receiveShares() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)) { _ in
-            cloud.accountChanged()
-            Task { await cloud.refresh(); await refreshInbox() }
-        }
-        .onChange(of: cloud.retired) { previous, retired in
-            tabs.updateEach { $0.retireCloudItems(retired.subtracting(previous), protecting: cloud.protectedCopies) }
-        }
-        .onChange(of: cloud.account) { old, new in
-            cloudInbox.removeAll { $0.account != new }
-            if old != nil, old != new {
-                tabs.updateEach { $0.retireCloudItems([], all: true, protecting: cloud.protectedCopies) }
-            }
-        }
-        .onChange(of: cloud.eviction) { _, event in
-            guard let event else { return }
-            tabs.updateEach { stack in
-                if let selected = stack.selected, selected.readOnly, selected.sharedItem?.id == event.item, !selected.hasProtectedDraft {
-                    stack.selected = nil
-                }
-                stack.routes.removeAll { if case .file(let file) = $0 { file.readOnly && file.sharedItem?.id == event.item && !file.hasProtectedDraft } else { false } }
-            }
-        }
-        .onChange(of: cloud.review) { _, request in
-            guard let request, let item = cloud.item(request.item) else { return }
-            settings = false
-            perform { try await openCloud(item, localReview: true) }
-        }
-        .onChange(of: compactLayout) { _, next in
-            tabs.updateEach { $0.adapt(toCompact: next) }
-        }
-        .onChange(of: navigation.routes) { _, _ in
-            if compactLayout { navigation.synchronizeCompactSelection() }
-            if navigation.selected == nil { Task { await refreshInbox() } }
         }
     }
 
