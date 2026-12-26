@@ -2,171 +2,92 @@ import type { ProductCopy } from "../site-kit/types";
 
 export const messages = {
   copy: {
-    title: "Folio: view files from your agent",
+    title: "Folio | A local file reader for Mac",
     description:
-      "A macOS file viewer for documents, code, tables, diagrams, and media. Open local files in a quick preview or a workspace with tabs and split panes.",
-    eyebrow: "File viewer for macOS",
-    headline: ["View files", "from your agent"],
-    intro:
-      "Preview local documents, code, tables, diagrams, and media. Use the folio command to open a quick preview, then press Esc to close it.",
+      "Read Markdown, PDFs, code, and tables side by side on your Mac. Open a folder, edit text in place, or preview files from Finder and the terminal.",
+    headline: ["Your files, ", "side by side."],
+    intro: [
+      "Folio opens Markdown, PDFs, code, and tables on your Mac. ",
+      "Compare project files or preview your agent’s latest work.",
+    ],
+    workspace: "Workspace",
+    split: "Split view",
     imageAlt:
-      "Folio quick-preview window displaying Result.md as a Markdown document with a table.",
-    imageCaption: "Quick preview of Result.md.",
-    highlights: [
-      {
-        title: "Local files",
-        description: "Open files and folders without importing them into a library.",
-      },
-      {
-        title: "Tabs and split panes",
-        description: "Keep multiple files open and compare them side by side.",
-      },
-      {
-        title: "Text editing",
-        description: "Edit supported UTF-8 files in source mode.",
-      },
+      "Folio showing Welcome.md and Reading List.md in separate panes beside the Field Notes folder.",
+    splitCaption: "Keep a reference open while you edit your notes in the other pane.",
+    reading: "Reading view",
+    readingAlt:
+      "Welcome.md in a single reading pane with folders on the left and a Markdown outline on the right.",
+    readingCaption: "Use the outline to jump between headings in a long document.",
+    preview: "Quick preview",
+    previewTitle: "Check a file without losing your place.",
+    previewBody:
+      "Ask your agent to save a report as Result.md, then run this command. The report opens in a floating window beside your conversation.",
+    previewAlt:
+      "Folio’s quick preview of Result.md, with formatted headings and a table of files to review.",
+    previewHint:
+      "Press Esc to close the preview, or choose “Open in Folio” to keep reading in the workspace.",
+    formats: "Formats",
+    formatsTitle: "What can I open?",
+    formatsNote:
+      "The Mac preview reads these formats. Image, audio, and video support depends on the decoders in macOS.",
+    formatsList: [
+      { icon: "document", name: "Documents", formats: "Markdown, PDF, static HTML, RTF" },
+      { icon: "code", name: "Code & text", formats: "UTF-8 text and source files" },
+      { icon: "table", name: "Tables", formats: "CSV, TSV" },
+      { icon: "diagram", name: "Diagrams", formats: "Mermaid, Vega-Lite" },
+      { icon: "media", name: "Media", formats: "Images, audio, video" },
     ],
-    story: {
-      label: "Workspace",
-      title: "Tabs and\nsplit panes",
-      paragraphs: [
-        "Open two files side by side. Each pane has its own tabs and an adjustable width.",
-        "Add folders to the sidebar, browse file paths, and navigate documents with the outline.",
-      ],
-      imageAlt:
-        "Folio workspace showing Welcome.md and Reading List.md in left and right panes, with a file tree in the sidebar.",
-      imageCaption: "Two local files, two independent reading panes.",
-    },
-    featuresTitle: "Workspace features",
-    features: [
-      {
-        title: "Markdown preview",
-        description:
-          "View tables, task lists, code blocks, and a document outline. Adjust the font, text size, and reading width in Settings.",
-      },
-      {
-        title: "Text editing",
-        description:
-          "Switch supported UTF-8 files to source mode to edit and save them. Folio prompts you before closing a file with unsaved changes.",
-      },
-      {
-        title: "Git changes and history",
-        description:
-          "View workspace changes, file history, and diffs in a separate read-only Git view.",
-      },
-    ],
-    detail: {
-      title: "Supported file formats",
-      description: "View documents, tables, diagrams, and media in the same application.",
-      items: [
-        "Markdown & code",
-        "PDF, HTML & RTF",
-        "Images",
-        "Audio & video",
-        "CSV & TSV",
-        "Mermaid & Vega-Lite",
-      ],
-      note: "Image and media formats depend on macOS decoding. Editing is for supported UTF-8 text. DOCX, EPUB, and SVG can be opened with another application.",
-    },
-    stepsTitle: "Installation and setup",
-    steps: [
-      {
-        title: "Install Folio",
-        description:
-          "Download the macOS preview, open the disk image, and drag Folio to Applications.",
-      },
-      {
-        title: "Open a file or folder",
-        description:
-          "Use ⌘O to select a file or folder. Folders added to the sidebar remain available after relaunching Folio.",
-      },
-      {
-        title: "Install the folio command",
-        description:
-          "Follow the repository guide to install the bundled command. Use folio preview FILE to open a quick preview.",
-      },
-    ],
-    faqTitle: "Questions",
+    faqTitle: "FAQ",
     faq: [
       {
-        question: "Do I have to import my files?",
+        question: "Do I need to import my files?",
         answer:
-          "No. Folio opens local files and folders directly. You can add multiple folders to the sidebar.",
+          "No. Press ⌘O to open a file or folder directly. Folio remembers folders you add to the sidebar, and the files stay in their original locations.",
       },
       {
-        question: "Can Folio edit files?",
+        question: "Can I adjust the reading layout?",
         answer:
-          "Supported UTF-8 Markdown, text, and code files can be edited in source mode. PDF, images, and other read-only formats can be previewed.",
+          "Yes. Each pane has its own tabs. Drag the divider to give one file more room, or switch to a single pane. You can also adjust the font, text size, and reading width in Settings.",
       },
       {
-        question: "Can Folio make Git commits?",
+        question: "Which files can I edit?",
         answer:
-          "The Git view is read-only. It shows changes, file history, and diffs; it does not stage, commit, or push.",
+          "Switch to source mode to edit supported UTF-8 Markdown, plain text, and code files. Press ⌘S to save. PDFs, images, and other read-only formats open for viewing.",
       },
       {
-        question: "Can I open files from Finder or the terminal?",
+        question: "How do I preview Markdown in Finder?",
         answer:
-          "Yes. Folio includes a Markdown Quick Look extension for Finder and a bundled folio command. The repository guide explains how to enable the extension and install the command.",
+          "Open Folio once to register the Quick Look extension. Enable it in System Settings under General → Login Items & Extensions → Quick Look. Select a Markdown file in Finder and press Space.",
+      },
+      {
+        question: "Can I review Git changes?",
+        answer:
+          "Yes. The Git view shows changes, file history, and diffs. It’s read-only, so use your usual Git tools to stage, commit, or push.",
+      },
+      {
+        question: "Is Folio available for iPhone and iPad?",
+        answer:
+          "You can build the iOS app from source for iPhone and iPad. The download on this page is for Mac.",
       },
     ],
-    downloadTitle: "Download Folio",
-    downloadDescription:
-      "Download the macOS preview or build from source using the repository guide.",
+    downloadTitle: "Get Folio for Mac",
+    downloadDescription: "Open the disk image and drag Folio to Applications.",
   } satisfies ProductCopy,
-  page: {
-    contents: "On this page",
-    preview: "Quick preview",
-    formats: "Supported formats",
-    workspace: "Workspace",
-    get: "Download and source",
-    context: "View files from your agent",
-    flowTitle: "Open a preview from the terminal",
-    flow: [
-      {
-        title: "Save a file",
-        body: "Have your agent save a document, table, or diagram as a local file.",
-      },
-      {
-        title: "Open the preview",
-        body: "Run folio preview FILE to open a quick-preview window.",
-      },
-      {
-        title: "Close or edit",
-        body: "Press Esc to close, or choose “Open in Folio” to use the workspace.",
-      },
-    ],
-    command: "After installing the bundled folio command, an agent or script can open a file with:",
-    commandGuide: "Command setup and usage",
-    formatsTitle: "Supported file formats",
-    formatLabel: "Type",
-    formatExample: "Formats",
-    formatsList: [
-      ["Documents & notes", "Markdown · PDF · RTF · HTML"],
-      ["Code & configuration", "UTF-8 text and source files"],
-      ["Tables", "CSV · TSV"],
-      ["Diagrams", "Mermaid · Vega-Lite"],
-      ["Media", "Images, audio, and video"],
-    ],
-    workspaceTitle: "Tabs, split panes, and text editing",
-    workspaceBody:
-      "Choose “Open in Folio” from the preview window to use the workspace. Open multiple files, compare them side by side, and edit supported text files.",
-    workspaceNote: "The workspace includes folder navigation, tabs, and split panes.",
-    sourceTitle: "Download Folio",
-    sourceBody: "Download the macOS preview or build from source using the repository guide.",
-    questions: "Questions",
-    footer: "File viewer for macOS",
-  },
   actions: {
-    get: "Download preview",
-    source: "View source",
+    get: "Download for Mac",
+    source: "GitHub",
     releases: "All releases",
-    guide: "Getting started",
-    requirements: "macOS 14 or later · Apple Silicon",
+    guide: "Setup guide",
+    command: "Install the command",
+    agent: "Set up the agent skill",
+    ios: "Build for iOS",
+    requirements: "macOS 14+ · Apple Silicon",
     image: "View full screenshot",
     unavailable: "Source is available. A public download is not available yet.",
-    available: "A preview release, available from GitHub Releases.",
-    notes: "Release notes",
-    license: "MIT open source",
+    available: "This is a preview release from GitHub.",
+    preview: "Preview build",
+    license: "MIT license",
     back: "Back to top",
   },
   accessibility: {

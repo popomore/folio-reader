@@ -1,33 +1,36 @@
 export type Locale = "en" | "zh";
 
-export interface Feature {
-  title: string;
-  description: string;
+interface Screenshot {
+  src: string;
+  width: number;
+  height: number;
 }
 
 export interface ProductCopy {
   title: string;
   description: string;
-  eyebrow: string;
   headline: [string, string];
-  intro: string;
+  intro: [string, string];
+  workspace: string;
+  split: string;
   imageAlt: string;
-  imageCaption: string;
-  highlights: Feature[];
-  story: {
-    label: string;
-    title: string;
-    paragraphs: string[];
-    quote?: string;
-    quoteLabel?: string;
-    imageAlt?: string;
-    imageCaption?: string;
-  };
-  featuresTitle: string;
-  features: Feature[];
-  detail: { title: string; description: string; items: string[]; note: string };
-  stepsTitle: string;
-  steps: Feature[];
+  splitCaption: string;
+  reading: string;
+  readingAlt: string;
+  readingCaption: string;
+  preview: string;
+  previewTitle: string;
+  previewBody: string;
+  previewAlt: string;
+  previewHint: string;
+  formats: string;
+  formatsTitle: string;
+  formatsNote: string;
+  formatsList: {
+    icon: "document" | "code" | "table" | "diagram" | "media";
+    name: string;
+    formats: string;
+  }[];
   faqTitle: string;
   faq: { question: string; answer: string }[];
   downloadTitle: string;
@@ -35,7 +38,7 @@ export interface ProductCopy {
 }
 
 export interface Product {
-  id: "musicx" | "folio";
+  id: "folio";
   name: string;
   repository: string;
   guide: string;
@@ -44,7 +47,8 @@ export interface Product {
     url: string;
     download: string;
   };
-  hero: { src: string; width: number; height: number };
-  storyImage?: { src: string; width: number; height: number };
+  hero: Screenshot;
+  reading: Screenshot;
+  preview: Screenshot;
   copy: Record<Locale, ProductCopy>;
 }

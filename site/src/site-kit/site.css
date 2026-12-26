@@ -131,8 +131,7 @@ main:focus {
   font-weight: 550;
   letter-spacing: 0.02em;
 }
-.requirements,
-.availability-note {
+.requirements {
   color: var(--muted);
   font-size: 0.8125rem;
 }
@@ -148,10 +147,6 @@ figcaption {
   margin-top: 16px;
   font-size: 0.75rem;
   line-height: 1.7;
-}
-figcaption a {
-  display: inline-block;
-  padding-block: 6px;
 }
 summary {
   display: flex;
@@ -183,15 +178,28 @@ code {
   font-size: 0.875rem;
 }
 .not-found {
-  width: min(100% - 40px, 72rem);
-  margin-inline: auto;
-  min-height: 60vh;
-  padding-block: 96px;
+  display: grid;
+  min-height: 100svh;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  padding: 12vh 20px max(12vh, 30vw);
+  background:
+    linear-gradient(var(--surface), transparent) bottom / 100% 40vw no-repeat,
+    url("/images/valley.webp") center bottom / 100% auto no-repeat;
+}
+.not-found img {
+  margin-bottom: 1rem;
 }
 .not-found h1 {
+  font-family: var(--serif);
   font-size: clamp(2.5rem, 6vw, 4rem);
   margin-block: 24px;
 }
 .not-found .actions {
-  margin-top: 32px;
+  justify-content: center;
+  margin-top: 2rem;
+}
+.not-found .actions .button {
+  margin-top: 0;
 }
