@@ -44,15 +44,54 @@ struct ShareInbox: Sendable {
         guard stage.directory.standardizedFileURL.path == root.appendingPathComponent("Share Staging/\(stage.id.uuidString)").standardizedFileURL.path else {
             throw Failure(message: "This share belongs to a different inbox.")
         }
-        let names = try FileManager.default.contentsOfDirectory(atPath: stage.directory.path).sorted()
-        guard !names.isEmpty, names.count <= Self.maximumFiles,
-              names.allSatisfy({ Self.name($0) == $0 }) else { throw Failure(message: "Choose up to 20 files to save to Folio.") }
+        let entries = try FileManager.default.contentsOfDirectory(atPath: stage.directory.path).sorted()
+        guard !entries.isEmpty, entries.allSatisfy({ Self.name($0) == $0 }) else {
+            throw Failure(message: "Choose up to 20 files to save to Folio.")
+        }
+        var names: [String] = []
+        var assetDirectories: [String] = []
         var total = 0
-        for name in names {
-            let value = try stage.directory.appendingPathComponent(name).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard value.isRegularFile == true, value.isSymbolicLink != true, let size = value.fileSize,
-                  size <= Self.maximumFileBytes, size <= Self.maximumTotalBytes - total else { throw Failure(message: "Shared files exceed the 128 MiB per file or 512 MiB total limit.") }
+        for entry in entries {
+            let url = stage.directory.appendingPathComponent(entry)
+            let value = try url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard value.isSymbolicLink != true else {
+                throw Failure(message: "Choose up to 20 files to save to Folio.")
+            }
+            if value.isDirectory == true, entry.hasSuffix(".assets") {
+                assetDirectories.append(entry)
+                continue
+            }
+            guard value.isRegularFile == true, let size = value.fileSize,
+                  size <= Self.maximumFileBytes, size <= Self.maximumTotalBytes - total else {
+                throw Failure(message: "Shared files exceed the 128 MiB per file or 512 MiB total limit.")
+            }
             total += size
+            names.append(entry)
+        }
+        guard !names.isEmpty, names.count <= Self.maximumFiles else {
+            throw Failure(message: "Choose up to 20 files to save to Folio.")
+        }
+        let markdownStems = Set(names.filter { $0.lowercased().hasSuffix(".md") }.map { String($0.dropLast(3)) })
+        for dir in assetDirectories {
+            let stem = String(dir.dropLast(".assets".count))
+            guard markdownStems.contains(stem) else {
+                throw Failure(message: "Shared files contain an unexpected folder.")
+            }
+            let dirURL = stage.directory.appendingPathComponent(dir, isDirectory: true)
+            let children = try FileManager.default.contentsOfDirectory(atPath: dirURL.path)
+            for child in children {
+                guard Self.name(child) == child else {
+                    throw Failure(message: "Shared asset filenames are invalid.")
+                }
+                let childURL = dirURL.appendingPathComponent(child)
+                let childValues = try childURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard childValues.isRegularFile == true, childValues.isSymbolicLink != true,
+                      let size = childValues.fileSize,
+                      size <= Self.maximumFileBytes, size <= Self.maximumTotalBytes - total else {
+                    throw Failure(message: "Shared files exceed the 128 MiB per file or 512 MiB total limit.")
+                }
+                total += size
+            }
         }
         try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: queue, withIntermediateDirectories: true)
@@ -158,6 +197,42 @@ struct ShareInbox: Sendable {
             try data.write(to: target(name), options: .atomic)
         }
 
+        func markdownWithAssets(_ markdown: String, stem: String, images: [WebArticleImporter.DownloadedImage]) throws {
+            let safeStem = ShareInbox.name(stem, maxBytes: 185)
+            let existing = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            let regularCount = existing.filter { !$0.hasSuffix(".assets") }.count
+            guard regularCount < ShareInbox.maximumFiles else { throw Failure(message: "Choose up to 20 files to save to Folio.") }
+            let used = Set(existing.map { $0.precomposedStringWithCanonicalMapping.lowercased() })
+            var candidateStem = safeStem
+            var suffix = 2
+            while used.contains("\(candidateStem).md".precomposedStringWithCanonicalMapping.lowercased())
+                    || (!images.isEmpty && used.contains("\(candidateStem).assets".precomposedStringWithCanonicalMapping.lowercased())) {
+                candidateStem = "\(safeStem) \(suffix)"
+                suffix += 1
+            }
+            let assetsName = "\(candidateStem).assets"
+            let finalMarkdown = images.isEmpty
+                ? markdown
+                : WebArticleImporter.materializeMarkdown(markdown, assetsDirectoryName: assetsName)
+            let markdownData = Data(finalMarkdown.utf8)
+            guard markdownData.count <= 4 * 1_024 * 1_024 else { throw Failure(message: "Shared text exceeds the 4 MiB limit.") }
+            let totalNewBytes = markdownData.count + images.reduce(0) { $0 + $1.data.count }
+            guard totalNewBytes <= (try remainingBytes()) else { throw Failure(message: "Shared files exceed the 512 MiB total limit.") }
+
+            let assetsURL = directory.appendingPathComponent(assetsName, isDirectory: true)
+            if !images.isEmpty {
+                try FileManager.default.createDirectory(at: assetsURL, withIntermediateDirectories: true)
+                for image in images {
+                    guard ShareInbox.name(image.filename) == image.filename,
+                          image.data.count <= ShareInbox.maximumFileBytes else {
+                        throw Failure(message: "A downloaded article image could not be saved.")
+                    }
+                    try image.data.write(to: assetsURL.appendingPathComponent(image.filename), options: .atomic)
+                }
+            }
+            try markdownData.write(to: directory.appendingPathComponent("\(candidateStem).md"), options: .atomic)
+        }
+
         private func target(_ proposed: String) throws -> URL {
             let existing = try FileManager.default.contentsOfDirectory(atPath: directory.path)
             guard existing.count < ShareInbox.maximumFiles else { throw Failure(message: "Choose up to 20 files to save to Folio.") }
@@ -175,10 +250,19 @@ struct ShareInbox: Sendable {
 
         private func remainingBytes() throws -> Int {
             var remaining = ShareInbox.maximumTotalBytes
-            for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey]) {
-                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
-                guard size <= remaining else { throw Failure(message: "Shared files exceed the 512 MiB total limit.") }
-                remaining -= size
+            for entry in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey]) {
+                let values = try entry.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+                if values.isDirectory == true {
+                    for child in try FileManager.default.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.fileSizeKey]) {
+                        let size = try child.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
+                        guard size <= remaining else { throw Failure(message: "Shared files exceed the 512 MiB total limit.") }
+                        remaining -= size
+                    }
+                } else {
+                    let size = values.fileSize ?? Int.max
+                    guard size <= remaining else { throw Failure(message: "Shared files exceed the 512 MiB total limit.") }
+                    remaining -= size
+                }
             }
             return remaining
         }

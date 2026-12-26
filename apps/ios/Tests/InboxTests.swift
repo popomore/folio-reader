@@ -88,4 +88,40 @@ final class InboxTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: entry.url.path))
         XCTAssertTrue(LibraryStore(base: base).inboxFiles.isEmpty)
     }
+
+    func testInboxTransferMovesRenamesAndDeletesCompanionAssetsDirectory() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let cloud = try CloudFixture.library(storage: base.appendingPathComponent("Cloud"), device: "Phone")
+        await cloud.refresh()
+        let connection = try XCTUnwrap(cloud.inboxConnection)
+        try await cloud.refreshFolders(creating: "Articles")
+        let folder = try XCTUnwrap(cloud.sharedFolders.first)
+
+        let staging = base.appendingPathComponent("Stage")
+        try FileManager.default.createDirectory(at: staging.appendingPathComponent("Guide.assets"), withIntermediateDirectories: true)
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        try png.write(to: staging.appendingPathComponent("Guide.assets/image-01.png"))
+        let source = staging.appendingPathComponent("Guide.md")
+        try Data("# Guide\n\n![Pic](Guide.assets/image-01.png)\n".utf8).write(to: source)
+
+        try InboxIO.prepare(connection.inbox, connection: connection)
+        _ = try await InboxIO.transfer(InboxEntry(source), to: connection.inbox, connection: connection)
+        let listed = try await InboxIO.list(connection.inbox, connection: connection)
+        XCTAssertEqual(listed.map(\.name), ["Guide.md"])
+        XCTAssertEqual(try Data(contentsOf: connection.inbox.appendingPathComponent("Guide.assets/image-01.png")), png)
+
+        try Data("# Existing\n".utf8).write(to: folder.appendingPathComponent("Guide.md"))
+        let movedURL = try await InboxIO.transfer(listed[0], to: folder, connection: connection)
+        let moved = try XCTUnwrap(movedURL)
+        XCTAssertEqual(moved.lastPathComponent, "Guide (2).md")
+        let movedText = try String(contentsOf: moved, encoding: .utf8)
+        XCTAssertTrue(movedText.contains("![Pic](Guide%20%282%29.assets/image-01.png)"), movedText)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("Guide (2).assets/image-01.png")), png)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: connection.inbox.appendingPathComponent("Guide.assets").path))
+
+        _ = try await InboxIO.transfer(InboxEntry(moved), to: nil, connection: nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: moved.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Guide (2).assets").path))
+    }
 }

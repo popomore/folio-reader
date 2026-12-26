@@ -148,9 +148,8 @@ function rewriteInline(line, base, insideLink = false) {
         if (insideLink) {
           out += label;
         } else {
-          // Folio's offline reader blocks remote <img> loads via CSP, so emit clickable links.
           const resolved = safeUrl(destination.url, base, ["http:", "https:"]);
-          if (resolved) out += `[${label}](<${resolved}>)`;
+          if (resolved) out += `![${label}](<${resolved}>)`;
         }
         i = destination.end;
         continue;
@@ -166,8 +165,9 @@ function rewriteInline(line, base, insideLink = false) {
           const label = innerImage.alt.trim() || "Image";
           const linkHref = safeUrl(rawUrl, base, ["http:", "https:", "mailto:"]);
           const imgHref = safeUrl(innerImage.url, base, ["http:", "https:"]);
-          if (linkHref) out += `[${label}](<${linkHref}>)`;
-          else if (imgHref) out += `[${label}](<${imgHref}>)`;
+          if (imgHref && linkHref) out += `[![${label}](<${imgHref}>)](<${linkHref}>)`;
+          else if (imgHref) out += `![${label}](<${imgHref}>)`;
+          else if (linkHref) out += `[${label}](<${linkHref}>)`;
         } else {
           const label = rewriteInline(bracketed.content, base, true);
           if (rawUrl.startsWith("#")) {
