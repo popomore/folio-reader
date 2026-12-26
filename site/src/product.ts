@@ -12,7 +12,8 @@ export const product = {
     download:
       "https://github.com/popomore/folio-reader/releases/download/v0.1.1.1794846141-a710e4b/Folio-0.1.1-1794846141.ga710e4b-arm64.dmg",
   },
-  hero: { src: "/images/preview.webp", width: 1360, height: 1160 },
-  storyImage: { src: "/images/split.webp", width: 2260, height: 1520 },
+  preview: { src: "/images/preview.webp", width: 1360, height: 1160 },
+  reading: { src: "/images/reading.webp", width: 2260, height: 1520 },
+  hero: { src: "/images/split.webp", width: 2260, height: 1520 },
   copy: productCopy,
 } satisfies Product;

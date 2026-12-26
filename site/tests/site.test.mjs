@@ -122,6 +122,37 @@ for (const [locale, file, path, language] of [
     assert.equal(tags(html, "details").length, product.copy[locale].faq.length);
   });
 
+  test(`${locale}: workspace views and quick preview have matching native captures`, () => {
+    const copy = product.copy[locale];
+    const controls = tags(html, "input").filter(
+      (input) => input.type === "radio" && input.name === "workspace",
+    );
+    assert.deepEqual(
+      controls.map(({ value }) => value),
+      ["split", "reading"],
+    );
+    const selected = html.match(/<input\b[^>]*\bchecked\b[^>]*>/g) ?? [];
+    assert.equal(selected.length, 1);
+    assert.equal(attributes(selected[0]).value, "split");
+
+    const anchors = tags(html, "a");
+    const images = tags(html, "img");
+    for (const [capture, alt] of [
+      [product.hero, copy.imageAlt],
+      [product.reading, copy.readingAlt],
+      [product.preview, copy.previewAlt],
+    ]) {
+      assert.ok(alt.length > 0);
+      assert.equal(images.find((image) => image.src === capture.src)?.alt, alt);
+      assert.ok(anchors.some((link) => link.href === capture.src));
+    }
+    assert.equal(meta("og:image:alt"), copy.imageAlt);
+    assert.match(html, /<code>folio preview Result\.md<\/code>/);
+    for (const section of ["command-line", "agent-skill", "build-ios-from-source"]) {
+      assert.ok(anchors.some((link) => link.href === product.repository + "#" + section));
+    }
+  });
+
   test(`${locale}: structured app data describes the visible product and its release`, () => {
     const raw = html.match(/<script\b[^>]*type="application\/ld\+json"[^>]*>(.*?)<\/script>/s)?.[1];
     const data = JSON.parse(raw);

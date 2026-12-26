@@ -1,6 +1,7 @@
 ---
 import { messages } from '../locales/index.ts';
 import './site.css';
+import '../styles/folio.css';
 interface Props { name: string }
 const { name } = Astro.props;
 ---
@@ -13,12 +14,16 @@ const { name } = Astro.props;
     <title>{messages.en.notFound.title} · {name}</title>
     <link rel="icon" type="image/png" href="/icon.png" />
   </head>
-  <body>
-    <main class="page-shell not-found">
+  <body class="folio">
+    <main class="not-found">
+      <img src="/icon.png" width="80" height="80" alt="" />
       <p class="eyebrow">{name} · 404</p>
       <h1>{messages.en.notFound.title}</h1>
       <p lang="zh-CN">{messages.zh.notFound.description}</p>
-      <div class="actions"><a class="button" href="/">{messages.en.notFound.home}</a><a class="text-link" href="/zh/" lang="zh-CN">{messages.zh.notFound.home}</a></div>
+      <div class="actions">
+        <a class="button" href="/">{messages.en.notFound.home}</a>
+        <a class="text-link" href="/zh/" lang="zh-CN">{messages.zh.notFound.home}</a>
+      </div>
     </main>
   </body>
 </html>

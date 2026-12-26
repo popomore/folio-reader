@@ -25,7 +25,7 @@ const structuredData = {
   inLanguage: isChinese ? 'zh-CN' : 'en',
   operatingSystem: 'macOS 14 or later',
   processorRequirements: 'Apple Silicon',
-  applicationCategory: product.id === 'musicx' ? 'MultimediaApplication' : 'UtilitiesApplication',
+  applicationCategory: 'UtilitiesApplication',
   image: imageUrl,
   ...(product.release ? {
     downloadUrl: product.release.download,
@@ -44,7 +44,7 @@ const structuredData = {
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{copy.title}</title>
     <meta name="description" content={copy.description} />
-    <meta name="theme-color" content={product.id === 'musicx' ? '#f8f7f3' : '#f2f4f8'} />
+    <meta name="theme-color" content="#fcf9f2" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="canonical" href={canonical} />

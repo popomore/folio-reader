@@ -1,0 +1,21 @@
+---
+const paths = {
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+  external: 'M5 19 19 5M6 5h13v13',
+  up: 'M12 21V3M5 10l7-7 7 7',
+  language: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M2.5 12h19M12 2.5c-5 5-5 14 0 19 5-5 5-14 0-19Z',
+  split: 'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2ZM12 4v16',
+  reading: 'M6 2.5h12q1 0 1 1v17q0 1-1 1H6q-1 0-1-1v-17q0-1 1-1ZM9 8h6M9 12h6M9 16h3',
+  expand: 'M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6',
+  document: 'M13 2H6q-2 0-2 2v16q0 2 2 2h12q2 0 2-2V9l-7-7Zm0 0v7h7M8 13h8m-8 4h6',
+  code: 'm7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18',
+  table: 'M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2ZM2 9h20M2 15h20M9 9v12',
+  diagram: 'M8 2h8v6H8zM2 16h7v6H2zM15 16h7v6h-7zM12 8v4m-6.5 4v-4h13v4',
+  media: 'M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2ZM2 18l6-6 4 4 5-6 5 6M9 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0',
+};
+interface Props { name: keyof typeof paths; size?: number }
+const { name, size = 18 } = Astro.props;
+---
+<svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <path d={paths[name]} />
+</svg>
