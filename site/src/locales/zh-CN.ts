@@ -2,9 +2,9 @@ import type { ProductCopy } from "../site-kit/types";
 
 export const messages = {
   copy: {
-    title: "Folio | Mac 本地文件阅读器",
+    title: "Folio | 在 Mac 上分栏阅读 Markdown、PDF 和代码",
     description:
-      "在 Mac 上并排阅读 Markdown、PDF、代码和表格。直接打开文件夹，原地编辑文本，也能从 Finder 或终端快速预览文件。",
+      "用 Folio 打开本地文件夹，分栏对照文档、代码和表格，原地编辑文本。在 Finder 快速查看 Markdown，也可用 folio 命令预览智能体生成的报告。",
     headline: ["打开文件，", "并排阅读。"],
     intro: ["用 Folio 对照阅读文档、代码和表格，", "也能随时预览智能体生成的文件。"],
     workspace: "工作区",

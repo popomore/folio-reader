@@ -2,9 +2,9 @@ import type { ProductCopy } from "../site-kit/types";
 
 export const messages = {
   copy: {
-    title: "Folio | A local file reader for Mac",
+    title: "Folio | Read Markdown, PDFs and code side by side on Mac",
     description:
-      "Read Markdown, PDFs, code, and tables side by side on your Mac. Open a folder, edit text in place, or preview files from Finder and the terminal.",
+      "Compare local files in split view, edit text and preview Markdown in Finder. Open reports from your terminal or AI agent with the folio command.",
     headline: ["Your files, ", "side by side."],
     intro: [
       "Folio opens Markdown, PDFs, code, and tables on your Mac. ",
