@@ -1,3 +1,11 @@
+// Let the table distribute spare space among its columns. Only the wrapper scrolls.
+for (const table of document.querySelectorAll("article > table")) {
+  const scroller = document.createElement("div");
+  scroller.className = "prose-table";
+  table.replaceWith(scroller);
+  scroller.append(table);
+}
+
 window.folioAppearance = (scheme, size, width, font, colors, fonts) => {
   const root = document.documentElement;
   const schemeChanged = root.dataset.colorScheme !== scheme;

@@ -359,6 +359,7 @@ final class RendererTests: XCTestCase {
             (() => {
               const p = document.querySelector('article > p');
               const td = document.querySelector('table td');
+              const scroller = td.closest('.prose-table');
               const pRange = document.createRange();
               pRange.selectNodeContents(p.firstChild);
               const tdRange = document.createRange();
@@ -369,13 +370,15 @@ final class RendererTests: XCTestCase {
                 tdFont: parseFloat(getComputedStyle(td).fontSize),
                 pRectHeight: pRange.getClientRects()[0]?.height || 0,
                 tdRectHeight: tdRange.getClientRects()[0]?.height || 0,
-                overflows: document.querySelector('table').scrollWidth > document.querySelector('table').clientWidth
+                overflows: scroller.scrollWidth > scroller.clientWidth,
+                pageFits: document.documentElement.scrollWidth === document.documentElement.clientWidth
               };
             })()
             """)
         let metrics = try XCTUnwrap(rawMetrics as? [String: Any])
         XCTAssertEqual(metrics["adjust"] as? String, "100%")
         XCTAssertEqual(metrics["overflows"] as? Bool, true)
+        XCTAssertEqual(metrics["pageFits"] as? Bool, true)
         let pFont = try XCTUnwrap(metrics["pFont"] as? Double)
         let tdFont = try XCTUnwrap(metrics["tdFont"] as? Double)
         let pRectHeight = try XCTUnwrap(metrics["pRectHeight"] as? Double)

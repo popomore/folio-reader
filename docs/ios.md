@@ -77,7 +77,9 @@ enables public links, or submits an App Store release.
 
 - iPhone has **Recent**, **Inbox**, **Shared**, and **Files** tabs, retaining independent browsing and
   reading state. iPad uses an adaptive sidebar, file browser, and reading detail.
-  Recent records successful opens on this device from every source. Shared shows sent and received items. Files lists folders and imports and can include shared items when filtered. Source and Downloaded Only filters
+  Recent groups successful opens on this device by day. Search by file name,
+  folder, or shared source. Shared shows sent and received items. Files lists
+  folders and imports and can include shared items when filtered. Source and Downloaded Only filters
   compose with search and offer Clear Filters. Each row identifies its source
   and original/copy relationship; downloads show item-level status and cancellation.
 - **Add Folder** uses the system Files picker and opens the selected directory
@@ -99,14 +101,15 @@ enables public links, or submits an App Store release.
 - PDF, common images, RTF, audio, and video use native readers. Native previews
   use temporary private copies and do not hold a File Provider operation open.
   Media does not start automatically.
-- **Edit Document** is available for Markdown and plain text. **Save** checks
+- **Share File** is available directly in the reader toolbar. For editable
+  Markdown and plain text, choose **Document Actions → Edit Document**. **Save** checks
   the exact content revision read from disk, preserves UTF-8 BOM and CRLF, and
   refuses to replace a file changed elsewhere. The editor keeps its draft and
   offers a share action if saving fails.
 - Recovery drafts are kept in Application Support, protected when the device is
   locked, and restored on reopening the document. Review the recovered draft,
   save it if the revision still matches, or explicitly discard it.
-- **Settings** controls system/light/dark appearance, text size, and serif text,
+- Tap **Aa** in a document to open **Settings**. It controls appearance, text size, and reading style,
   and provides iCloud connection settings and the reading-copy manager. Native controls and
   document typography follow Dynamic Type.
 - In an iCloud-enabled build, **Read on Other Devices** creates a reading copy or links an iCloud original;

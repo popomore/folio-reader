@@ -145,7 +145,6 @@ struct SourceEditor: NSViewRepresentable {
         scroll.rulersVisible = true
         onAttach(editor)
         context.coordinator.highlight(editor, immediately: true)
-        DispatchQueue.main.async { editor.window?.makeFirstResponder(editor) }
         return scroll
     }
 

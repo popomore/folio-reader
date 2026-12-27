@@ -16,7 +16,8 @@ enum WorkspaceAppearance: String, CaseIterable, Identifiable {
 
 struct Appearance: Equatable {
     var workspace: WorkspaceAppearance = .system
-    var size = 16.0
+    static let defaultSize = 17.0
+    var size = Self.defaultSize
     var width = 700.0
     var fontStyle: ReaderFontStyle = .system
     var proseFont = ""

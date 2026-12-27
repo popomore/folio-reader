@@ -10,6 +10,8 @@ struct ReaderWindow: View {
     @GestureState private var foldersOffset: CGFloat = 0
     @GestureState private var outlineOffset: CGFloat = 0
 
+    private var windowTitle: String { model.showingGit ? "Git" : model.active?.title ?? "Folio" }
+
     var body: some View {
         GeometryReader { geometry in
             let contentHeight = max(0, geometry.size.height - StatusBar.height - 1)
@@ -33,7 +35,8 @@ struct ReaderWindow: View {
                     if sources > 0 {
                         LibrarySources(model: model)
                             .frame(width: sources, height: contentHeight).clipped()
-                        PaneDivider(label: "Resize Sources", value: "\(Int(sources)) points", offset: $sourcesOffset) { movement in
+                        PaneDivider(leadingFill: WorkspaceStyle.surface, label: "Resize Sources",
+                                    value: "\(Int(sources)) points", offset: $sourcesOffset) { movement in
                             sourcesWidth = WorkspaceColumns.clamp(sourcesWidth + movement, to: WorkspaceColumns.sourceWidths)
                         } reset: { sourcesWidth = WorkspaceColumns.defaultSources }
                     }
@@ -78,13 +81,32 @@ struct ReaderWindow: View {
         .onChange(of: model.cloud.sharedFolders, initial: true) { _, urls in model.updateSharedFolders(urls) }
         .tint(FolioPalette.accent)
         .background(WorkspaceStyle.surface)
-        .toolbarBackground(WorkspaceStyle.surface, for: .windowToolbar)
+        .toolbarBackground(WorkspaceStyle.inset, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
-        .navigationTitle(model.showingGit ? "Git" : model.active?.title ?? "Folio")
-        .navigationSubtitle(model.showingGit ? model.gitLocation?.displayPath ?? "" : "")
+        .navigationTitle(windowTitle)
+        .toolbar {
+            if #available(macOS 26, *) {
+                ToolbarItem(placement: .principal) { titleView }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .principal) { titleView }
+            }
+        }
         .alert("Folio", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
+    }
+
+    private var titleView: some View {
+        HStack(spacing: 8) {
+            Text(windowTitle).foregroundStyle(FolioPalette.ink)
+            if model.showingGit, let location = model.gitLocation {
+                Text(location.displayPath).foregroundStyle(WorkspaceStyle.secondaryText)
+            }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .lineLimit(1).truncationMode(.middle)
+        .frame(maxWidth: 400)
     }
 }
 
@@ -110,14 +132,19 @@ struct ReaderPane: View {
         let stack = splitDirection == .vertical
         let splitEdge: Alignment = stack ? .bottom : .trailing
         VStack(spacing: 0) {
-            tabBar(group)
+            HStack(spacing: 6) {
+                tabBar(group)
+                paneActions(group.active)
+            }
+            .frame(height: 38)
+            .background(WorkspaceStyle.inset)
+            .overlay(alignment: .bottom) { WorkspaceRule() }
             if let tab = group.active {
-                ReaderBreadcrumbs(tab: tab, model: model, focusPane: { model.focus(pane) }) { location in
+                ReaderBreadcrumbs(tab: tab, model: model) { location in
                     model.focus(pane)
                     model.open(location)
                 }
                 .id(tab.id)
-                WorkspaceRule()
                 TabDocument(tab: tab, appearance: model.appearance, setMediaActivity: model.setMediaActivity, follow: { model.follow($0, from: tab) })
                     .id(tab.id)
                     .onGeometryChange(for: CGSize.self, of: { $0.size }) { readerSize = $0 }
@@ -173,7 +200,7 @@ struct ReaderPane: View {
     private func tabBar(_ group: ReaderModel.Group) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 3) {
+                HStack(spacing: 5) {
                     ForEach(group.tabs) { tab in
                         TabButton(model: model, pane: pane, tab: tab, selected: group.selected == tab.id,
                                   focused: model.focusedPane == pane)
@@ -184,15 +211,17 @@ struct ReaderPane: View {
                                 }
                             }
                     }
-                }.padding(.horizontal, 5)
+                }.padding(.horizontal, 8).padding(.top, 6)
             }
             .scrollIndicators(.hidden)
             .onChange(of: group.selected, initial: true) { _, selected in
                 if let selected { proxy.scrollTo(selected) }
             }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { _ in
+                if let selected = group.selected { proxy.scrollTo(selected) }
+            }
         }
         .accessibilityLabel("\(pane.label(in: model.split ? splitDirection : .horizontal)) Tabs")
-        .workspaceHeader()
         .coordinateSpace(.named(pane))
         .onPreferenceChange(TabFrames.self) { tabFrames = $0 }
         .contentShape(Rectangle())
@@ -209,6 +238,46 @@ struct ReaderPane: View {
         }
     }
 
+    private func paneActions(_ tab: ReaderTab?) -> some View {
+        let showingOutline = model.inspector && model.focusedPane == pane
+        return HStack(spacing: 10) {
+            Button {
+                model.focus(pane)
+                model.inspector = !showingOutline
+            } label: {
+                WorkspaceIcon.outline.frame(width: 26, height: 26)
+            }
+            .buttonStyle(WorkspaceButton(selected: showingOutline))
+            .disabled(!showingOutline && tab?.preview == nil)
+            .accessibilityLabel(showingOutline ? "Hide Outline" : "Show Outline")
+            .help(showingOutline ? "Hide Outline" : "Show Outline")
+
+            if let tab, tab.location.url != nil {
+                Menu {
+                    ShareFileActions(location: tab.location, model: model, readOnly: tab.cloudReadOnly)
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                        .labelStyle(.iconOnly).frame(width: 26, height: 26)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Share")
+            }
+            Button {
+                if tab != nil { model.focus(pane) }
+                model.toggleSplit()
+            } label: {
+                Image(systemName: splitDirection == .vertical ? "rectangle.split.1x2" : "rectangle.split.2x1")
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(WorkspaceButton(selected: model.split))
+            .accessibilityLabel(model.split ? "Merge Panes" : "Split Pane")
+            .help(model.split ? "Merge Panes" : "Split Pane")
+        }
+        .font(.system(size: 15))
+        .foregroundStyle(FolioPalette.ink)
+        .tint(FolioPalette.ink)
+        .padding(.trailing, 9)
+    }
 }
 
 private struct TabFrames: PreferenceKey {
@@ -228,20 +297,22 @@ private struct TabButton: View {
     @State private var hovered = false
 
     var body: some View {
-        let weight: Font.Weight = selected ? .medium : .regular
+        let weight: Font.Weight = selected ? .semibold : .regular
         HStack(spacing: 2) {
             Button {
                 model.activate(tab, in: pane)
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 8) {
                     FileIcon(name: tab.title, kind: tab.document?.kind)
                     Text(tab.title)
-                        .font(.system(size: WorkspaceStyle.navigationTextSize, weight: weight))
+                        .font(.system(size: 14, weight: weight))
                         .foregroundStyle(selected ? Color.primary : WorkspaceStyle.secondaryText)
                         .lineLimit(1).truncationMode(.middle)
                 }
-                .padding(.leading, 7)
+                .frame(minWidth: 124, alignment: .leading)
+                .padding(.leading, 12)
                 .padding(.vertical, 5)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -259,17 +330,17 @@ private struct TabButton: View {
         }
         .font(.system(size: 12, weight: weight))
         .frame(maxWidth: 224)
-        .frame(height: 26)
+        .padding(.trailing, 4)
+        .frame(height: 32)
         .background {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(selected ? (focused ? WorkspaceStyle.paper : WorkspaceStyle.selection.opacity(0.65)) : (hovered ? WorkspaceStyle.hover : .clear))
+            let shape = UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8)
+            shape
+                .fill(selected ? (focused ? WorkspaceStyle.paper : WorkspaceStyle.selection.opacity(0.65)) : (hovered ? WorkspaceStyle.hover : WorkspaceStyle.line.opacity(0.36)))
                 .overlay {
                     if selected {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(WorkspaceStyle.line, lineWidth: 1)
+                        shape.strokeBorder(WorkspaceStyle.line, lineWidth: 1)
                     }
                 }
-                .shadow(color: selected && focused ? Color.black.opacity(0.06) : .clear, radius: 1.5, y: 0.5)
         }
         .animation(.easeOut(duration: 0.12), value: hovered)
         .animation(.easeOut(duration: 0.12), value: selected)
@@ -437,7 +508,7 @@ private struct PaneFocus: NSViewRepresentable {
 }
 
 struct StatusBar: View {
-    static let height: CGFloat = 30
+    static let height: CGFloat = 34
 
     @ObservedObject var model: ReaderModel
     let splitDirection: ReaderSplitStyle.Direction
@@ -447,15 +518,16 @@ struct StatusBar: View {
             workspaceControls
             Spacer(minLength: 12)
             if let tab = model.active, !model.showingGit {
-                DocumentStatus(tab: tab, paneName: model.split ? model.focusedPane.label(in: splitDirection) : nil)
+                DocumentStatus(tab: tab, model: model, paneName: model.split ? model.focusedPane.label(in: splitDirection) : nil)
                 WorkspaceRule(vertical: true).frame(height: 14)
             }
             readingControls
         }
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 6)
+        .foregroundStyle(WorkspaceStyle.secondaryText)
+        .tint(FolioPalette.ink)
+        .padding(.horizontal, 10)
         .frame(height: Self.height)
-        .background(WorkspaceStyle.surface)
+        .background(WorkspaceStyle.inset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Status Bar")
     }
@@ -475,16 +547,25 @@ struct StatusBar: View {
     }
 
     private var readingControls: some View {
-        HStack(spacing: 4) {
-            iconButton(model.split ? "Merge Panes" : "Split Pane", selected: model.split, action: model.toggleSplit) {
-                Image(systemName: splitDirection == .vertical ? "rectangle.split.1x2" : "rectangle.split.2x1")
+        Menu {
+            Picker("Reading Style", selection: $model.appearance.fontStyle) {
+                ForEach(ReaderFontStyle.allCases) { style in
+                    Text(style.title).tag(style)
+                }
             }
-            iconButton(model.inspector ? "Hide Outline" : "Show Outline", selected: model.inspector,
-                       action: { model.inspector.toggle() }) {
-                WorkspaceIcon.outline
-            }
-                .disabled(!model.inspector && model.active?.preview == nil)
+            Divider()
+            Button("Increase Text Size") { model.appearance.size = min(30, model.appearance.size + 1) }
+                .disabled(model.appearance.size >= 30)
+            Button("Decrease Text Size") { model.appearance.size = max(13, model.appearance.size - 1) }
+                .disabled(model.appearance.size <= 13)
+            Button("Reset Text Size") { model.appearance.size = Appearance.defaultSize }
+        } label: {
+            Text("Aa").font(.system(size: 14, weight: .medium))
         }
+        .menuStyle(.borderlessButton).fixedSize()
+        .accessibilityLabel("Reading Appearance")
+        .help("Reading Appearance")
+        .padding(.horizontal, 6)
         .disabled(model.showingGit)
     }
 
@@ -504,6 +585,7 @@ struct StatusBar: View {
 
 private struct DocumentStatus: View {
     @ObservedObject var tab: ReaderTab
+    let model: ReaderModel
     let paneName: String?
 
     var body: some View {
@@ -511,18 +593,37 @@ private struct DocumentStatus: View {
             if let state {
                 FolioBadge(text: state, prominent: tab.dirty || tab.editing)
             }
-            if let document = tab.document {
-                Text(document.kind.label)
-                Text(ByteCountFormatter.string(fromByteCount: document.bytes, countStyle: .file))
-                    .monospacedDigit()
-            }
             if let paneName { Text(paneName + " Pane") }
+            if let document = tab.document {
+                Menu {
+                    if tab.canEdit {
+                        Picker("Document Mode", selection: Binding(get: { tab.mode }, set: tab.setMode)) {
+                            Text("Reading").tag(ReaderMode.reading)
+                            Text("Source").tag(ReaderMode.source)
+                            Text("Source and Preview").tag(ReaderMode.split)
+                        }
+                        .pickerStyle(.inline)
+                        Divider()
+                    }
+                    if let file = tab.location.url {
+                        CopyPathButton(url: file)
+                        OpenWithMenu(file: file, model: model)
+                        Divider()
+                    }
+                    Text(ByteCountFormatter.string(fromByteCount: document.bytes, countStyle: .file))
+                } label: {
+                    Text(document.kind.label)
+                        .font(.system(size: 14))
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help("Document Mode and File Actions")
+            }
         }
         .font(.system(size: WorkspaceStyle.detailTextSize))
         .foregroundStyle(WorkspaceStyle.secondaryText)
         .lineLimit(1)
         .padding(.horizontal, 4)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private var state: String? {

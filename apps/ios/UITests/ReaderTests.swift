@@ -5,6 +5,21 @@ import UIKit
 let documentTimeout: TimeInterval = 60
 
 @MainActor
+extension XCUIApplication {
+    func checkEditingAvailable(_ expected: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let actions = buttons["Document Actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: documentTimeout), file: file, line: line)
+        actions.tap()
+        let reload = buttons["Reload Document"]
+        XCTAssertTrue(reload.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertEqual(buttons["Edit Document"].exists, expected, file: file, line: line)
+        // Dismiss the menu outside its bounds without choosing a document action.
+        coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.8)).tap()
+        XCTAssertTrue(reload.waitForNonExistence(timeout: 5), file: file, line: line)
+    }
+}
+
+@MainActor
 final class ReaderTests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -12,6 +27,47 @@ final class ReaderTests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["FOLIO_UI_TEST_LIBRARY"] = UUID().uuidString
+    }
+
+    func testRecentSearchAndReopen() {
+        sample()
+        tapFile("Welcome.md")
+        let link = app.webViews.links["Field Notes"]
+        XCTAssertTrue(link.waitForExistence(timeout: documentTimeout))
+        link.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+        app.terminate()
+        app.launch()
+        let notes = app.buttons["recent-Field Notes.md"]
+        let welcome = app.buttons["recent-Welcome.md"]
+        XCTAssertTrue(notes.waitForExistence(timeout: 10))
+        XCTAssertTrue(welcome.exists)
+        XCTAssertTrue(notes.label.contains("On This Device"))
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(app.staticTexts["Folio"].exists)
+        }
+        XCTAssertTrue(app.staticTexts["TODAY"].exists)
+        screenshot("Recently Read")
+        let search = app.textFields["Search recent"]
+        search.tap()
+        search.typeText("shoreline")
+        XCTAssertTrue(app.staticTexts["No Matching Files"].waitForExistence(timeout: 5))
+        XCTAssertFalse(notes.exists)
+        app.buttons["Clear Search"].tap()
+        search.typeText("field")
+        XCTAssertTrue(notes.waitForExistence(timeout: 5))
+        XCTAssertFalse(welcome.exists)
+        notes.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        screenshot("Field Notes from Recent")
+        let share = app.buttons["Share File"]
+        XCTAssertTrue(share.isHittable)
+        XCTAssertGreaterThanOrEqual(share.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(share.frame.height, 44)
+        XCTAssertFalse(app.buttons["Edit Document"].exists)
+        app.buttons["Reading Appearance"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
     func testBrowseMarkdownOutlineAndRelativeLink() {
@@ -41,15 +97,20 @@ final class ReaderTests: XCTestCase {
             XCTAssertTrue(folders.waitForExistence(timeout: 5))
             XCTAssertTrue(folders.isHittable)
             XCTAssertTrue(app.webViews.staticTexts["Field Notes"].exists)
-            screenshot("iPad wide sidebar preserves the reading page")
+            let reader = app.webViews.firstMatch
+            XCTAssertGreaterThan(reader.frame.minX, folders.frame.maxX)
+            XCTAssertTrue(reader.isHittable)
+            let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            landscape.name = "iPad wide sidebar preserves the reading page"
+            landscape.lifetime = .keepAlways
+            add(landscape)
         }
     }
 
     func testEditSaveAndReopen() {
         sample()
         notes()
-        XCTAssertTrue(app.buttons["Edit Document"].waitForExistence(timeout: 10))
-        app.buttons["Edit Document"].tap()
+        editDocument()
         let editor = app.textViews["document-source"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
@@ -65,7 +126,7 @@ final class ReaderTests: XCTestCase {
     func testCancelProtectsAnUnsavedDraft() {
         sample()
         notes()
-        app.buttons["Edit Document"].tap()
+        editDocument()
         let editor = app.textViews["document-source"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
@@ -76,8 +137,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue((editor.value as? String)?.contains("Do not save this draft.") == true)
         app.buttons["Cancel"].tap()
         app.buttons["Discard Changes"].tap()
-        XCTAssertTrue(app.buttons["Edit Document"].waitForExistence(timeout: 10))
-        app.buttons["Edit Document"].tap()
+        editDocument()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertFalse((editor.value as? String)?.contains("Do not save this draft.") == true)
     }
@@ -195,6 +255,14 @@ final class ReaderTests: XCTestCase {
     private func notes() {
         tapFile("Notes")
         tapFile("Notes/Field Notes.md")
+    }
+
+    private func editDocument() {
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+        app.buttons["Document Actions"].tap()
+        let edit = app.buttons["Edit Document"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
     }
 
     private func preview(containing text: String) -> XCUIElement {

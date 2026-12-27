@@ -21,6 +21,7 @@ struct Folio: App {
         Window("Folio", id: "workspace") {
             WorkspaceSceneContent(delegate: delegate, model: model, updates: updates, settings: settings)
         }
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .defaultSize(width: 1130, height: 760)
         .commands {
             CommandMenu("iCloud") {
@@ -94,7 +95,7 @@ struct Folio: App {
                 Divider()
                 Button("Increase Text Size") { model.appearance.size = min(30, model.appearance.size + 1) }.keyboardShortcut("=")
                 Button("Decrease Text Size") { model.appearance.size = max(13, model.appearance.size - 1) }.keyboardShortcut("-")
-                Button("Reset Text Size") { model.appearance.size = 18 }.keyboardShortcut("0")
+                Button("Reset Text Size") { model.appearance.size = Appearance.defaultSize }.keyboardShortcut("0")
             }
         }
         Window("Quick Preview", id: QuickPreviewRequest.windowID) {

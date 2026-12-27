@@ -30,6 +30,16 @@ struct SourceEditorStyle {
 final class SourceTextView: NSTextView {
     private(set) var style = SourceEditorStyle(theme: .system)
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A menu can restore the search field as first responder while dismissing.
+        guard let window else { return }
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.window === window else { return }
+            window.makeFirstResponder(self)
+        }
+    }
+
     var activeLineStart: Int? {
         guard let caret else { return nil }
         return (string as NSString).lineRange(for: NSRange(location: caret, length: 0)).location

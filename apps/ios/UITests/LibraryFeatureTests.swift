@@ -163,7 +163,6 @@ final class LibraryFeatureTests: XCTestCase {
         sample()
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
-        app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity()
         let save = app.buttons["save-to-folio"]
@@ -193,7 +192,6 @@ final class LibraryFeatureTests: XCTestCase {
         sample()
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
-        app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity(fromExpandedList: true)
         let extract = app.buttons["extract-web-article"]
@@ -244,7 +242,6 @@ final class LibraryFeatureTests: XCTestCase {
         sample()
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
-        app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity()
         let extract = app.buttons["extract-web-article"]
@@ -280,7 +277,6 @@ final class LibraryFeatureTests: XCTestCase {
         sample()
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
-        app.buttons["Document Actions"].tap()
         app.buttons["Share File"].tap()
         chooseFolioShareActivity()
         XCTAssertTrue(app.buttons["save-to-folio"].waitForExistence(timeout: 10))

@@ -4,6 +4,15 @@ import XCTest
 
 @MainActor
 final class NavigationTests: XCTestCase {
+    func testRecentPeriodsFollowLocalMidnightAcrossDaylightSaving() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 0, minute: 5)))
+        XCTAssertEqual(RecentPeriod(opened: now, now: now, calendar: calendar), .today)
+        XCTAssertEqual(RecentPeriod(opened: now.addingTimeInterval(-600), now: now, calendar: calendar), .yesterday)
+        XCTAssertEqual(RecentPeriod(opened: now.addingTimeInterval(-86400), now: now, calendar: calendar), .earlier)
+    }
+
     func testBackThenExpansionPreservesTheVisibleDocumentAndItsHeading() {
         let folder = SavedFolder(id: UUID(), name: "Project", bookmark: Data())
         let root = LibraryRoute.folder(FolderLocation(folder: folder, path: ""))

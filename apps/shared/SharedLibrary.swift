@@ -10,6 +10,7 @@ struct SharedLibrary: View {
     let opening: UUID?
     #if os(macOS)
     var selected: UUID? = nil
+    var compact = false
     #endif
     let open: (CloudItem) -> Void
     let cancel: () -> Void
@@ -41,14 +42,16 @@ struct SharedLibrary: View {
             }.padding(.horizontal, 16).padding(.top, 4)
             #endif
             #if os(macOS)
+            FolioSearchField(prompt: "Search Shared", query: $query)
+                .padding(.horizontal, 10)
             ScrollView {
                 LazyVStack(spacing: 2) { rows(visible) }.padding(.horizontal, 6)
             }
             #else
             List { rows(visible) }
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(FolioPalette.surface)
+                .background(FolioPalette.paper)
                 .searchable(text: $query, prompt: "Search Shared")
                 .refreshable { await cloud.refresh() }
             #endif
@@ -60,7 +63,7 @@ struct SharedLibrary: View {
                 .padding(.bottom, 10)
         }
         #if !os(macOS)
-        .background(FolioPalette.surface)
+        .background(FolioPalette.paper)
         #endif
         .alert("Stop sharing \(deleting.first?.libraryName ?? "this copy")?",
                isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }),
@@ -101,23 +104,31 @@ struct SharedLibrary: View {
             HStack(alignment: .center, spacing: 6) {
                 Button { open(item) } label: {
                     #if os(macOS)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 7) {
-                            FolioFileIcon(name: item.libraryName, kind: nil, isDirectory: item.folderCopy, style: .compact)
+                    HStack(spacing: compact ? 5 : 9) {
+                        FolioFileIcon(name: item.libraryName, kind: nil, isDirectory: item.folderCopy,
+                                      style: compact ? .compact : .badge)
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(item.libraryName)
-                                .font(.system(size: WorkspaceStyle.navigationTextSize, weight: selected == item.id ? .medium : .regular))
-                                .foregroundStyle(FolioPalette.ink)
+                                .font(.system(size: WorkspaceStyle.navigationTextSize, weight: selected == item.id ? .semibold : .medium))
+                                .foregroundStyle(selected == item.id ? FolioPalette.accent : FolioPalette.ink)
                                 .lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 0)
-                            if let badge = cloud.sharedBadge(item) {
-                                FolioBadge(text: badge, prominent: true)
+                            if !compact {
+                                Text(item.sourceDevice)
+                                    .font(.system(size: WorkspaceStyle.detailTextSize))
+                                    .foregroundStyle(FolioPalette.secondaryInk)
+                                    .lineLimit(1).truncationMode(.middle)
                             }
-                        }.frame(height: 27)
-                        if let status = cloud.status(item, includeAvailability: false) {
-                            Text(status).font(.caption).foregroundStyle(FolioPalette.secondaryInk).padding(.leading, 23)
+                            if let status = cloud.status(item, includeAvailability: false) {
+                                Text(status).font(.caption).foregroundStyle(FolioPalette.secondaryInk)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if let badge = cloud.sharedBadge(item) {
+                            FolioBadge(text: badge, prominent: true)
                         }
                     }
-                    .padding(.horizontal, 8).contentShape(Rectangle())
+                    .padding(.horizontal, compact ? 5 : 9).padding(.vertical, 4)
+                    .frame(minHeight: compact ? 30 : 53).contentShape(Rectangle())
                     #else
                     HStack(alignment: .center, spacing: 12) {
                         FolioFileIcon(name: item.libraryName, kind: nil, isDirectory: item.folderCopy, style: .badge)

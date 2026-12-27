@@ -8,18 +8,20 @@ appearance and allow an explicit override.
 
 ## Color strategy
 
-Restrained. Use UIKit semantic backgrounds, labels, and separators. Keep Folio's
-blue accent for selected navigation and actions. Rendered documents use the
-existing bundled light and dark reader palettes. Native semantic colors take
-precedence over hard-coded colors for accessibility and system integration.
+Use the bundled light and dark palettes for the paper, source sidebar, and
+selection. Keep the blue accent for actions, selected text, and the open book
+beside the Folio name. The file browser and document share a paper background.
+File badges pair a distinct symbol with a category color. Keep storage and
+read-only information available through text and accessibility labels.
 
 ## Typography
 
 Use the system font and Dynamic Type for navigation and controls. Render prose at
-16 points on macOS and 17 points on iOS before Dynamic Type and reader-size
+17 points on macOS and iOS before Dynamic Type and reader-size
 adjustments, with reading width scaling proportionally to text size from a 700-point
 standard measure at 16 points. Source uses a system monospaced font. Provide three
-built-in reading styles — Default (SF Pro / PingFang SC with SF Mono), Editorial
+built-in reading styles — Default (system serif headings and italic quotations,
+SF Pro / PingFang SC prose and SF Mono code), Editorial
 (Newsreader / New York / Songti SC with IBM Plex Mono), and Quattro (iA Writer
 Quattro with SF Mono) — plus optional independent prose and code font overrides in
 macOS settings and theme files.
@@ -38,9 +40,12 @@ sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses t
 columns. The first contains Recent, Inbox, Shared, Saved Files and folder roots.
 The second lists only the chosen source, including expandable subfolders.
 The third keeps reading tabs, split panes and drafts across source changes.
-Use compact single-line rows with a type icon on the left and a storage icon
-on the right for mixed sources. Keep unread markers visible and provide
-secondary details on hover. Drop the Inbox date when space is tight.
+Recent supports search by name and source. Show the file badge on the left,
+the source below the name, and a storage symbol on the right. iPhone and iPad
+group recent files by local calendar day under Today, Yesterday, and Earlier.
+Mac switches to compact rows in narrow file browsers. Keep unread markers
+visible and provide secondary details on hover. Drop the Inbox date when space
+is tight.
 In narrow windows the source list and file browser share a column with a back
 button. Keep the default destination
 for new Inbox items in Settings → iCloud on each platform.
@@ -52,7 +57,12 @@ Expose explicit **Manage Reading Copies** from Shared and Settings.
 
 ## Reading
 
-Keep toolbars compact: outline, appearance, share, and edit where supported.
+On Mac, keep outline, share, and split controls beside the tabs and the file
+path below them. Use the status bar's file type menu for document modes and
+file actions. Put text size and style under **Aa**. On iOS, keep outline,
+**Aa**, sharing, and more actions in the toolbar. Show **Edit Document** in
+**Document Actions** only for editable files.
+Use a blue rule for quotations and scroll wide tables independently of the page.
 Show Markdown, text, HTML, CSV/TSV, Mermaid, and Vega-Lite with the shared offline
 renderer. Use PDFKit, image and media views for native formats. Share the bounded offline
 3D renderer between platforms, with touch controls on iOS. ZIP previews browse
@@ -70,8 +80,8 @@ have a useful state.
 ## Motion and assets
 
 Use standard platform transitions and respect Reduce Motion. Reuse assets/folio.png
-and SF Symbols. No generated illustration or visual mock is needed for this
-extension of the established native product.
+and SF Symbols. Compare the test project's **Notes/Field Notes.md** across
+platforms to check headings, quotations, lists, and tables together.
 
 ## iCloud copy management
 
