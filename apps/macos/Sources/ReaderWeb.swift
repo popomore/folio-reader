@@ -252,7 +252,7 @@ struct ReaderWeb: NSViewRepresentable {
                 self.headingID = nil
                 heading(headingID)
             } else if let y = tab?.scrollOffset, y > 0 {
-                webView.callAsyncJavaScript("window.scrollTo(0, y)", arguments: ["y": y], in: nil, in: .page)
+                webView.callAsyncJavaScript("window.folioScrollTo(y)", arguments: ["y": y], in: nil, in: .page)
             } else if let position = tab?.resumePosition {
                 tab?.resumePosition = nil
                 webView.callAsyncJavaScript("window.folioResumeReading(position, sameRevision)",

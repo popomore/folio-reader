@@ -38,6 +38,11 @@ fn html_edits_preserve_source_and_keep_the_fragment_inert() -> Result<(), Error>
         assert!(fragment.contains("Original"));
         assert!(!fragment.contains("run()") && !fragment.contains("<link"));
         let revision = document.revision.unwrap();
+        assert!(matches!(
+            workspace.save(name, &revision, "<p>A\0B</p>"),
+            Err(Error::Encoding)
+        ));
+        assert_eq!(workspace.read(name)?.source.as_deref(), Some(source));
         let changed = source.replace("Original", "Edited");
         workspace.save(name, &revision, &changed.replace("\r\n", "\n"))?;
         assert_eq!(fs::read_to_string(&file)?, format!("\u{feff}{changed}"));

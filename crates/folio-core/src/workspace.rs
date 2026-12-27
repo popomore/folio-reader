@@ -188,6 +188,7 @@ impl Workspace {
         if bytes.len() as u64 > MAX_TEXT_BYTES {
             return Err(Error::TooLarge);
         }
+        document::decode_text(&bytes)?;
         if bytes == original {
             return Ok(expected.clone());
         }

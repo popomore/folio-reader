@@ -319,11 +319,12 @@ struct EbookCheck {
         <base href="https://example.invalid/">
         <meta http-equiv="refresh" content="0;url=https://example.invalid/">
         <link rel="preconnect" href="https://example.invalid/">
-        <link rel="stylesheet" href="../Styles/main%20file.css?v=1">
+        <link rel="preload StyleSheet" as="style" href="../Styles/main%20file.css?v=1">
         <link rel="stylesheet" href="../escape.css">
         <link rel="stylesheet" href="https://example.invalid/tracker.css">
         <style>h1 { font-size: 31px }</style></head>
         <body class="issue" onload="window.authorRan=true">
+        <header style="position:fixed;top:0"><p>Fixed label</p></header>
         <main><h1 style="color: #123456">HTML fixture</h1>
         <img id="local" src="./海%20岸.svg?v=2"><img id="remote" src="https://example.invalid/tracker.png">
         <img id="missing" src="missing.png"><img id="escape" src="../../outside.svg">
@@ -382,7 +383,7 @@ struct EbookCheck {
                 style: title.fontSize === "31px" && title.color === "rgb(18, 52, 86)",
                 images: document.querySelector("#local").naturalWidth === 127 && bg.naturalWidth === 127,
                 blocked: ["#remote", "#missing", "#escape"].every(id => !document.querySelector(id).naturalWidth),
-                inert: !window.authorRan && !document.querySelector("article, script, base, iframe, [onload], link[rel=preconnect], link[href^=https]")
+                inert: !window.authorRan && !document.querySelector("article, script, base, iframe, [onload], link[rel~=preload], link[rel=preconnect], link[href^=https]")
             };
             """, contentWorld: .page) as? [String: Bool]
         try require(result?.count == 6 && result?.values.allSatisfy { $0 } == true,
@@ -392,7 +393,7 @@ struct EbookCheck {
         for _ in 0..<50 {
             if (try await web.evaluateJavaScript("""
                 location.hash === '#detail' && window.scrollY > 500 &&
-                window.folioReadingLocation().heading === 'detail'
+                window.folioReadingLocation().heading === 'detail' && window.folioReadingLocation().block === 1
                 """)) as? Bool == true {
                 jumped = true
                 break

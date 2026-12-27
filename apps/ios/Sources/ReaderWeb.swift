@@ -114,7 +114,7 @@ struct ReaderWeb: UIViewRepresentable {
             let headingPending = owner.heading != nil && owner.heading != heading
             navigateHeading(in: view)
             if !headingPending, scroll > 0 {
-                view.callAsyncJavaScript("window.scrollTo(0, y)", arguments: ["y": scroll], in: nil, in: .page)
+                view.callAsyncJavaScript("window.folioScrollTo(y)", arguments: ["y": scroll], in: nil, in: .page)
             } else if !headingPending, let position = owner.initialPosition {
                 view.callAsyncJavaScript("window.folioResumeReading(position, sameRevision)",
                     arguments: CloudReadingScript.arguments(position, revision: owner.revision), in: nil, in: .page)

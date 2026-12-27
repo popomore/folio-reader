@@ -13,13 +13,12 @@ const root = DOMPurify.sanitize(source, {
 
 // A link can also be a preconnect, preload or DNS hint. Only attach local CSS.
 for (const link of root.querySelectorAll("link")) {
+  const tokens = link.getAttribute("rel")?.toLowerCase().split(/\s+/);
   const href = link.getAttribute("href");
   const url = href && URL.canParse(href, location.href) ? new URL(href, location.href) : null;
-  if (
-    link.getAttribute("rel")?.trim().toLowerCase() !== "stylesheet" ||
-    url?.protocol !== "folio:" ||
-    url.host !== "files"
-  ) {
+  if (tokens?.includes("stylesheet") && url?.protocol === "folio:" && url.host === "files") {
+    link.rel = tokens.includes("alternate") ? "alternate stylesheet" : "stylesheet";
+  } else {
     link.remove();
   }
 }
@@ -34,8 +33,18 @@ while (head?.firstChild) document.head.append(head.firstChild);
 document.body.replaceWith(root.querySelector("body") ?? document.createElement("body"));
 
 window.folioHeading = (id) => document.getElementById(id)?.scrollIntoView({ block: "start" });
-window.addEventListener(
-  "scroll",
-  () => window.webkit?.messageHandlers.folioScroll.postMessage(window.scrollY),
-  { passive: true },
-);
+
+// Full-height layouts often scroll the main column inside a stationary shell.
+window.folioReadingRoot = () => {
+  let node = document.querySelector("main, [role=main]") ?? document.body;
+  while (node && node !== document.scrollingElement) {
+    if (
+      node.scrollHeight > node.clientHeight &&
+      ["auto", "scroll", "overlay"].includes(getComputedStyle(node).overflowY)
+    ) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return document.scrollingElement;
+};
