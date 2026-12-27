@@ -66,7 +66,7 @@ struct Folio: App {
                 Button("Find in Document") { findTab?.startFind() }
                     .keyboardShortcut("f").disabled(findTab?.canFind != true || (workspaceFocused && model.showingGit))
                 Button(model.active?.editing == true ? "Return to Reading" : "Edit Source") {
-                    if let active = model.active { active.setMode(active.editing ? .reading : .source) }
+                    if let active = model.active { model.setMode(active.editing ? .reading : .source, for: active) }
                 }
                 .keyboardShortcut("e")
                 .disabled(!workspaceFocused || model.active?.canEdit != true || model.showingGit)

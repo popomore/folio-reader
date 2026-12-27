@@ -597,7 +597,7 @@ private struct DocumentStatus: View {
             if let document = tab.document {
                 Menu {
                     if tab.canEdit {
-                        Picker("Document Mode", selection: Binding(get: { tab.mode }, set: { tab.setMode($0) })) {
+                        Picker("Document Mode", selection: Binding(get: { tab.mode }, set: { model.setMode($0, for: tab) })) {
                             Text("Reading").tag(ReaderMode.reading)
                             Text("Source").tag(ReaderMode.source)
                             Text("Source and Preview").tag(ReaderMode.split)

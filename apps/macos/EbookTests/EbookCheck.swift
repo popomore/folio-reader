@@ -105,6 +105,7 @@ struct EbookCheck {
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.title = "Folio EPUB Check"
+        try await verifySplitEditorFocus(root: root, window: window)
         let parent = ReaderTab(location: FileLocation(root: root, path: "epub3.epub"))
         func reader() -> AnyView {
             AnyView(EbookReader(parent: parent, file: root.appendingPathComponent("epub3.epub"), depth: 0,
@@ -269,6 +270,41 @@ struct EbookCheck {
         while retryTab.loading, Date() < retryDeadline { try await Task.sleep(for: .milliseconds(50)) }
         try require(!retryTab.loading && retryTab.document != nil && retryTab.mode == .reading,
                     "Retrying a failed reading-mode load via Reload from Disk must preserve Reading mode.")
+    }
+
+    @MainActor
+    static func verifySplitEditorFocus(root: URL, window: NSWindow) async throws {
+        let model = ReaderModel()
+        let code = root.appendingPathComponent("background.swift")
+        try Data("let value = 1\n".utf8).write(to: code)
+        try Data("# Active\n".utf8).write(to: root.appendingPathComponent("active.md"))
+        model.open(FileLocation(root: root, path: code.lastPathComponent))
+        model.toggleSplit()
+        model.open(FileLocation(root: root, path: "active.md"))
+        guard let background = model.groups[.left]?.active, let active = model.active else {
+            throw CoreError(message: "The split editor fixtures did not open.")
+        }
+        model.sidebar = false
+        let host = NSHostingView(rootView: ReaderWindow(model: model))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil }
+        @MainActor func waitFor(_ condition: () -> Bool, _ message: String) async throws {
+            let deadline = Date().addingTimeInterval(10)
+            while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            try require(condition(), message)
+        }
+        try await waitFor({ background.sourceView?.window === window && active.canEdit }, "Editors failed to load.")
+        model.setMode(.source, for: active)
+        try await waitFor({ active.sourceView != nil && window.firstResponder === active.sourceView },
+                          "Explicit editing did not focus the active pane.")
+        let updated = "let value = 2\n"
+        try Data(updated.utf8).write(to: code)
+        background.observedFileChanged(nil)
+        host.layoutSubtreeIfNeeded()
+        try await waitFor({ background.sourceView?.string == updated }, "The background editor did not refresh.")
+        try require(model.active === active && window.firstResponder === active.sourceView,
+                    "Refreshing a background source editor stole keyboard focus.")
     }
 
     @MainActor
