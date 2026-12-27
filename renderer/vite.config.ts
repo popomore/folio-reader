@@ -31,7 +31,7 @@ export default defineConfig({
   },
   // Separate output folders let the self-contained bundles build without a clean race.
   // web-import uses format "es" (with no exports) so webxtract's top-level await runs inside callAsyncJavaScript.
-  pack: ["reader", "model-viewer", "model-checks", "web-import"].map((name) => ({
+  pack: ["reader", "static-html", "model-viewer", "model-checks", "web-import"].map((name) => ({
     entry: { [name]: `${name}.js` },
     outDir: `dist/${name}`,
     clean: true,

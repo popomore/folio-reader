@@ -10,7 +10,7 @@ struct ReaderWeb: UIViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     let access: FolderAccess
     let path: String
-    let html: String
+    let page: ReaderPage
     let size: Double
     let fontStyle: ReaderFontStyle
     let heading: HeadingTarget?
@@ -25,6 +25,7 @@ struct ReaderWeb: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        page.configure(configuration)
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: "folio")
         configuration.userContentController.add(context.coordinator, name: "folioScroll")
         configuration.userContentController.add(context.coordinator, name: "folioReading")
@@ -32,9 +33,11 @@ struct ReaderWeb: UIViewRepresentable {
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
-        view.isOpaque = false
-        view.backgroundColor = FolioPalette.paperUIColor
-        view.scrollView.backgroundColor = FolioPalette.paperUIColor
+        if !page.isHTML {
+            view.isOpaque = false
+            view.backgroundColor = FolioPalette.paperUIColor
+            view.scrollView.backgroundColor = FolioPalette.paperUIColor
+        }
         view.allowsLinkPreview = false
         view.accessibilityIdentifier = "document-preview"
         return view
@@ -54,7 +57,7 @@ struct ReaderWeb: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKScriptMessageHandler {
         var owner: ReaderWeb
-        private var html: String?
+        private var documentURL: URL?
         private var style = ""
         private var heading: HeadingTarget?
         private var ready = false
@@ -64,11 +67,14 @@ struct ReaderWeb: UIViewRepresentable {
         init(owner: ReaderWeb) { self.owner = owner }
 
         func update(_ owner: ReaderWeb, in view: WKWebView) {
+            let url = owner.page.url(for: owner.path)
+            let reload = documentURL != url || self.owner.page != owner.page ||
+                self.owner.path != owner.path || self.owner.access.root != owner.access.root
             self.owner = owner
-            if html != owner.html {
-                html = owner.html
+            if reload {
+                documentURL = url
                 ready = false
-                view.load(URLRequest(url: URL(string: "folio://reader/index.html")!))
+                view.load(URLRequest(url: url))
             } else if ready {
                 appearance(in: view)
                 navigateHeading(in: view)
@@ -86,6 +92,7 @@ struct ReaderWeb: UIViewRepresentable {
         }
 
         private func appearance(in view: WKWebView) {
+            guard !owner.page.isHTML else { return }
             let next = "\(scheme)/\(owner.size)/\(owner.fontStyle.rawValue)"
             guard style != next else { return }
             style = next
@@ -133,9 +140,7 @@ struct ReaderWeb: UIViewRepresentable {
 
         func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
-            if action.navigationType == .other, url.scheme == "folio", url.host == "reader", url.path == "/index.html" {
-                return .allow
-            }
+            if ReaderPage.allowsNavigation(action, documentURL: documentURL) { return .allow }
             if action.navigationType == .linkActivated {
                 if url.scheme == "folio", url.host == "files" {
                     let relative = String(url.path.dropFirst())
@@ -177,7 +182,7 @@ struct ReaderWeb: UIViewRepresentable {
         }
 
         private func resource(_ url: URL) async throws -> (Data, String) {
-            if url.host == "reader", url.path == "/index.html" { return (Data(page.utf8), "text/html") }
+            if url == documentURL { return (try owner.page.data(fragment: fragmentPage), "text/html") }
             if url.host == "reader", ["/reader.css", "/reader.js", "/page.js"].contains(url.path) {
                 guard let file = Bundle.main.url(forResource: url.deletingPathExtension().lastPathComponent,
                                                  withExtension: url.pathExtension) else { throw URLError(.fileDoesNotExist) }
@@ -195,12 +200,15 @@ struct ReaderWeb: UIViewRepresentable {
             }
             if url.host == "files" {
                 let access = owner.access
-                return try await Task.detached { try WorkspaceIO.image(String(url.path.dropFirst()), access: access) }.value
+                let html = owner.page.isHTML
+                return try await Task.detached {
+                    try WorkspaceIO.readerResource(String(url.path.dropFirst()), access: access, forHTML: html)
+                }.value
             }
             throw URLError(.unsupportedURL)
         }
 
-        private var page: String {
+        private func fragmentPage(_ html: String) -> String {
             var base = URLComponents()
             base.scheme = "folio"
             base.host = "files"
@@ -210,7 +218,7 @@ struct ReaderWeb: UIViewRepresentable {
                 .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
             let widthEm = 700.0 / 16.0
             let proseScale = owner.fontStyle == .editorial ? 1.06 : 1.0
-            let charts = owner.html.contains("language-mermaid") || owner.html.contains("language-vega-lite")
+            let charts = html.contains("language-mermaid") || html.contains("language-vega-lite")
             return """
             <!doctype html>
             <html data-color-scheme="\(scheme)" data-font="\(owner.fontStyle.rawValue)" data-serif="\(owner.fontStyle.isSerif)" style="--text-size:\(owner.size)px;--reading-width:\(widthEm * owner.size * proseScale)px;\(theme.readerDeclarations)">
@@ -224,7 +232,7 @@ struct ReaderWeb: UIViewRepresentable {
             \(charts ? "<script defer src=\"folio://reader/reader.js\"></script>" : "")
             <title>\(owner.path.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;"))</title>
             </head>
-            <body><article>\(owner.html)</article></body>
+            <body><article>\(html)</article></body>
             </html>
             """
         }

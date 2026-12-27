@@ -96,13 +96,15 @@ enables public links, or submits an App Store release.
   document; unsaved recovery drafts remain available for review.
 - Markdown, UTF-8 text/source, sanitized HTML, CSV/TSV, Mermaid, and Vega-Lite use
   the shared renderer. Relative document links and local images stay within the
-  selected folder. Remote images, scripts, and chart datasets are blocked.
+  selected folder. HTML pages retain their own layout, inline styles and local
+  stylesheets, including CSS imports, images and fonts. Use **Add Folder** to
+  keep those assets together. Remote resources and page scripts are blocked.
   Tapped HTTP, HTTPS, and mail links open through the system.
 - PDF, common images, RTF, audio, and video use native readers. Native previews
   use temporary private copies and do not hold a File Provider operation open.
   Media does not start automatically.
 - **Share File** is available directly in the reader toolbar. For editable
-  Markdown and plain text, choose **Document Actions → Edit Document**. **Save** checks
+  Markdown, HTML and plain text, choose **Document Actions → Edit Document**. **Save** checks
   the exact content revision read from disk, preserves UTF-8 BOM and CRLF, and
   refuses to replace a file changed elsewhere. The editor keeps its draft and
   offers a share action if saving fails.

@@ -106,6 +106,7 @@ struct EbookCheck {
         window.isReleasedWhenClosed = false
         window.title = "Folio EPUB Check"
         try await verifySplitEditorFocus(root: root, window: window)
+        try await verifyHTML(in: root, window: window)
         let parent = ReaderTab(location: FileLocation(root: root, path: "epub3.epub"))
         func reader() -> AnyView {
             AnyView(EbookReader(parent: parent, file: root.appendingPathComponent("epub3.epub"), depth: 0,
@@ -308,6 +309,142 @@ struct EbookCheck {
     }
 
     @MainActor
+    static func verifyHTML(in folder: URL, window: NSWindow) async throws {
+        let root = folder.appendingPathComponent("HTML-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let site = root.appendingPathComponent("Site")
+        let path = "章节 one/Page #1.html"
+        let original = """
+        <!doctype html><html class="catalog"><head>
+        <base href="https://example.invalid/">
+        <meta http-equiv="refresh" content="0;url=https://example.invalid/">
+        <link rel="preconnect" href="https://example.invalid/">
+        <link rel="stylesheet" href="../Styles/main%20file.css?v=1">
+        <link rel="stylesheet" href="../escape.css">
+        <link rel="stylesheet" href="https://example.invalid/tracker.css">
+        <style>h1 { font-size: 31px }</style></head>
+        <body class="issue" onload="window.authorRan=true">
+        <main><h1 style="color: #123456">HTML fixture</h1>
+        <img id="local" src="./海%20岸.svg?v=2"><img id="remote" src="https://example.invalid/tracker.png">
+        <img id="missing" src="missing.png"><img id="escape" src="../../outside.svg">
+        <a href="../next.html#more">Next</a><a id="jump" href="#detail">Details</a>
+        <h2 id="detail" style="margin:1000px 0">Details</h2></main>
+        <script>window.authorRan=true</script><iframe src="https://example.invalid/"></iframe>
+        </body></html>
+        """
+        let image = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="127" height="42"><rect width="127" height="42"/></svg>
+        """
+        let styles = """
+        @import "./nested/layout.css";
+        @font-face { font-family: Example; src: url("./local.woff2"); }
+        html.catalog body.issue > main { padding: 23px; background-image: url("../Images/cover.svg"); }
+        h1 { font-family: Example; }
+        """
+        func write(_ text: String, at path: String) throws {
+            let file = site.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+        try write(original, at: path)
+        try write(image, at: "章节 one/海 岸.svg")
+        try write(image, at: "Images/cover.svg")
+        try write(styles, at: "Styles/main file.css")
+        try write("main {margin: 17px}", at: "Styles/nested/layout.css")
+        guard let font = Bundle.main.url(forResource: "Newsreader-Regular", withExtension: "woff2", subdirectory: "Fonts")
+        else { throw CoreError(message: "Missing font fixture.") }
+        try Data(contentsOf: font).write(to: site.appendingPathComponent("Styles/local.woff2"))
+        try Data(image.utf8).write(to: root.appendingPathComponent("outside.svg"))
+        let outside = root.appendingPathComponent("outside.css")
+        try Data("main {display:none}".utf8).write(to: outside)
+        try FileManager.default.createSymbolicLink(at: site.appendingPathComponent("escape.css"), withDestinationURL: outside)
+
+        let location = FileLocation(root: site, path: path)
+        let tab = ReaderTab(location: location)
+        var followed: URL?
+        let host = NSHostingView(rootView: TabDocument(tab: tab, appearance: Appearance(),
+            setMediaActivity: { _, _ in }, follow: { followed = $0 }))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil }
+        tab.load()
+        let web = try await webView(in: host, containing: "HTML fixture")
+        let result = try await web.callAsyncJavaScript("""
+            await document.fonts.ready;
+            const main = getComputedStyle(document.querySelector("main"));
+            const title = getComputedStyle(document.querySelector("h1"));
+            const bg = new Image();
+            bg.src = main.backgroundImage.slice(5, -2);
+            await bg.decode();
+            return {
+                layout: main.paddingTop === "23px" && main.marginLeft === "17px" && main.display !== "none",
+                font: [...document.fonts].some(f => f.family === "Example" && f.status === "loaded"),
+                style: title.fontSize === "31px" && title.color === "rgb(18, 52, 86)",
+                images: document.querySelector("#local").naturalWidth === 127 && bg.naturalWidth === 127,
+                blocked: ["#remote", "#missing", "#escape"].every(id => !document.querySelector(id).naturalWidth),
+                inert: !window.authorRan && !document.querySelector("article, script, base, iframe, [onload], link[rel=preconnect], link[href^=https]")
+            };
+            """, contentWorld: .page) as? [String: Bool]
+        try require(result?.count == 6 && result?.values.allSatisfy { $0 } == true,
+                    "Standalone HTML rendering or isolation failed: \(result ?? [:])")
+        _ = try await web.evaluateJavaScript("document.getElementById('jump').click()")
+        var jumped = false
+        for _ in 0..<50 {
+            if (try await web.evaluateJavaScript("""
+                location.hash === '#detail' && window.scrollY > 500 &&
+                window.folioReadingLocation().heading === 'detail'
+                """)) as? Bool == true {
+                jumped = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try require(jumped && followed == nil, "HTML anchors must scroll and track position without reopening the page.")
+        _ = try await web.evaluateJavaScript("document.querySelector('a').click()")
+        for _ in 0..<50 where followed == nil { try await Task.sleep(for: .milliseconds(50)) }
+        try require(followed?.path == "/next.html" && followed?.fragment == "more", "The HTML link resolved incorrectly.")
+        try require(tab.mode == .reading && tab.canEdit, "HTML must open in reading mode with source available.")
+        tab.setMode(.source)
+        for _ in 0..<50 where tab.sourceView == nil { try await Task.sleep(for: .milliseconds(50)) }
+        try require(tab.sourceView?.string == original && !tab.dirty, "HTML source must preserve the original markup.")
+        tab.setMode(.split)
+        let split = try await webView(in: host, containing: "HTML fixture")
+        tab.draft = original.replacingOccurrences(of: "31px", with: "38px")
+        var updated = false
+        for _ in 0..<100 {
+            if (try? await split.evaluateJavaScript("getComputedStyle(document.querySelector('h1')).fontSize")) as? String == "38px" {
+                updated = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try require(updated && tab.dirty && tab.sourceView != nil, "CSS-only edits failed to update the split preview.")
+        try require(try Data(contentsOf: site.appendingPathComponent(path)) == Data(original.utf8),
+                    "Previewing a draft modified the file.")
+        tab.draft = original
+        tab.setMode(.reading)
+        _ = try await webView(in: host, containing: "HTML fixture")
+
+        let saved = ReaderTab(location: FileLocation(root: site, path: "edit.htm"))
+        try write(original, at: saved.location.path)
+        saved.load()
+        for _ in 0..<100 where saved.loading { try await Task.sleep(for: .milliseconds(50)) }
+        saved.setMode(.source)
+        let edited = original.replacingOccurrences(of: "HTML fixture", with: "Edited")
+        saved.draft = edited
+        try require(saved.save(), "Could not save the separate HTML fixture.")
+        try require(try Data(contentsOf: site.appendingPathComponent("edit.htm")) == Data(edited.utf8),
+                    "HTML save dropped source markup.")
+        let protected = ReaderTab(location: location, readOnly: true)
+        protected.load()
+        for _ in 0..<100 where protected.loading { try await Task.sleep(for: .milliseconds(50)) }
+        protected.setMode(.source)
+        try require(protected.preview?.isHTML == true && !protected.canEdit && !protected.editing && !protected.save(),
+                    "Read-only HTML previews must reject editing and saving.")
+        print("Verified standalone HTML styles, relative assets, isolation, navigation, source, live preview and save.")
+    }
+
+    @MainActor
     static func verifyObservedEditing(root: URL) async throws {
         let file = root.appendingPathComponent("observed-original.md")
         try Data("# Original content\n".utf8).write(to: file)
@@ -353,7 +490,7 @@ struct EbookCheck {
             }
             try await Task.sleep(for: .milliseconds(50))
         }
-        throw CoreError(message: "Native EPUB reader did not display: \(text)")
+        throw CoreError(message: "Native reader did not display: \(text)")
     }
 
 }

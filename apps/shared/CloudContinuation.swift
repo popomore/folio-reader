@@ -47,13 +47,13 @@ enum CloudReadingScript {
     static let tracking = #"""
     (() => {
       let timer;
-      const blocks = () => [...document.querySelectorAll("article h1, article h2, article h3, article h4, article h5, article h6, article p, article pre, article table, article blockquote")];
+      const blocks = () => [...document.body.querySelectorAll("h1, h2, h3, h4, h5, h6, p, pre, table, blockquote")];
       window.folioReadingLocation = () => {
         const all = blocks();
         let index = all.findIndex(node => node.getBoundingClientRect().bottom > 12);
         if (index < 0) index = Math.max(0, all.length - 1);
         const rect = all[index]?.getBoundingClientRect();
-        const heading = [...document.querySelectorAll("article h1[id], article h2[id], article h3[id], article h4[id], article h5[id], article h6[id]")]
+        const heading = [...document.body.querySelectorAll("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]")]
           .filter(node => node.getBoundingClientRect().top <= 24).at(-1)?.id ?? null;
         return {heading, block: all.length ? index : null,
           blockOffset: rect ? Math.max(0, Math.min(1, -rect.top / Math.max(1, rect.height))) : 0,

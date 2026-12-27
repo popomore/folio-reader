@@ -32,6 +32,35 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data([0xef, 0xbb, 0xbf] + Array("# Saved\r\n".utf8)))
     }
 
+    func testHTMLEditingPreservesMarkupAndRecoversConflicts() async throws {
+        let path = "edit.html"
+        let file = base.appendingPathComponent(path)
+        let source = "<style>p {color: red}</style><p>Original</p><script>example()</script>"
+        try Data(source.utf8).write(to: file)
+        let folder = try await WorkspaceIO.remember(base)
+        let storage = base.appendingPathComponent("State")
+        let session = DocumentSession(folder: folder, path: path, storage: storage)
+        await session.load()
+        XCTAssertTrue(session.canEdit)
+        XCTAssertEqual(session.draft, source)
+        let edited = source.replacingOccurrences(of: "red", with: "blue")
+        session.draft = edited
+        let saved = await session.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(session.opened?.document.readerPage, .html(edited))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), edited)
+
+        session.draft = edited + "<p>Unsaved</p>"
+        try Data("External".utf8).write(to: file)
+        let overwritten = await session.save()
+        XCTAssertFalse(overwritten)
+        let recovered = DocumentSession(folder: folder, path: path, storage: storage)
+        await recovered.load()
+        XCTAssertTrue(recovered.recovered)
+        XCTAssertEqual(recovered.draft, session.draft)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "External")
+    }
+
     func testFolderListingAndImageAccessEnforceTheSelectedBoundary() async throws {
         let root = base.appendingPathComponent("Project")
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Notes"), withIntermediateDirectories: true)
@@ -45,8 +74,13 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(entries.map(\.name), ["Notes", "note.md"])
         let access = try FolderAccess(folder: folder)
         for path in ["../outside.png", "escape.png", ".git/config", "/outside.png", "note.md"] {
-            XCTAssertThrowsError(try WorkspaceIO.image(path, access: access), path)
+            XCTAssertThrowsError(try WorkspaceIO.readerResource(path, access: access), path)
         }
+        try Data("body {color: navy}".utf8).write(to: root.appendingPathComponent("theme.css"))
+        XCTAssertThrowsError(try WorkspaceIO.readerResource("theme.css", access: access))
+        XCTAssertEqual(try WorkspaceIO.readerResource("theme.css", access: access, forHTML: true).1, "text/css")
+        XCTAssertThrowsError(try WorkspaceIO.readerResource("note.md", access: access, forHTML: true))
+        XCTAssertThrowsError(try WorkspaceIO.readerResource("escape.png", access: access, forHTML: true))
         do {
             _ = try await WorkspaceIO.open(folder, path: "../outside.png")
             XCTFail("Reading outside the folder must fail")

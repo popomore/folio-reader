@@ -1,0 +1,5 @@
+html.field-guide body.coast > main {
+  padding: 28px;
+  background: #eef8fa url("../../Images/folio.png") right 12px top 12px / 32px no-repeat;
+  font-family: system-ui;
+}

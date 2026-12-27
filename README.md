@@ -32,6 +32,24 @@ In **Settings → Appearance → Themes**, choose **Open Theme Folder** to find
 **Reload Themes**. Omitted colors inherit the defaults. Finder Quick Look uses
 the bundled colors.
 
+## Local HTML pages
+
+Open a project folder to preview an HTML page with its own layout, styles,
+images and fonts. Relative paths in the page resolve from the HTML file.
+CSS imports and background images resolve from the stylesheet that refers to
+them. For a page that uses `../`, open the folder containing both the page and
+its assets. A standalone Mac preview can only read assets in the file's folder
+and its subfolders.
+
+Folio displays static HTML offline. Page scripts, remote resources, embedded
+frames and form submissions are blocked. Finder Quick Look and EPUB chapters
+keep the reader's simplified layout.
+
+On Mac, click **HTML** in the workspace status bar and choose **Source** or
+**Source and Preview**. Press Command-E to switch between reading and editing.
+The editor keeps the original markup, including scripts omitted from the
+preview. Press Command-S to save.
+
 ## 3D models and printing
 
 Open **STL, OBJ, PLY, glTF, GLB, and 3MF** files in a workspace or floating preview.
@@ -173,7 +191,7 @@ The iOS app supports iPhone and iPad on iOS 17 or later. Add a folder from Files
 to read and edit in place, or import individual files to keep a copy in Folio.
 It includes Markdown, source text, HTML, tables, Mermaid and Vega-Lite previews,
 native PDF, image and media readers, ZIP browsing, interactive 3D previews, and
-revision-checked Markdown/text editing with recovery drafts. Git history remains
+revision-checked Markdown, HTML and text editing with recovery drafts. Git history remains
 a macOS feature.
 
 ```sh

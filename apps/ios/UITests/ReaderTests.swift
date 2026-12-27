@@ -107,6 +107,24 @@ final class ReaderTests: XCTestCase {
         }
     }
 
+    func testHTMLPreviewSourceAndRelativeLink() {
+        sample()
+        tapFile("Notes")
+        tapFile("Notes/Coast.html")
+        let title = app.webViews.staticTexts["Coastal observations"]
+        XCTAssertTrue(title.waitForExistence(timeout: documentTimeout))
+        app.buttons["Document Actions"].tap()
+        app.buttons["Edit Document"].tap()
+        let editor = app.textViews["document-source"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue((editor.value as? String)?.contains("./Styles/coast.css?v=2") == true)
+        app.buttons["Cancel"].tap()
+        let link = app.webViews.links["Read field notes"]
+        XCTAssertTrue(link.waitForExistence(timeout: documentTimeout))
+        link.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+    }
+
     func testEditSaveAndReopen() {
         sample()
         notes()

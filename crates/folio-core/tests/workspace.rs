@@ -24,6 +24,32 @@ fn rich_preview_is_readable_and_escapes_author_html() {
 }
 
 #[test]
+fn html_edits_preserve_source_and_keep_the_fragment_inert() -> Result<(), Error> {
+    let root = tempdir()?;
+    let workspace = Workspace::open(root.path())?;
+    let source = "<html><head><link rel='stylesheet' href='theme.css'></head>\r\n<body onload='run()'><script>run()</script><h1>Original</h1></body></html>";
+    for name in ["index.html", "page.HTM", "chapter.xhtml", "page.xht"] {
+        let file = root.path().join(name);
+        fs::write(&file, format!("\u{feff}{source}"))?;
+        let document = workspace.read(name)?;
+        assert_eq!(document.kind, FileKind::Html);
+        assert_eq!(document.source.as_deref(), Some(source));
+        let fragment = document.preview.unwrap().html;
+        assert!(fragment.contains("Original"));
+        assert!(!fragment.contains("run()") && !fragment.contains("<link"));
+        let revision = document.revision.unwrap();
+        let changed = source.replace("Original", "Edited");
+        workspace.save(name, &revision, &changed.replace("\r\n", "\n"))?;
+        assert_eq!(fs::read_to_string(&file)?, format!("\u{feff}{changed}"));
+        assert!(matches!(
+            workspace.save(name, &revision, "stale"),
+            Err(Error::Conflict)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn save_preserves_text_format_and_detects_conflicts() -> Result<(), Error> {
     let root = tempdir()?;
     let file = root.path().join("note.md");

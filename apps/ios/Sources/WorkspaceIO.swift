@@ -140,20 +140,13 @@ enum WorkspaceIO {
         }.value
     }
 
-    static func image(_ path: String, access: FolderAccess,
-                      coordination: any FileCoordinating = SystemFileCoordination()) throws -> (Data, String) {
+    static func readerResource(_ path: String, access: FolderAccess, forHTML: Bool = false,
+                               coordination: any FileCoordinating = SystemFileCoordination()) throws -> (Data, String) {
         let target = try file(path, in: access)
-        let types = ["png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
-                     "webp": "image/webp", "avif": "image/avif", "bmp": "image/bmp", "svg": "image/svg+xml"]
         return try coordination.coordinate(at: target, writing: false) { url in
             let path = try relativePath(for: url, in: access)
             let actual = try file(path, in: access)
-            guard let mime = types[actual.pathExtension.lowercased()] else { throw URLError(.noPermissionsToReadFile) }
-            let values = try actual.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values.isRegularFile == true, let size = values.fileSize, size <= 24 * 1024 * 1024 else {
-                throw URLError(.dataLengthExceedsMaximum)
-            }
-            return (try Data(contentsOf: actual), mime)
+            return try ReaderPage.resource(at: actual, forHTML: forHTML)
         }
     }
 
