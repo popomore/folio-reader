@@ -21,6 +21,7 @@ struct Folio: App {
         Window("Folio", id: "workspace") {
             WorkspaceSceneContent(delegate: delegate, model: model, updates: updates, settings: settings)
         }
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .defaultSize(width: 1130, height: 760)
         .commands {
             CommandMenu("iCloud") {
@@ -65,7 +66,7 @@ struct Folio: App {
                 Button("Find in Document") { findTab?.startFind() }
                     .keyboardShortcut("f").disabled(findTab?.canFind != true || (workspaceFocused && model.showingGit))
                 Button(model.active?.editing == true ? "Return to Reading" : "Edit Source") {
-                    if let active = model.active { active.setMode(active.editing ? .reading : .source) }
+                    if let active = model.active { model.setMode(active.editing ? .reading : .source, for: active) }
                 }
                 .keyboardShortcut("e")
                 .disabled(!workspaceFocused || model.active?.canEdit != true || model.showingGit)
@@ -94,7 +95,7 @@ struct Folio: App {
                 Divider()
                 Button("Increase Text Size") { model.appearance.size = min(30, model.appearance.size + 1) }.keyboardShortcut("=")
                 Button("Decrease Text Size") { model.appearance.size = max(13, model.appearance.size - 1) }.keyboardShortcut("-")
-                Button("Reset Text Size") { model.appearance.size = 18 }.keyboardShortcut("0")
+                Button("Reset Text Size") { model.appearance.size = Appearance.defaultSize }.keyboardShortcut("0")
             }
         }
         Window("Quick Preview", id: QuickPreviewRequest.windowID) {

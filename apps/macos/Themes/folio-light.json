@@ -1,11 +1,11 @@
 {
   "workspace": {
-    "surface": "#f2f4f8",
-    "line": "#dde2ea",
-    "selection": "#e1e8f3",
-    "hover": "#e9edf4",
-    "focus": "#3b5d92",
-    "secondary-text": "#5d6675"
+    "surface": "#edf3fb",
+    "line": "#d8dfe9",
+    "selection": "#d3e5ff",
+    "hover": "#e6eef9",
+    "focus": "#145ad5",
+    "secondary-text": "#545f70"
   },
   "editor": {
     "background": "#f7f8fb",
@@ -28,14 +28,14 @@
     "removed": "#c42b3c"
   },
   "reader": {
-    "paper": "#fcfcfd",
-    "ink": "#1c2129",
-    "muted": "#5d6675",
-    "line": "#dde2ea",
-    "line-muted": "#dde2eab8",
-    "inset": "#f3f5f9",
-    "inline-code": "#3b5d9214",
-    "link": "#2b5ca8"
+    "paper": "#ffffff",
+    "ink": "#171921",
+    "muted": "#545f70",
+    "line": "#cdd4df",
+    "line-muted": "#d9dee8",
+    "inset": "#f1f3f7",
+    "inline-code": "#145ad514",
+    "link": "#145ad5"
   },
   "reader-syntax": {
     "comment": "#687282",

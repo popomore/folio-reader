@@ -30,7 +30,7 @@ final class UnifiedLibraryTests: XCTestCase {
         XCTAssertTrue(cloud.waitForExistence(timeout: 5))
         cloud.tap()
         XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: documentTimeout))
-        XCTAssertFalse(app.buttons["Edit Document"].exists)
+        app.checkEditingAvailable(false)
         select("Recent")
         XCTAssertTrue(app.buttons["recent-Field Notes.md"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["recent-Reading Plan.md"].exists)

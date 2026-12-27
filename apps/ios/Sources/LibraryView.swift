@@ -116,7 +116,10 @@ struct LibraryView: View {
                 TabView(selection: $tabs.destination) {
                     ForEach(LibraryDestination.allCases) { destination in
                         NavigationStack(path: routes(for: destination)) { libraryRoot(destination) }
-                            .tabItem { Label(destination.title, systemImage: destination.icon) }
+                            .tabItem {
+                                Label(destination.title, systemImage: destination.icon)
+                                    .environment(\.symbolVariants, .none)
+                            }
                             .badge(destination == .shared ? cloud.unreadShares : 0)
                             .tag(destination)
                     }
@@ -129,15 +132,22 @@ struct LibraryView: View {
                             if !wide { columns = .doubleColumn }
                         }
                     })) {
-                        ForEach(LibraryDestination.allCases) { destination in
-                            NavigationLink(value: destination) {
-                                Label(destination.title, systemImage: destination.icon)
-                            }.badge(destination == .shared ? cloud.unreadShares : 0)
+                        Section {
+                            ForEach(LibraryDestination.allCases) { destination in
+                                NavigationLink(value: destination) {
+                                    Label(destination.title, systemImage: destination.icon)
+                                        .frame(minHeight: 44)
+                                }.badge(destination == .shared ? cloud.unreadShares : 0)
+                            }
+                        } header: {
+                            FolioWordmark().textCase(nil).padding(.bottom, 16)
                         }
                     }
                     .listStyle(.sidebar)
-                    .navigationTitle("Folio")
-                    .navigationSplitViewColumnWidth(min: 150, ideal: 180, max: 240)
+                    .scrollContentBackground(.hidden)
+                    .background(FolioPalette.surface)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .navigationSplitViewColumnWidth(min: 170, ideal: 204, max: 260)
                 } content: {
                     NavigationStack(path: routes(for: tabs.destination)) { libraryRoot(tabs.destination) }
                 } detail: {
@@ -314,11 +324,14 @@ struct LibraryView: View {
                 SharedLibrary(cloud: cloud, opening: openingCloudID, open: { beginCloudOpen($0) },
                               cancel: { cloudTask?.cancel() }, copy: copyToLocal, manage: { managingCopies = true })
             case .files: libraryList
-            case .recent: recentList
-
+            case .recent:
+                RecentList(entries: visibleRecent, selected: compactLayout ? nil : navigation.selected,
+                           opening: openingCloudID != nil, open: openRecent, browse: { tabs.destination = .files })
             }
         }
-            .navigationTitle(destination == .recent ? "Recently Read" : destination.title)
+            .navigationTitle(destination == .recent ? "" : destination.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(FolioPalette.paper, for: .navigationBar)
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
                 case .folder(let location):
@@ -329,17 +342,38 @@ struct LibraryView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Settings", systemImage: "gearshape") { settings = true }.labelStyle(.iconOnly)
+                if compactLayout && destination == .recent {
+                    if #available(iOS 26, *) {
+                        ToolbarItem(placement: .topBarLeading) { FolioWordmark() }
+                            .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .topBarLeading) { FolioWordmark() }
+                    }
+                } else if destination != .recent {
+                    ToolbarItem(placement: .principal) {
+                        Text(destination.title)
+                            .font(.system(.title2, design: .serif, weight: .bold))
+                            .foregroundStyle(FolioPalette.ink)
+                            .accessibilityAddTraits(.isHeader)
+                    }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button("Add Folder", systemImage: "folder.badge.plus") { pick(.folder) }
-                        Button("New iCloud Folder", systemImage: "icloud") { creating = true }.disabled(!cloud.available)
-                        Button("Import Files", systemImage: "square.and.arrow.down") { pick(.files) }
-                    } label: { Label("Add", systemImage: "plus") }
+                if #available(iOS 26, *) {
+                    ToolbarItemGroup(placement: .primaryAction) { libraryActions }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItemGroup(placement: .primaryAction) { libraryActions }
                 }
             }
+    }
+
+    @ViewBuilder
+    private var libraryActions: some View {
+        Button("Settings", systemImage: "gearshape") { settings = true }.labelStyle(.iconOnly)
+        Menu {
+            Button("Add Folder", systemImage: "folder.badge.plus") { pick(.folder) }
+            Button("New iCloud Folder", systemImage: "icloud") { creating = true }.disabled(!cloud.available)
+            Button("Import Files", systemImage: "square.and.arrow.down") { pick(.files) }
+        } label: { Label("Add", systemImage: "plus") }
     }
 
     private func copyToLocal(_ item: CloudItem) {
@@ -448,12 +482,12 @@ struct LibraryView: View {
     private func inboxLabel(_ item: InboxItem, local: LibraryLooseFile?) -> some View {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
         return HStack(spacing: 10) {
-            FolioFileIcon(name: item.name, kind: nil, isWebClip: local?.webURL != nil)
+            FolioFileIcon(name: item.name, kind: nil, isWebClip: local?.webURL != nil, style: typeSize.isAccessibilitySize ? .compact : .badge)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.name)
-                    .font(.subheadline.weight(.medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(FolioPalette.ink)
-                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).truncationMode(.middle)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
                 if let local { fileStatus(local) }
             }
             Spacer(minLength: 0)
@@ -468,8 +502,8 @@ struct LibraryView: View {
                 .accessibilityLabel(local == nil ? "iCloud Drive" : "On This Device")
         }
         .foregroundStyle(FolioPalette.secondaryInk)
-        .padding(.vertical, 5)
-        .frame(minHeight: 44).contentShape(Rectangle())
+        .padding(.vertical, 8)
+        .frame(minHeight: 64).contentShape(Rectangle())
     }
 
     private var inboxList: some View {
@@ -776,9 +810,9 @@ struct LibraryView: View {
                 .accessibilityIdentifier("manage-reading-copies")
             } footer: { Text("Removing a library entry keeps its files. Download and cloud-copy cleanup are separate actions.") }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(FolioPalette.surface)
+        .background(FolioPalette.paper)
         .searchable(text: $filter.query, prompt: "Search Files")
         .toolbar { ToolbarItem(placement: .primaryAction) { LibraryFilterMenu(filter: $filter) } }
         .refreshable { await cloud.refresh() }
@@ -822,67 +856,12 @@ struct LibraryView: View {
         }
     }
 
-    private var recentList: some View {
-        List {
-            ForEach(visibleRecent) { entry in
-                let displayName = library.looseFiles.first { $0.folderID == entry.folderID && $0.path == entry.path }?.name ?? entry.name
-                Button {
-                    if let identity = entry.cloud, let item = cloud.item(identity.id) {
-                        beginCloudOpen(item, position: cloud.position(item, path: entry.path))
-                    } else if let folder = library.folders.first(where: { $0.id == entry.folderID }) { open(folder, entry.path) }
-                } label: {
-                    HStack(spacing: 12) {
-                        FolioFileIcon(name: displayName, kind: nil, style: .badge)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(displayName)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(FolioPalette.ink)
-                                .lineLimit(2)
-                            HStack(spacing: 6) {
-                                if let identity = entry.cloud, let item = cloud.item(identity.id) {
-                                    Text(cloud.description(item)).font(.caption).foregroundStyle(FolioPalette.secondaryInk).lineLimit(1)
-                                } else {
-                                    Text(library.folders.first { $0.id == entry.folderID }?.name ?? "On This Device")
-                                        .font(.caption).foregroundStyle(FolioPalette.secondaryInk).lineLimit(1)
-                                }
-                                Text("·").font(.caption).foregroundStyle(FolioPalette.secondaryInk.opacity(0.6))
-                                Text(entry.opened, style: .relative)
-                                    .font(.caption).monospacedDigit()
-                                    .foregroundStyle(FolioPalette.secondaryInk)
-                            }
-                            if let identity = entry.cloud, let item = cloud.item(identity.id), let status = cloud.status(item) {
-                                Text(status).font(.caption).foregroundStyle(FolioPalette.secondaryInk)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }.frame(minHeight: 44)
-                }
-                .listRowBackground(FolioPalette.paper)
-                .accessibilityIdentifier("recent-\(entry.name)")
-                .disabled(openingCloudID != nil)
-            }
-            if visibleRecent.isEmpty {
-                FolioEmptyState("Nothing Read Yet", systemImage: "clock",
-                                description: "Files opened on this device appear here, whatever their source.") {
-                    Button { tabs.destination = .files } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "folder")
-                            Text("Browse Files")
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
+    private func openRecent(_ entry: RecentFile) {
+        if let identity = entry.cloud, let item = cloud.item(identity.id) {
+            beginCloudOpen(item, position: cloud.position(item, path: entry.path))
+        } else if let folder = library.folders.first(where: { $0.id == entry.folderID }) {
+            open(folder, entry.path)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(FolioPalette.surface)
     }
 
     private func beginCloudOpen(_ item: CloudItem, position: CloudPosition? = nil) {
@@ -1002,9 +981,9 @@ struct FolderBrowser: View {
                     .accessibilityIdentifier("file:\(entry.path)")
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(FolioPalette.surface)
+        .background(FolioPalette.paper)
         .overlay {
             if listing.loading {
                 ProgressView("Opening Folder…")

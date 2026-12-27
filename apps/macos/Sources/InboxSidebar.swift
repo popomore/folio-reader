@@ -18,7 +18,6 @@ extension ReaderModel {
 struct InboxSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
-    @FocusState private var searching: Bool
     @State private var files: [InboxEntry] = []
     @State private var deleting: InboxEntry?
     @State private var query = ""
@@ -32,22 +31,7 @@ struct InboxSidebar: View {
         let entries = visibleFiles
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField(width < 190 ? "Search" : "Search Inbox", text: $query)
-                        .textFieldStyle(.plain).focused($searching).accessibilityLabel("Search Inbox")
-                    if !query.isEmpty {
-                        Button("Clear Search", systemImage: "xmark.circle.fill") { searching = false; query = "" }
-                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.callout)
-                .padding(.horizontal, 8).frame(height: 27)
-                .background(WorkspaceStyle.paper, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(searching ? WorkspaceStyle.focus : WorkspaceStyle.line, lineWidth: 1)
-                }
+                FolioSearchField(prompt: width < 190 ? "Search" : "Search Inbox", query: $query)
                 Button {
                     let panel = NSOpenPanel()
                     panel.allowsMultipleSelection = true
@@ -65,8 +49,9 @@ struct InboxSidebar: View {
                     ForEach(entries) { entry in
                         let selected = model.active?.location.url == entry.url
                         Button { model.openURLs([entry.url]) } label: {
-                            LibraryFileLabel(name: entry.name, storage: entry.account == nil ? .local : .iCloud) {
-                                if width >= 210 && entry.received != .distantPast {
+                            LibraryFileLabel(name: entry.name, storage: entry.account == nil ? .local : .iCloud,
+                                             selected: selected, compact: width < WorkspaceStyle.fileBadgeMinimumWidth) {
+                                if width >= 260 && entry.received != .distantPast {
                                     Text(entry.received, format: .dateTime.month(.abbreviated).day())
                                 }
                             }

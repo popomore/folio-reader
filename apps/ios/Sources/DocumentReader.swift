@@ -208,36 +208,20 @@ private struct ReaderContent: View {
         .background(FolioPalette.paper)
         .navigationTitle(title ?? session.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(FolioPalette.paper, for: .navigationBar)
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if let headings = session.opened?.document.preview?.headings, !headings.isEmpty {
-                    Button("Document Outline", systemImage: "list.bullet.indent") { outline = true }
-                }
-                Menu {
-                    if let cloud, !session.readOnly {
-                        Section("Read on Other Devices") {
-                            if let opened = session.opened, FileManager.default.isUbiquitousItem(at: opened.access.root.appendingPathComponent(session.path)) {
-                                Button("Link iCloud Original", systemImage: "icloud") { send(folder: false) }
-                            } else {
-                                Button("Create Reading Copy", systemImage: "icloud.and.arrow.up") { send(folder: false) }
-                                Button("Add Folder with Assets", systemImage: "folder.badge.plus") { sendFolder = true }
-                            }
-                        }.disabled(!cloud.available || cloud.sharing || session.opened == nil || session.hasChanges)
-                    }
-                    Button("Settings", systemImage: "gearshape") { settings = true }
-                    Button("Reload Document", systemImage: "arrow.clockwise") { Task { await session.load() } }
-                        .disabled(session.loading)
-                    Button("Share File", systemImage: "square.and.arrow.up") {
-                        exporting = true
-                        Task {
-                            defer { exporting = false }
-                            do { export = try await WorkspaceIO.export(session.folder, path: session.path) }
-                            catch { session.error = error.localizedDescription }
-                        }
-                    }.disabled(exporting || session.opened == nil)
-                } label: { Label("Document Actions", systemImage: "ellipsis.circle") }
-                if session.canEdit {
-                    Button("Edit Document", systemImage: "square.and.pencil") { session.beginEditing() }
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 4) {
+                    Text(title ?? session.name)
+                        .font(.system(.headline, design: .serif, weight: .bold))
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.82)
+                        .truncationMode(.middle)
+                        .foregroundStyle(FolioPalette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity)
+                    readingTools.fixedSize()
                 }
             }
         }
@@ -268,9 +252,9 @@ private struct ReaderContent: View {
                     }
                     .listRowBackground(FolioPalette.paper)
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(FolioPalette.surface)
+                .background(FolioPalette.paper)
                 .navigationTitle("Contents")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { outline = false } } }
@@ -320,6 +304,60 @@ private struct ReaderContent: View {
                     folder: item.storage == .linked ? session.opened?.access.root : nil)
             }
         }
+    }
+
+    private var readingTools: some View {
+        HStack(spacing: 0) {
+            if let headings = session.opened?.document.preview?.headings, !headings.isEmpty {
+                Button { outline = true } label: { toolLabel("Document Outline", icon: "list.bullet") }
+            }
+            Button { settings = true } label: { toolLabel("Reading Appearance", icon: "textformat") }
+            shareFile
+            documentActions
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toolLabel(_ title: LocalizedStringKey, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .labelStyle(.iconOnly)
+            .font(.system(size: 20))
+            .foregroundStyle(FolioPalette.accent)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .accessibilityLabel(title)
+    }
+
+    private var documentActions: some View {
+        Menu {
+            if session.canEdit {
+                Button("Edit Document", systemImage: "square.and.pencil") { session.beginEditing() }
+            }
+            if let cloud, !session.readOnly {
+                Section("Read on Other Devices") {
+                    if let opened = session.opened, FileManager.default.isUbiquitousItem(at: opened.access.root.appendingPathComponent(session.path)) {
+                        Button("Link iCloud Original", systemImage: "icloud") { send(folder: false) }
+                    } else {
+                        Button("Create Reading Copy", systemImage: "icloud.and.arrow.up") { send(folder: false) }
+                        Button("Add Folder with Assets", systemImage: "folder.badge.plus") { sendFolder = true }
+                    }
+                }.disabled(!cloud.available || cloud.sharing || session.opened == nil || session.hasChanges)
+            }
+            Button("Reload Document", systemImage: "arrow.clockwise") { Task { await session.load() } }
+                .disabled(session.loading)
+        } label: { toolLabel("Document Actions", icon: "ellipsis.circle") }
+    }
+
+    private var shareFile: some View {
+        Button {
+            exporting = true
+            Task {
+                defer { exporting = false }
+                do { export = try await WorkspaceIO.export(session.folder, path: session.path) }
+                catch { session.error = error.localizedDescription }
+            }
+        } label: { toolLabel("Share File", icon: "square.and.arrow.up") }
+        .disabled(exporting || session.opened == nil)
     }
 
     private func updateProtection() {

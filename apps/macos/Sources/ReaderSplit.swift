@@ -48,6 +48,7 @@ struct ReaderSplit<Left: View, Right: View>: View {
 struct PaneDivider: View {
     var horizontal = true
     var growsForward = true
+    var leadingFill: Color = WorkspaceStyle.paper
     let label: String
     let value: String
     let offset: GestureState<CGFloat>
@@ -60,7 +61,9 @@ struct PaneDivider: View {
             .frame(width: horizontal ? 1 : nil, height: horizontal ? nil : 1)
             .frame(width: horizontal ? WorkspaceColumns.dividerThickness : nil,
                    height: horizontal ? nil : WorkspaceColumns.dividerThickness)
-            .background(WorkspaceStyle.surface)
+            .background {
+                HStack(spacing: 0) { leadingFill; WorkspaceStyle.paper }
+            }
             .background(ResizeCursor(horizontal: horizontal))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)

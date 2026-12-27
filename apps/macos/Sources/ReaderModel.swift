@@ -53,7 +53,14 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var query = ""
 
     weak var web: ReaderWeb.Coordinator?
-    weak var sourceView: SourceTextView?
+    private var pendingEditorFocus: (() -> Bool)?
+    weak var sourceView: SourceTextView? {
+        didSet {
+            guard let sourceView else { return }
+            sourceView.shouldFocusOnAttach = pendingEditorFocus
+            pendingEditorFocus = nil
+        }
+    }
     var pendingFragment: String?
     var scrollOffset = 0.0
     @Published var cloudItem: CloudItem?
@@ -108,6 +115,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     }
 
     func load(preferDefaultMode: Bool) {
+        pendingEditorFocus = nil
         documentObserver?.stop()
         documentObserver = nil
         readTask?.cancel()
@@ -176,7 +184,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         }
     }
 
-    func setMode(_ mode: ReaderMode) {
+    func setMode(_ mode: ReaderMode, focusIf: (() -> Bool)? = nil) {
         guard mode != self.mode else { return }
         if mode == .reading {
             _ = leaveDraft()
@@ -185,6 +193,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         guard canEdit, let source = document?.source else { return }
         if !editing { draft = source }
         defaultSourceMode = false
+        pendingEditorFocus = focusIf
         self.mode = mode
         if mode == .split {
             renderDraft()
@@ -426,6 +435,15 @@ final class ReaderModel: ObservableObject {
     }
 
     var active: ReaderTab? { groups[focusedPane]?.active }
+
+    func setMode(_ mode: ReaderMode, for tab: ReaderTab) {
+        guard active === tab else { return }
+        tab.setMode(mode) { [weak self, weak tab] in
+            guard let tab else { return false }
+            return self?.active === tab && tab.mode == mode && !tab.defaultSourceMode
+        }
+    }
+
     var split: Bool { groups[.right] != nil }
     var gitLocation: FileLocation? {
         active?.location ?? selectedRoot.map { FileLocation(root: $0, path: "") }

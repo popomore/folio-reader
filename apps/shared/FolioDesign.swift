@@ -67,24 +67,24 @@ enum FolioPalette {
     }
 
     static var paperUIColor: UIColor {
-        uiColor(group: "reader", key: "paper", lightFallback: 0xfcfcfdff, darkFallback: 0x12161dff)
+        uiColor(group: "reader", key: "paper", lightFallback: 0xffffffff, darkFallback: 0x11151dff)
     }
 
     static var surfaceUIColor: UIColor {
-        uiColor(group: "workspace", key: "surface", lightFallback: 0xf2f4f8ff, darkFallback: 0x181c24ff)
+        uiColor(group: "workspace", key: "surface", lightFallback: 0xedf3fbff, darkFallback: 0x171e2bff)
     }
     #endif
 
     static var surface: Color {
-        adaptive(group: "workspace", key: "surface", lightFallback: 0xf2f4f8ff, darkFallback: 0x181c24ff)
+        adaptive(group: "workspace", key: "surface", lightFallback: 0xedf3fbff, darkFallback: 0x171e2bff)
     }
 
     static var paper: Color {
-        adaptive(group: "reader", key: "paper", lightFallback: 0xfcfcfdff, darkFallback: 0x12161dff)
+        adaptive(group: "reader", key: "paper", lightFallback: 0xffffffff, darkFallback: 0x11151dff)
     }
 
     static var inset: Color {
-        adaptive(group: "reader", key: "inset", lightFallback: 0xf3f5f9ff, darkFallback: 0x1a202bff)
+        adaptive(group: "reader", key: "inset", lightFallback: 0xf1f3f7ff, darkFallback: 0x1e2634ff)
     }
 
     static var editorBackground: Color {
@@ -92,49 +92,46 @@ enum FolioPalette {
     }
 
     static var line: Color {
-        adaptive(group: "workspace", key: "line", lightFallback: 0xdde2eaff, darkFallback: 0x2b3240ff)
+        adaptive(group: "workspace", key: "line", lightFallback: 0xd8dfe9ff, darkFallback: 0x303a4bff)
     }
 
     static var selection: Color {
-        adaptive(group: "workspace", key: "selection", lightFallback: 0xe1e8f3ff, darkFallback: 0x273247ff)
+        adaptive(group: "workspace", key: "selection", lightFallback: 0xd3e5ffff, darkFallback: 0x233e64ff)
     }
 
     static var hover: Color {
-        adaptive(group: "workspace", key: "hover", lightFallback: 0xe9edf4ff, darkFallback: 0x212835ff)
+        adaptive(group: "workspace", key: "hover", lightFallback: 0xe6eef9ff, darkFallback: 0x202d41ff)
     }
 
     static var accent: Color {
-        adaptive(group: "workspace", key: "focus", lightFallback: 0x3b5d92ff, darkFallback: 0x7fa8e8ff)
+        adaptive(group: "workspace", key: "focus", lightFallback: 0x145ad5ff, darkFallback: 0x93bcffff)
     }
 
     static var ink: Color {
-        adaptive(group: "reader", key: "ink", lightFallback: 0x1c2129ff, darkFallback: 0xe6ebf2ff)
+        adaptive(group: "reader", key: "ink", lightFallback: 0x171921ff, darkFallback: 0xedf1f8ff)
     }
 
     static var secondaryInk: Color {
-        adaptive(group: "workspace", key: "secondary-text", lightFallback: 0x5d6675ff, darkFallback: 0x8d97a8ff)
+        adaptive(group: "workspace", key: "secondary-text", lightFallback: 0x545f70ff, darkFallback: 0xa6b3c8ff)
     }
 
-    /// Subtle editorial category tints tuned for both light and dark archival slate surfaces.
-    static func iconTint(for symbol: String, isDirectory: Bool = false) -> Color {
+    static func iconTint(for symbol: String, isDirectory: Bool, scheme: ColorScheme) -> Color {
         if isDirectory { return accent }
         switch symbol {
-        case "text.book.closed", "book.closed":
+        case "text.book.closed", "book.closed", "book", "doc.text":
             return accent
         case "chevron.left.forwardslash.chevron.right":
-            return Color(red: 0.25, green: 0.51, blue: 0.62)
-        case "list.bullet.rectangle", "gearshape":
-            return secondaryInk
+            return scheme == .dark ? .teal : Color(red: 0, green: 0.48, blue: 0.48)
         case "doc.richtext":
-            return Color(red: 0.72, green: 0.34, blue: 0.31)
+            return .red
         case "photo", "film", "waveform":
-            return Color(red: 0.54, green: 0.42, blue: 0.68)
-        case "archivebox":
-            return Color(red: 0.65, green: 0.49, blue: 0.24)
+            return scheme == .dark ? .purple : Color(red: 0.48, green: 0.28, blue: 0.80)
+        case "archivebox", "doc.zipper":
+            return .orange
         case "cube":
             return Color(red: 0.32, green: 0.55, blue: 0.47)
         case "tablecells", "chart.bar.xaxis", "point.3.connected.trianglepath.dotted":
-            return Color(red: 0.27, green: 0.54, blue: 0.44)
+            return scheme == .dark ? .green : Color(red: 0.01, green: 0.52, blue: 0.23)
         case "globe":
             return accent
         default:
@@ -143,9 +140,90 @@ enum FolioPalette {
     }
 }
 
+struct FolioWordmark: View {
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "book")
+                #if os(macOS)
+                .symbolVariant(.fill)
+                #endif
+                .font(.system(size: 23, weight: .medium))
+                .foregroundStyle(FolioPalette.accent)
+                .accessibilityHidden(true)
+            Text("Folio")
+                .font(.system(size: 27, weight: .bold, design: .serif))
+                .foregroundStyle(FolioPalette.ink)
+                .lineLimit(1)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Folio")
+    }
+}
+
+struct FolioSearchField: View {
+    let prompt: String
+    @Binding var query: String
+    var focus: FocusState<Bool>.Binding? = nil
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(FolioPalette.secondaryInk)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $query, prompt: Text(prompt).foregroundColor(FolioPalette.secondaryInk))
+                .textFieldStyle(.plain)
+                .foregroundStyle(FolioPalette.ink)
+                .focused(focus ?? $focused)
+                .accessibilityLabel(prompt)
+                #if os(iOS)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .onSubmit { (focus ?? $focused).wrappedValue = false }
+                #else
+                .onExitCommand { query = ""; focused = false }
+                #endif
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(FolioPalette.secondaryInk)
+                        #if os(iOS)
+                        .frame(width: 44, height: 44)
+                        #endif
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear Search")
+            }
+        }
+        #if os(macOS)
+        .font(.system(size: 14))
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        #else
+        .padding(.leading, 12)
+        .padding(.trailing, query.isEmpty ? 12 : 0)
+        .frame(minHeight: 44)
+        #endif
+        .background(FolioPalette.inset, in: RoundedRectangle(cornerRadius: 9))
+        .overlay {
+            if (focus ?? $focused).wrappedValue {
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(FolioPalette.accent, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct FolioFileIcon: View {
     enum Style { case compact, badge }
 
+    @Environment(\.colorScheme) private var scheme
     let name: String
     let kind: FileKind?
     var isDirectory = false
@@ -155,7 +233,7 @@ struct FolioFileIcon: View {
 
     var body: some View {
         let symbol = resolvedSymbol
-        let tint = FolioPalette.iconTint(for: symbol, isDirectory: isDirectory)
+        let tint = FolioPalette.iconTint(for: symbol, isDirectory: isDirectory, scheme: scheme)
         switch style {
         case .compact:
             Image(systemName: symbol)
@@ -164,11 +242,16 @@ struct FolioFileIcon: View {
                 .frame(width: 16)
                 .accessibilityHidden(true)
         case .badge:
+            #if os(macOS)
+            let side: CGFloat = 38
+            #else
+            let side: CGFloat = 48
+            #endif
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: side * 0.49, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(width: side, height: side)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: side * 0.24, style: .continuous))
                 .accessibilityHidden(true)
         }
     }
@@ -187,11 +270,17 @@ struct FolioFileIcon: View {
         case "toml", "yaml", "yml", "ini", "json", "xml":
             return "list.bullet.rectangle"
         case "zip", "gz", "tar", "rar", "7z", "tgz", "txz", "bz2", "xz":
-            return "archivebox"
+            return "doc.zipper"
         case "stl", "3mf", "obj", "gltf", "glb", "ply", "step":
             return "cube"
         case "md", "markdown", "mdown", "mkd":
-            return "text.book.closed"
+            #if os(macOS)
+            return "doc.text"
+            #else
+            return "book"
+            #endif
+        case "png", "jpg", "jpeg", "gif", "heic", "webp", "tif", "tiff", "svg", "avif":
+            return "photo"
         case "epub":
             return "book.closed"
         case "pdf":
@@ -246,7 +335,8 @@ struct FolioEmptyState<Actions: View>: View {
                 .accessibilityHidden(true)
             VStack(spacing: 5) {
                 Text(title)
-                    .font(.headline.weight(.semibold))
+                    .font(.system(.title3, design: .serif, weight: .bold))
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(FolioPalette.ink)
                 Text(description)
                     .font(.callout)
@@ -300,32 +390,20 @@ struct FolioAppearanceSwatch: View {
     @ViewBuilder
     private var preview: some View {
         switch mode {
-        case .light:
-            miniWindow(surface: Color(red: 0.949, green: 0.957, blue: 0.973),
-                       paper: Color(red: 0.988, green: 0.988, blue: 0.992),
-                       ink: Color(red: 0.11, green: 0.13, blue: 0.16),
-                       accent: Color(red: 0.23, green: 0.36, blue: 0.57))
-        case .dark:
-            miniWindow(surface: Color(red: 0.094, green: 0.110, blue: 0.141),
-                       paper: Color(red: 0.071, green: 0.086, blue: 0.114),
-                       ink: Color(red: 0.90, green: 0.92, blue: 0.95),
-                       accent: Color(red: 0.50, green: 0.66, blue: 0.91))
+        case .light: miniWindow.environment(\.colorScheme, .light)
+        case .dark: miniWindow.environment(\.colorScheme, .dark)
         case .system:
             HStack(spacing: 0) {
-                miniWindow(surface: Color(red: 0.949, green: 0.957, blue: 0.973),
-                           paper: Color(red: 0.988, green: 0.988, blue: 0.992),
-                           ink: Color(red: 0.11, green: 0.13, blue: 0.16),
-                           accent: Color(red: 0.23, green: 0.36, blue: 0.57))
-                miniWindow(surface: Color(red: 0.094, green: 0.110, blue: 0.141),
-                           paper: Color(red: 0.071, green: 0.086, blue: 0.114),
-                           ink: Color(red: 0.90, green: 0.92, blue: 0.95),
-                           accent: Color(red: 0.50, green: 0.66, blue: 0.91))
+                miniWindow.environment(\.colorScheme, .light)
+                miniWindow.environment(\.colorScheme, .dark)
             }
         }
     }
 
-    private func miniWindow(surface: Color, paper: Color, ink: Color, accent: Color) -> some View {
-        HStack(spacing: 0) {
+    private var miniWindow: some View {
+        let ink = FolioPalette.ink
+        let accent = FolioPalette.accent
+        return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 RoundedRectangle(cornerRadius: 1.5).fill(accent.opacity(0.65)).frame(width: 14, height: 3)
                 RoundedRectangle(cornerRadius: 1.5).fill(ink.opacity(0.2)).frame(width: 12, height: 2.5)
@@ -334,7 +412,7 @@ struct FolioAppearanceSwatch: View {
             }
             .padding(5)
             .frame(width: 24)
-            .background(surface)
+            .background(FolioPalette.surface)
             VStack(alignment: .leading, spacing: 4) {
                 RoundedRectangle(cornerRadius: 1.5).fill(ink.opacity(0.75)).frame(width: 24, height: 3.5)
                 RoundedRectangle(cornerRadius: 1).fill(ink.opacity(0.28)).frame(maxWidth: .infinity, maxHeight: 2)
@@ -343,7 +421,7 @@ struct FolioAppearanceSwatch: View {
             }
             .padding(6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(paper)
+            .background(FolioPalette.paper)
         }
     }
 }
@@ -402,14 +480,16 @@ struct FolioTypographyPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The Quiet Reading Room")
-                .font(proseFont(size: min(22, max(15, size * 1.15)), weight: .semibold))
+                .font(style == .system && (proseFontName ?? "").isEmpty
+                      ? .system(size: min(24, max(16, size * 1.3)), weight: .bold, design: .serif)
+                      : proseFont(size: min(22, max(15, size * 1.15)), weight: .semibold))
                 .foregroundStyle(FolioPalette.ink)
-            Text("Clear margins, measured line length, and restrained slate tones keep your focus on the page.")
+            Text("A narrow path opens between the rocks, leading out to the old lighthouse.")
                 .font(proseFont(size: min(19, max(12, size * 0.88)), weight: .regular))
                 .foregroundStyle(FolioPalette.secondaryInk)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("let leading = 1.66 // independent code font")
+            Text("let chapter = 1")
                 .font(codeFont(size: min(15, max(11, size * 0.76))))
                 .foregroundStyle(FolioPalette.secondaryInk)
                 .padding(.horizontal, 6)

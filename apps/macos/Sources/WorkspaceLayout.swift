@@ -3,7 +3,7 @@ import Foundation
 struct WorkspaceColumns {
     static let dividerThickness: CGFloat = 8
     static let sourceWidths: ClosedRange<CGFloat> = 148...290
-    static let defaultSources: CGFloat = 176
+    static let defaultSources: CGFloat = 188
     static func sourceWidth(_ desired: CGFloat, window: CGFloat, outline: Bool, split: Bool) -> CGFloat {
         let reading: CGFloat = split ? 540 : 390
         let available = window - reading - 202 - 2 * dividerThickness - (outline ? 136 + dividerThickness : 0)

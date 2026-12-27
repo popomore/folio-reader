@@ -5,6 +5,7 @@ import SwiftUI
 enum WorkspaceStyle {
     static let navigationTextSize: CGFloat = 13
     static let detailTextSize: CGFloat = 12
+    static let fileBadgeMinimumWidth: CGFloat = 205
 
     static var surface: Color { FolioPalette.surface }
     static var paper: Color { FolioPalette.paper }
@@ -29,7 +30,6 @@ extension ThemeColor {
 enum WorkspaceIcon {
     static let folderTree = template("folder-tree", fallback: "list.bullet.indent")
     static let outline = template("lucide-list-tree", fallback: "list.bullet.indent")
-    static let openAs = template("lucide-external-link", fallback: "arrow.up.right.square")
 
     private static func template(_ name: String, fallback: String) -> Image {
         guard let url = Bundle.main.url(forResource: name, withExtension: "svg"),

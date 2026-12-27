@@ -29,6 +29,18 @@ struct SourceEditorStyle {
 @MainActor
 final class SourceTextView: NSTextView {
     private(set) var style = SourceEditorStyle(theme: .system)
+    var shouldFocusOnAttach: (() -> Bool)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window, let shouldFocusOnAttach else { return }
+        self.shouldFocusOnAttach = nil
+        // A menu can restore the search field as first responder while dismissing.
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.window === window, shouldFocusOnAttach() else { return }
+            window.makeFirstResponder(self)
+        }
+    }
 
     var activeLineStart: Int? {
         guard let caret else { return nil }

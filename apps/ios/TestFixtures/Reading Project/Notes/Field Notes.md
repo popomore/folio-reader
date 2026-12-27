@@ -1,13 +1,21 @@
 # Field Notes
 
-A project begins with something worth noticing.
+The coast looks different at low tide. A narrow path opens between the rocks, leading out to the old lighthouse.
 
-## Things to keep
+> Look closely at the places where land meets water.
 
-- A useful reference
-- An unfinished thought
-- A question for tomorrow
+## Along the shore
 
-## Next visit
+Three things stood out on the morning walk:
 
-Leave a short note here, then save it for later.
+- A line of shells above the tide mark
+- Pale grasses bending in the wind
+- Small pools reflecting the sky
+
+## Observations
+
+| Location | Time | Tide |
+| --- | --- | --- |
+| Rocky Point | 7:14 AM | Low |
+| Lighthouse | 8:02 AM | Rising |
+| North Beach | 9:35 AM | Mid |

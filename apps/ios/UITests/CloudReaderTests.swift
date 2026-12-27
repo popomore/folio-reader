@@ -23,7 +23,8 @@ final class CloudReaderTests: XCTestCase {
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
         app.buttons["Actions for Reading Plan.md"].firstMatch.tap()
         app.buttons["Copy to Local Folder"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Edit Document"].waitForExistence(timeout: documentTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["Keep the original file on the Mac."].waitForExistence(timeout: documentTimeout))
+        app.checkEditingAvailable(true)
     }
 
     func testContinueReadingOpensTheSnapshotAtTheSavedHeading() {
@@ -34,7 +35,7 @@ final class CloudReaderTests: XCTestCase {
         let heading = web.staticTexts["Section 12"]
         let visible = web.frame.insetBy(dx: 0, dy: 2)
         XCTAssertTrue(visible.intersects(heading.frame), "The saved heading must be visible after continuing.")
-        XCTAssertFalse(app.buttons["Edit Document"].exists)
+        app.checkEditingAvailable(false)
         XCTAssertTrue(app.staticTexts["iCloud reading copy. Edit the original file to make changes."].exists)
         screenshot("Continue Reading from local cloud fixture")
     }
@@ -104,12 +105,12 @@ final class CloudReaderTests: XCTestCase {
         link.tap()
         let text = app.webViews.staticTexts["Keep the original file on the Mac."]
         XCTAssertTrue(text.waitForExistence(timeout: documentTimeout))
-        XCTAssertFalse(app.buttons["Edit Document"].exists)
+        app.checkEditingAvailable(false)
         app.terminate()
         app.launch()
         openNotes()
         XCTAssertTrue(text.waitForExistence(timeout: documentTimeout))
-        XCTAssertFalse(app.buttons["Edit Document"].exists)
+        app.checkEditingAvailable(false)
         screenshot("Linked document resumed inside the reading copy")
     }
 
@@ -125,19 +126,19 @@ final class CloudReaderTests: XCTestCase {
         XCTAssertTrue(file.waitForExistence(timeout: 10))
         tapVisible(file)
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
-        XCTAssertTrue(app.buttons["Edit Document"].exists)
         app.buttons["Document Actions"].tap()
+        XCTAssertTrue(app.buttons["Edit Document"].waitForExistence(timeout: 5))
         app.buttons["Add Folder with Assets"].tap()
         XCTAssertTrue(app.staticTexts["Read this folder on your other devices?"].waitForExistence(timeout: 5))
         app.buttons["Add Folder with Assets"].tap()
         let notice = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Available in Shared")).firstMatch
         XCTAssertTrue(notice.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["Edit Document"].exists)
+        app.checkEditingAvailable(true)
         let linked = app.webViews.links["Field Notes"]
         XCTAssertTrue(linked.waitForExistence(timeout: 10))
         linked.tap()
         XCTAssertTrue(app.webViews.staticTexts["Field Notes"].waitForExistence(timeout: documentTimeout))
-        XCTAssertTrue(app.buttons["Edit Document"].exists)
+        app.checkEditingAvailable(true)
         app.terminate()
         app.launch()
         selectShared()
@@ -145,7 +146,7 @@ final class CloudReaderTests: XCTestCase {
         XCTAssertTrue(copy.waitForExistence(timeout: 30))
         copy.tap()
         XCTAssertTrue(app.webViews.staticTexts["Field Notes"].waitForExistence(timeout: documentTimeout))
-        XCTAssertFalse(app.buttons["Edit Document"].exists)
+        app.checkEditingAvailable(false)
         screenshot("Local project folder sent as a read-only iCloud copy")
     }
 

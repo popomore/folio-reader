@@ -55,7 +55,7 @@ struct FolderSidebar: View {
                 }
             }
         }
-        .background(WorkspaceStyle.surface)
+        .background(WorkspaceStyle.paper)
     }
 
     @ViewBuilder
@@ -283,10 +283,9 @@ struct FileIcon: View {
 struct OpenWithMenu: View {
     let file: URL
     let model: ReaderModel
-    var showsIcon = false
 
     var body: some View {
-        Menu {
+        Menu("Open With") {
             let workspace = NSWorkspace.shared
             let defaultApplication = workspace.urlForApplication(toOpen: file)
             let candidates = workspace.urlsForApplications(toOpen: file).filter { $0 != Bundle.main.bundleURL }
@@ -305,17 +304,6 @@ struct OpenWithMenu: View {
                 }
             }
             Button("Other Application…") { model.chooseApplication(for: file) }
-        } label: {
-            if showsIcon {
-                Label {
-                    Text("Open As")
-                } icon: {
-                    WorkspaceIcon.openAs
-                }
-                .labelStyle(.iconOnly)
-            } else {
-                Text("Open With")
-            }
         }
     }
 

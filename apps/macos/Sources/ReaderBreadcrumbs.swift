@@ -3,7 +3,6 @@ import SwiftUI
 struct ReaderBreadcrumbs: View {
     @ObservedObject var tab: ReaderTab
     let model: ReaderModel
-    let focusPane: () -> Void
     let open: (FileLocation) -> Void
 
     @State private var presentedPath: String?
@@ -27,15 +26,10 @@ struct ReaderBreadcrumbs: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            breadcrumbs
-            fileActions
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.trailing, 9)
-        }
-        .font(.system(size: 11.5))
-        .frame(height: 29)
-        .background(WorkspaceStyle.surface)
+        breadcrumbs
+            .font(.system(size: 13))
+            .frame(height: 32)
+            .background(WorkspaceStyle.paper)
     }
 
     private var breadcrumbs: some View {
@@ -64,9 +58,6 @@ struct ReaderBreadcrumbs: View {
 
     private func pathRow(_ path: [Segment]) -> some View {
         HStack(spacing: 2) {
-            Image(systemName: "folder")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
             ForEach(path) { segment in breadcrumb(segment) }
         }
     }
@@ -82,73 +73,6 @@ struct ReaderBreadcrumbs: View {
         button(segment)
     }
 
-    private var fileActions: some View {
-        HStack(spacing: 6) {
-            modeSwitch
-
-            if let file = location.url {
-                CopyPathButton(url: file)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(WorkspaceButton())
-                    .foregroundStyle(WorkspaceStyle.secondaryText)
-                    .help("Copy File Path (⌥⌘C)")
-                Menu {
-                    ShareFileActions(location: location, model: model, readOnly: tab.cloudReadOnly)
-                } label: { Label("Share", systemImage: "square.and.arrow.up") }
-                .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Share")
-                OpenWithMenu(file: file, model: model, showsIcon: true)
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.visible)
-                    .help("Open With Another Application")
-            }
-        }
-        .controlSize(.small)
-    }
-
-    private var modeSwitch: some View {
-        // Updating the native segmented picker can trigger an AppKit accessibility crash.
-        HStack(spacing: 2) {
-            modeButton(.reading, title: "Reading", icon: "doc")
-            modeButton(.source, title: "Source", icon: "chevron.left.forwardslash.chevron.right")
-            modeButton(.split, title: "Source and Preview", icon: "rectangle.split.2x1")
-        }
-        .padding(2)
-        .background(WorkspaceStyle.inset, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(WorkspaceStyle.line.opacity(0.8), lineWidth: 1)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Document Mode")
-        .disabled(!tab.canEdit)
-    }
-
-    private func modeButton(_ mode: ReaderMode, title: LocalizedStringKey, icon: String) -> some View {
-        let selected = tab.mode == mode
-        return Button {
-            focusPane()
-            tab.setMode(mode)
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? WorkspaceStyle.focus : WorkspaceStyle.secondaryText)
-                .frame(width: 26, height: 19)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(WorkspaceStyle.paper)
-                            .shadow(color: Color.black.opacity(0.06), radius: 1, y: 0.5)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(tab.canEdit ? Text(title) : Text("This file is read-only in Folio"))
-    }
-
     private func button(_ segment: Segment) -> some View {
         let currentFile = segment.path == location.path
         let isPresented = presentedPath == segment.path
@@ -157,8 +81,7 @@ struct ReaderBreadcrumbs: View {
             presentedPath = presentedPath == segment.path ? nil : segment.path
         } label: {
             Text(segment.name)
-                .font(.system(size: WorkspaceStyle.detailTextSize, weight: currentFile ? .medium : .regular))
-                .foregroundStyle(currentFile || isPresented ? Color.primary : WorkspaceStyle.secondaryText)
+                .foregroundStyle(isPresented ? FolioPalette.accent : WorkspaceStyle.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 5)
