@@ -47,35 +47,55 @@ enum CloudReadingScript {
     static let tracking = #"""
     (() => {
       let timer;
-      const blocks = () => [...document.querySelectorAll("article h1, article h2, article h3, article h4, article h5, article h6, article p, article pre, article table, article blockquote")];
+      const viewport = () => window.folioReadingRoot?.() ?? document.scrollingElement;
+      const layout = () => {
+        const root = viewport();
+        const top = root === document.scrollingElement ? 0 : root.getBoundingClientRect().top + root.clientTop;
+        const all = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6, p, pre, table, blockquote")];
+        if (!window.folioReadingRoot) return {root, top, all};
+        // Fixed and sticky headers remain visible even when the text has moved.
+        const pinned = new Map();
+        const isPinned = node => {
+          if (node === root) return false;
+          if (!pinned.has(node)) {
+            pinned.set(node, isPinned(node.parentElement) || ["fixed", "sticky"].includes(getComputedStyle(node).position));
+          }
+          return pinned.get(node);
+        };
+        return {root, top, all: all.filter(node => !isPinned(node))};
+      };
+      window.folioScrollTo = y => { viewport().scrollTop = y; };
       window.folioReadingLocation = () => {
-        const all = blocks();
-        let index = all.findIndex(node => node.getBoundingClientRect().bottom > 12);
+        const {root, top, all} = layout();
+        let index = all.findIndex(node => node.getBoundingClientRect().bottom > top + 12);
         if (index < 0) index = Math.max(0, all.length - 1);
         const rect = all[index]?.getBoundingClientRect();
-        const heading = [...document.querySelectorAll("article h1[id], article h2[id], article h3[id], article h4[id], article h5[id], article h6[id]")]
-          .filter(node => node.getBoundingClientRect().top <= 24).at(-1)?.id ?? null;
+        const heading = all.findLast(node => node.id && node.matches("h1,h2,h3,h4,h5,h6") &&
+          node.getBoundingClientRect().top <= top + 24)?.id ?? null;
         return {heading, block: all.length ? index : null,
-          blockOffset: rect ? Math.max(0, Math.min(1, -rect.top / Math.max(1, rect.height))) : 0,
-          progress: Math.max(0, Math.min(1, window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight)))};
+          blockOffset: rect ? Math.max(0, Math.min(1, (top - rect.top) / Math.max(1, rect.height))) : 0,
+          progress: Math.max(0, Math.min(1, root.scrollTop / Math.max(1, root.scrollHeight - root.clientHeight)))};
       };
       window.folioResumeReading = (position, sameRevision) => {
-        const all = blocks();
+        const {root, top, all} = layout();
         if (sameRevision && position.progress === 0 && position.block === 0 && position.blockOffset === 0) {
-          window.scrollTo(0, 0);
+          root.scrollTop = 0;
         } else if (sameRevision && Number.isInteger(position.block) && all[position.block]) {
           const rect = all[position.block].getBoundingClientRect();
-          window.scrollTo(0, window.scrollY + rect.top + rect.height * position.blockOffset);
+          root.scrollTop += rect.top - top + rect.height * position.blockOffset;
         } else if (position.heading && document.getElementById(position.heading)) {
           document.getElementById(position.heading).scrollIntoView({block: "start"});
         } else {
-          window.scrollTo(0, position.progress * Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
+          root.scrollTop = position.progress * Math.max(0, root.scrollHeight - root.clientHeight);
         }
       };
-      window.addEventListener("scroll", () => {
+      window.addEventListener("scroll", event => {
+        const root = viewport();
+        if (event.target !== (root === document.scrollingElement ? document : root)) return;
+        if (window.folioReadingRoot) window.webkit?.messageHandlers?.folioScroll?.postMessage(root.scrollTop);
         clearTimeout(timer);
         timer = setTimeout(() => window.webkit?.messageHandlers?.folioReading?.postMessage(window.folioReadingLocation()), 250);
-      }, {passive: true});
+      }, {capture: true, passive: true});
     })();
     """#
 

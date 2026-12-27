@@ -26,7 +26,7 @@ cp "$CARGO_TARGET_DIR/$target/$profile/libfolio_bridge.a" "$BUILT_PRODUCTS_DIR/l
 
 mkdir -p .build/ios-resources
 resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
-python3 - "$PWD" "$resources" reader.js model-viewer.js web-import.js <<'PY'
+python3 - "$PWD" "$resources" reader.js static-html.js model-viewer.js web-import.js <<'PY'
 import fcntl, hashlib, pathlib, shutil, subprocess, sys
 
 root = pathlib.Path(sys.argv[1])

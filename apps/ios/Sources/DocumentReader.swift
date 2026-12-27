@@ -151,12 +151,13 @@ private struct ReaderContent: View {
             if session.loading {
                 ProgressView("Opening Document…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let opened = session.opened {
-                if let preview = opened.document.preview {
-                    ReaderWeb(access: opened.access, path: session.path, html: preview.html,
+                if let page = opened.document.readerPage {
+                    ReaderWeb(access: opened.access, path: session.path, page: page,
                               size: Double(textSize) * preferences.scale, fontStyle: preferences.fontStyle,
                               heading: heading, error: $session.error, follow: follow,
                               initialPosition: session.readingPosition,
                               revision: session.revision, positionChanged: updatePosition)
+                        .id(page.isHTML)
                 } else if opened.document.kind == .model, let file = Core.file(session.path, in: opened.access.root) {
                     ModelReader(file: file)
                 } else if opened.document.kind == .archive, let file = opened.preview {

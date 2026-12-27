@@ -95,7 +95,7 @@ final class CoordinatedURLTests: XCTestCase {
             XCTFail("A coordinated save must remain in the selected folder.")
         } catch {}
         let access = try FolderAccess(folder: folder)
-        XCTAssertThrowsError(try WorkspaceIO.image("image.png", access: access, coordination: redirect))
+        XCTAssertThrowsError(try WorkspaceIO.readerResource("image.png", access: access, coordination: redirect))
         do {
             _ = try await WorkspaceIO.export(folder, path: "note.md", coordination: redirect)
             XCTFail("A coordinated export must remain in the selected folder.")

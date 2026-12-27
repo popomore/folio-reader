@@ -1,7 +1,6 @@
 import AppKit
 import CoreText
 import SwiftUI
-import UniformTypeIdentifiers
 import WebKit
 
 @MainActor
@@ -126,7 +125,7 @@ struct ReaderWeb: NSViewRepresentable {
     let follow: (URL) -> Void
     let root: URL
     let path: String
-    let html: String
+    let page: ReaderPage
     let appearance: Appearance
     let theme: FolioTheme
 
@@ -137,6 +136,7 @@ struct ReaderWeb: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        page.configure(config)
         config.setURLSchemeHandler(context.coordinator, forURLScheme: "folio")
         config.userContentController.add(context.coordinator, name: "folioScroll")
         config.userContentController.add(context.coordinator, name: "folioReading")
@@ -144,14 +144,14 @@ struct ReaderWeb: NSViewRepresentable {
             injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
-        view.setValue(false, forKey: "drawsBackground")
+        if !page.isHTML { view.setValue(false, forKey: "drawsBackground") }
         context.coordinator.view = view
         tab.web = context.coordinator
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        context.coordinator.update(root: root, path: path, html: html, appearance: appearance,
+        context.coordinator.update(root: root, path: path, page: page, appearance: appearance,
                                    colorScheme: colorScheme, theme: theme)
     }
 
@@ -170,7 +170,8 @@ struct ReaderWeb: NSViewRepresentable {
         weak var view: WKWebView?
         private var root: URL
         private var path = ""
-        private var html: String?
+        private var page: ReaderPage?
+        private var documentURL: URL?
         private var appearance: Appearance?
         private var theme = FolioTheme.system
         private var colorScheme: ColorScheme = .light
@@ -185,19 +186,21 @@ struct ReaderWeb: NSViewRepresentable {
             self.follow = follow
         }
 
-        func update(root: URL, path: String, html: String, appearance: Appearance, colorScheme: ColorScheme, theme: FolioTheme) {
+        func update(root: URL, path: String, page: ReaderPage, appearance: Appearance, colorScheme: ColorScheme, theme: FolioTheme) {
             let change = self.appearance != appearance || self.colorScheme != colorScheme || self.theme != theme
             self.appearance = appearance
             self.colorScheme = colorScheme
             self.theme = theme
-            if self.root != root || self.path != path || self.html != html {
+            if self.root != root || self.path != path || self.page != page {
                 self.root = root
                 self.path = path
-                self.html = html
+                self.page = page
                 pending = true
                 headingID = tab?.pendingFragment
                 tab?.pendingFragment = nil
-                navigation = view?.load(URLRequest(url: URL(string: "folio://reader/index.html")!))
+                let url = page.url(for: path)
+                documentURL = url
+                navigation = view?.load(URLRequest(url: url))
             } else if change && !pending {
                 applyAppearance()
             }
@@ -231,7 +234,7 @@ struct ReaderWeb: NSViewRepresentable {
         }
 
         private func applyAppearance() {
-            guard let appearance else { return }
+            guard let appearance, page?.isHTML == false else { return }
             let fonts = effectiveFonts(for: appearance)
             view?.callAsyncJavaScript("window.folioAppearance(scheme, size, width, font, colors, fonts)", arguments: [
                 "scheme": webColorScheme, "size": appearance.size, "width": appearance.width,
@@ -249,7 +252,7 @@ struct ReaderWeb: NSViewRepresentable {
                 self.headingID = nil
                 heading(headingID)
             } else if let y = tab?.scrollOffset, y > 0 {
-                webView.callAsyncJavaScript("window.scrollTo(0, y)", arguments: ["y": y], in: nil, in: .page)
+                webView.callAsyncJavaScript("window.folioScrollTo(y)", arguments: ["y": y], in: nil, in: .page)
             } else if let position = tab?.resumePosition {
                 tab?.resumePosition = nil
                 webView.callAsyncJavaScript("window.folioResumeReading(position, sameRevision)",
@@ -278,10 +281,7 @@ struct ReaderWeb: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
-            if url.scheme == "folio", url.host == "reader", url.path == "/index.html",
-               action.navigationType == .other {
-                return .allow
-            }
+            if ReaderPage.allowsNavigation(action, documentURL: documentURL) { return .allow }
             if action.navigationType == .linkActivated {
                 if url.scheme == "folio", url.host == "files" {
                     follow(url)
@@ -312,9 +312,10 @@ struct ReaderWeb: NSViewRepresentable {
         func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 
         private func resource(_ url: URL) throws -> (Data, String) {
+            if url == documentURL, let page {
+                return (try page.data(fragment: fragmentPage), "text/html")
+            }
             switch (url.host, url.path) {
-            case ("reader", "/index.html"):
-                return (Data(page.utf8), "text/html")
             case ("reader", "/reader.css"), ("reader", "/reader.js"), ("reader", "/page.js"):
                 guard let resource = Bundle.main.url(forResource: url.deletingPathExtension().lastPathComponent,
                                                      withExtension: url.pathExtension)
@@ -340,22 +341,14 @@ struct ReaderWeb: NSViewRepresentable {
                 return (try Data(contentsOf: file), mime)
             case ("files", _):
                 let relative = String(url.path.dropFirst())
-                let extensions = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg"]
-                guard let resource = Core.file(relative, in: root),
-                      extensions.contains(resource.pathExtension.lowercased()),
-                      let type = UTType(filenameExtension: resource.pathExtension)?.preferredMIMEType
-                else { throw URLError(.noPermissionsToReadFile) }
-                let attrs = try resource.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-                guard attrs.isRegularFile == true, let size = attrs.fileSize, size <= 24 * 1024 * 1024 else {
-                    throw URLError(.dataLengthExceedsMaximum)
-                }
-                return (try Data(contentsOf: resource), type)
+                guard let resource = Core.file(relative, in: root) else { throw URLError(.noPermissionsToReadFile) }
+                return try ReaderPage.resource(at: resource, forHTML: page?.isHTML == true)
             default:
                 throw URLError(.unsupportedURL)
             }
         }
 
-        private var page: String {
+        private func fragmentPage(_ html: String) -> String {
             var base = URLComponents()
             base.scheme = "folio"
             base.host = "files"
@@ -372,7 +365,7 @@ struct ReaderWeb: NSViewRepresentable {
             if let prose = fonts.prose { customFontDecls += "--custom-prose-font:\(prose);" }
             if let code = fonts.code { customFontDecls += "--custom-code-font:\(code);" }
             let userFontStyle = fonts.css.isEmpty ? "" : "<style id=\"folio-user-fonts\">\(fonts.css)</style>"
-            let charts = html?.contains("language-mermaid") == true || html?.contains("language-vega-lite") == true
+            let charts = html.contains("language-mermaid") || html.contains("language-vega-lite")
             let scripts = charts
                 ? "<script defer src=\"folio://reader/reader.js\"></script>"
                 : ""
@@ -389,7 +382,7 @@ struct ReaderWeb: NSViewRepresentable {
             <script defer src="folio://reader/page.js"></script>
             \(scripts)
             </head>
-            <body><article>\(html ?? "")</article></body>
+            <body><article>\(html)</article></body>
             </html>
             """
         }

@@ -6,6 +6,81 @@ import XCTest
 
 @MainActor
 final class RendererTests: XCTestCase {
+    func testHTMLKeepsAuthorLayoutAndResolvesNestedAssets() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioHTML-\(UUID())")
+        try FileManager.default.copyItem(at: TestProject.url, to: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try await WorkspaceIO.remember(root)
+        let path = "Notes/Coast.html"
+        let opened = try await WorkspaceIO.open(folder, path: path)
+        let reader = ReaderWeb(access: opened.access, path: path, page: try XCTUnwrap(opened.document.readerPage),
+                               size: 24, fontStyle: .editorial, heading: nil, error: .constant(nil), follow: { _, _ in })
+        let controller = UIHostingController(rootView: reader)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        let web = try await waitForWebView(in: controller.view)
+        let loaded = try await waitForScript("""
+            document.images[0]?.naturalWidth > 0 &&
+            getComputedStyle(document.querySelector("main")).paddingTop === "28px"
+            """, in: web)
+        XCTAssertTrue(loaded)
+        let layout = try await web.evaluateJavaScript("""
+            !document.querySelector("article") &&
+            getComputedStyle(document.querySelector("h1")).fontSize === "32px" &&
+            getComputedStyle(document.querySelector("p")).color === "rgb(25, 74, 100)" &&
+            getComputedStyle(document.querySelector("main")).backgroundImage.includes("folio://files/Images/folio.png")
+            """) as? Bool
+        XCTAssertEqual(layout, true)
+        XCTAssertFalse(web.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+    }
+
+    func testHTMLRestoresTheScrollableMainColumnPastPinnedHeaders() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioScroll-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paragraphs = (0..<30).map { "<p>Section \($0)</p>" }.joined()
+        let source = """
+        <style>
+          body { margin: 0; padding-top: 60px }
+          main { overflow: auto; height: 250px }
+          header { position: sticky; top: 0; height: 40px }
+          p { height: 100px; margin: 0 }
+        </style>
+        <main><header><p>Toolbar</p></header>\(paragraphs)</main>
+        """
+        var saved: CloudPosition?
+        let reader = ReaderWeb(access: try FolderAccess(url: root), path: "scroll.html", page: .html(source),
+                               size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in },
+                               revision: "original", positionChanged: { saved = $0 })
+        let controller = UIHostingController(rootView: reader)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        let web = try await waitForWebView(in: controller.view)
+        let ready = try await waitForScript("document.querySelector('main')?.scrollHeight > 2000", in: web)
+        XCTAssertTrue(ready)
+        _ = try await web.evaluateJavaScript("document.querySelector('main').scrollTop = 960")
+        for _ in 0..<50 where (saved?.progress ?? 0) == 0 { try await Task.sleep(for: .milliseconds(100)) }
+        let position = try XCTUnwrap(saved)
+        XCTAssertEqual(position.block, 9)
+        XCTAssertEqual(position.blockOffset, 0.2, accuracy: 0.02)
+        let coordinator = try XCTUnwrap(web.navigationDelegate as? ReaderWeb.Coordinator)
+        XCTAssertEqual(coordinator.scroll, 960, accuracy: 1)
+        let restored = try await web.callAsyncJavaScript("""
+            window.folioScrollTo(0);
+            window.folioResumeReading(position, sameRevision);
+            return document.querySelector('main').scrollTop;
+            """, arguments: CloudReadingScript.arguments(position, revision: "original"), in: nil, contentWorld: .page)
+        XCTAssertEqual(restored as? Double, 960)
+    }
+
     func testOfflineChartsLocalImagesAndSanitizedHTMLRenderInWebKit() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioRenderer-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -34,7 +109,7 @@ final class RendererTests: XCTestCase {
         let folder = try await WorkspaceIO.remember(root)
         let opened = try await WorkspaceIO.open(folder, path: "note.md")
         let preview = try XCTUnwrap(opened.document.preview)
-        let reader = ReaderWeb(access: opened.access, path: "note.md", html: preview.html,
+        let reader = ReaderWeb(access: opened.access, path: "note.md", page: .fragment(preview),
                                size: 18, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
         let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .dark))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -77,7 +152,7 @@ final class RendererTests: XCTestCase {
         let folder = try await WorkspaceIO.remember(root)
         let opened = try await WorkspaceIO.open(folder, path: "start.md")
         var followed: (path: String, fragment: String?)?
-        let source = ReaderWeb(access: opened.access, path: "start.md", html: try XCTUnwrap(opened.document.preview).html,
+        let source = ReaderWeb(access: opened.access, path: "start.md", page: try XCTUnwrap(opened.document.readerPage),
                                size: 17, fontStyle: .system, heading: nil, error: .constant(nil),
                                follow: { followed = ($0, $1) })
         let controller = UIHostingController(rootView: source)
@@ -124,7 +199,7 @@ final class RendererTests: XCTestCase {
         let opened = try await WorkspaceIO.open(folder, path: "note.md")
         let html = try XCTUnwrap(opened.document.preview).html
         func reader(_ html: String, heading: HeadingTarget? = nil) -> ReaderWeb {
-            ReaderWeb(access: opened.access, path: "note.md", html: html, size: 17, fontStyle: .system,
+            ReaderWeb(access: opened.access, path: "note.md", page: .fragment(.init(html: html, headings: [])), size: 17, fontStyle: .system,
                       heading: heading, error: .constant(nil), follow: { _, _ in })
         }
         let controller = UIHostingController(rootView: reader(html))
@@ -269,7 +344,7 @@ final class RendererTests: XCTestCase {
         let folder = try await WorkspaceIO.remember(root)
         let opened = try await WorkspaceIO.open(folder, path: "diagram.md")
         let preview = try XCTUnwrap(opened.document.preview)
-        let reader = ReaderWeb(access: opened.access, path: "diagram.md", html: preview.html,
+        let reader = ReaderWeb(access: opened.access, path: "diagram.md", page: .fragment(preview),
                                size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
         let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .light))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -340,7 +415,7 @@ final class RendererTests: XCTestCase {
         let folder = try await WorkspaceIO.remember(root)
         let opened = try await WorkspaceIO.open(folder, path: "table.md")
         let preview = try XCTUnwrap(opened.document.preview)
-        let reader = ReaderWeb(access: opened.access, path: "table.md", html: preview.html,
+        let reader = ReaderWeb(access: opened.access, path: "table.md", page: .fragment(preview),
                                size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
         let controller = UIHostingController(rootView: reader.environment(\.colorScheme, .dark))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

@@ -460,7 +460,8 @@ struct TabDocument: View {
         } else if let document = tab.document, let file = tab.location.url {
             if let preview = tab.preview {
                 ReaderWeb(tab: tab, follow: follow, root: tab.location.root, path: tab.location.path,
-                          html: preview.html, appearance: appearance, theme: theme)
+                          page: preview, appearance: appearance, theme: theme)
+                    .id(preview.isHTML)
             } else if document.kind == .ebook {
                 EbookReader(parent: tab, file: file, depth: tab.archiveDepth, appearance: appearance,
                             setMediaActivity: setMediaActivity)

@@ -77,7 +77,7 @@ impl FileKind {
     }
 
     pub fn editable(self) -> bool {
-        matches!(self, Self::Markdown | Self::Text)
+        matches!(self, Self::Markdown | Self::Text | Self::Html)
     }
 
     /// Classify a file by path first, falling back to inspecting its bytes for

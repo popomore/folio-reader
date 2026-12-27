@@ -43,7 +43,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var draft = "" {
         didSet { if mode == .split { renderDraft() } }
     }
-    @Published private var draftPreview: Result<Document.Preview, Error>?
+    @Published private var draftPreview: Result<ReaderPage, Error>?
     @Published var loadError: String?
     @Published var error: String?
     @Published var finding = false
@@ -91,9 +91,9 @@ final class ReaderTab: ObservableObject, Identifiable {
         bookChapter?.canFind ?? (mode == .source ? document?.source != nil : (preview != nil && previewError == nil))
     }
     var canEdit: Bool { !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
-    var preview: Document.Preview? {
+    var preview: ReaderPage? {
         if case .success(let preview) = draftPreview { return preview }
-        return document?.preview
+        return document?.readerPage
     }
     var previewError: String? {
         if case .failure(let error) = draftPreview { return error.localizedDescription }
@@ -235,12 +235,16 @@ final class ReaderTab: ObservableObject, Identifiable {
         let name = title
         draftTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            if self?.document?.kind == .html {
+                self?.draftPreview = .success(.html(source))
+                return
+            }
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
                     guard let preview = try Core.textPreview(for: name, source: source) else {
                         throw CoreError(message: "This draft could not be rendered.")
                     }
-                    return preview
+                    return ReaderPage.fragment(preview)
                 }
             }.value
             guard !Task.isCancelled else { return }

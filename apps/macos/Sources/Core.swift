@@ -43,14 +43,14 @@ struct Entry: Decodable, Identifiable, Sendable {
     var id: String { path }
 }
 
-struct Heading: Decodable, Identifiable, Sendable {
+struct Heading: Decodable, Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let level: Int
 }
 
 struct Document: Decodable, Sendable {
-    struct Preview: Decodable, Sendable {
+    struct Preview: Decodable, Equatable, Sendable {
         let html: String
         let headings: [Heading]
     }
