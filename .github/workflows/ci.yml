@@ -19,6 +19,11 @@ jobs:
       ci: ${{ github.event_name == 'push' && '["release-tools","rust","macos","ios"]' || steps.scope.outputs.ci }}
       release: ${{ steps.scope.outputs.release }}
       testflight: ${{ steps.ios-release.outputs.testflight }}
+      # Only the main push step below can select TestFlight. Match both delivery jobs before sharing a runner.
+      combined-apple: >-
+        ${{ steps.ios-release.outputs.testflight == 'true' && vars.FOLIO_TESTFLIGHT_ENABLED == 'true' &&
+            github.repository == 'popomore/folio-reader' && !github.event.repository.private &&
+            contains(fromJSON(steps.scope.outputs.release), 'folio') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,7 +134,7 @@ jobs:
           cargo test --locked -p folio-bridge --no-default-features
   macos:
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.ci), 'macos')
+    if: needs.changes.outputs.combined-apple != 'true' && contains(fromJSON(needs.changes.outputs.ci), 'macos')
     runs-on: macos-26
     timeout-minutes: 20
     env:
@@ -142,8 +147,8 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Build and verify application
-        run: |
+      - name: Build and verify macOS
+        run: &verify-macos |
           xcodebuild -version
           rustup show active-toolchain
           node --version
@@ -222,12 +227,14 @@ jobs:
           npm test --prefix renderer
           scripts/check-consumer
   ios:
-    name: iOS
+    name: ${{ needs.changes.outputs.combined-apple == 'true' && 'macOS + iOS' || 'iOS' }}
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.ci), 'ios')
     # Work around actions/runner-images#15553 where booted simulators pin xcode-27 at load 400+.
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: ${{ needs.changes.outputs.combined-apple == 'true' && 80 || 60 }}
+    outputs:
+      macos: ${{ steps.macos.outcome }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -238,6 +245,11 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Build and verify macOS
+        id: macos
+        if: needs.changes.outputs.combined-apple == 'true'
+        timeout-minutes: 20
+        run: *verify-macos
       - name: Install the pinned iOS Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - name: Compile for device
@@ -267,7 +279,7 @@ jobs:
       scope-result: ${{ needs.changes.result }}
       selected: ${{ needs.changes.outputs.ci }}
       rust: ${{ needs.rust.result }}
-      macos: ${{ needs.macos.result }}
+      macos: ${{ needs.changes.outputs.combined-apple == 'true' && needs.ios.outputs.macos || needs.macos.result }}
       ios: ${{ needs.ios.result }}
       release-tools: ${{ needs.release-tools.result }}
   tag:

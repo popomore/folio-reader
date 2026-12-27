@@ -176,12 +176,16 @@ draft recovery, and native UI navigation, rendering, saving, cancellation,
 settings, and system picker presentation. UI tests use separate app-local fixture
 directories, and retain screenshots in the Xcode test result.
 
-The CI gate requires every selected job to pass. PRs select Rust, macOS, iOS,
+The CI gate requires every selected check to pass. PRs select Rust, macOS, iOS,
 and release checks using the [change scope configuration](../.github/change-scope.json).
-Pushes to `main` and manual CI runs validate all four. The iOS job compiles
-the device target and runs `FolioTests` on the simulator. It retains the
-`.xcresult` bundle for seven days. Run the UI suite locally with
-`scripts/check-ios -only-testing:FolioUITests` when changing iOS UI behavior.
+Pushes to `main` and manual CI runs validate all four. When a push to `main`
+selects both a macOS Preview and an enabled internal TestFlight delivery, one
+`macos-26` runner checks macOS first and then iOS. Other runs keep the platform
+checks independent. Signing and delivery still use separate jobs after the gate.
+
+The iOS check compiles the device target and runs `FolioTests` on the simulator.
+It retains the `.xcresult` bundle for seven days. When changing iOS UI behavior,
+run the UI suite locally with `scripts/check-ios -only-testing:FolioUITests`.
 
 Simulator checks do not establish physical-device performance, VoiceOver
 acceptance, third-party or iCloud File Provider behavior, device signing, or
