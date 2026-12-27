@@ -1,6 +1,6 @@
 # Folio website facts
 
-English lives at `/`; Simplified Chinese lives at `/zh/`. The site introduces the native application.
+English lives at `/`; Simplified Chinese lives at `/zh`. The site introduces the native application.
 
 ## Folio facts and sources
 

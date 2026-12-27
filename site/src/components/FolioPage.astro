@@ -31,7 +31,7 @@ const views = [
       <a href="#faq">{copy.faqTitle}</a>
     </nav>
     <div class="fo-utilities">
-      <a href={zh ? '/' : '/zh/'} lang={zh ? 'en' : 'zh-CN'} aria-label={accessibility.languageLabel}>
+      <a href={zh ? '/' : '/zh'} lang={zh ? 'en' : 'zh-CN'} aria-label={accessibility.languageLabel}>
         <Icon name="language" size={16} />{accessibility.languageName}
       </a>
       <a href={a.secondaryHref}>{a.secondaryLabel}<Icon name="external" size={14} /></a>
@@ -134,7 +134,7 @@ const views = [
   </main>
 
   <footer class="fo-footer fo-container">
-    <a href={locale === 'zh' ? 'https://chuo.me/zh/' : 'https://chuo.me/'}>chuo.me<Icon name="external" size={14} /></a>
+    <a href={locale === 'zh' ? 'https://chuo.me/zh' : 'https://chuo.me/'}>chuo.me<Icon name="external" size={14} /></a>
     <nav aria-label={accessibility.footerLinks}>
       <a href={product.guide}>{a.guide}</a>
       <a href={`${product.repository}#build-ios-from-source`}>{a.ios}</a>
