@@ -159,11 +159,13 @@ generated, the agent runs
 folio --reuse preview -- '/tmp/Report #1.md'
 ```
 
-When the agent shares a file for later, it gives you the command without
-running it. It skips the Folio preview if you ask for just a link or path,
-ask to leave the file closed, or choose another app.
+When the agent shares a supported file for later, it gives you the command
+without running it. The command includes the full local path. If you ask
+to keep the path private, the agent describes the file without the command.
 
-Ask to open a folder or several files together to use the Folio workspace.
+The agent skips the Folio preview if you ask for just a link or path,
+ask to leave the file closed, or choose another app. To use the Folio
+workspace, ask to open a folder or several files together.
 
 ## Build macOS from source
 

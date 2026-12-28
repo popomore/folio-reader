@@ -2,9 +2,9 @@
 name: folio
 description: >-
   Use folio --reuse preview to show supported local files on macOS,
-  including files generated for the user in chat. When sharing a file for later,
-  provide the preview command. Also use Folio to open local files or
-  play local audio and video on request.
+  including files generated for the user in chat. For later viewing,
+  provide the preview command if the local path can be shared. Also use
+  Folio to open local files or play local audio and video on request.
 ---
 
 # Preview Files in Folio
@@ -22,6 +22,10 @@ the user to run. For example, to share a generated report, write
 ```sh
 folio --reuse preview -- '/tmp/Report #1.md'
 ```
+
+If the user asks to keep the path private or the audience should not see
+it, describe the file in the reply. Omit the local path, file link, and
+command.
 
 Use one preview command per file. Skip previews for internal analysis and
 intermediate files. Keep web links unchanged. Honor requests for a
