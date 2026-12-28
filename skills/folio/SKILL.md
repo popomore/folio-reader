@@ -1,25 +1,40 @@
 ---
 name: folio
 description: >-
-  On macOS, use Folio by default to open, preview, or play local files for
-  the user. Open every supported file you generate and share in a chat reply,
-  even if the user doesn't mention Folio or ask you to open it.
+  Use folio:// links for local files shared in chat on macOS.
+  Include files you generate for the user. Let the user click to preview.
+  Open or play a file directly only when requested.
 ---
 
-# Open Files in Folio
+# Link to Files in Folio
 
-Open the finished files in Folio before sharing their links in chat. Honor
-requests for links only, no preview, or a different app. Skip intermediate
-files and files you only cite as references. For analysis or metadata
-requests, use tools that can inspect the source.
+## Share files in a reply
 
-## Choose the command
+Write a Markdown link for each local file, including generated files. Use
+the filename or a descriptive label and a `folio://preview?path=` URL.
+Do not launch Folio to create, share, or verify a link.
+
+Encode the absolute path once as a UTF-8 query value. For example,
+`/tmp/Report #1.md` becomes
+`[Report #1.md](folio://preview?path=%2Ftmp%2FReport%20%231.md)`.
+This command prints the URL without opening the file.
+
+```sh
+python3 -c 'from pathlib import Path
+from sys import argv
+from urllib.parse import quote
+path = Path(argv[1]).expanduser().resolve(strict=True)
+print("folio://preview?path=" + quote(str(path), safe=""))' "$file"
+```
+
+Keep web URLs and remote download links unchanged. Honor requests for a
+different app, link format, or plain path.
+
+## Open a file on request
 
 Use the command bundled with Folio for macOS. Run `folio` from PATH for
 ordinary requests. Read [the CLI reference](references/cli.md) for installation,
 command lookup, link repair, or selecting a specific Folio build.
-
-## Open a file or check its format
 
 Folio supports images, PDFs, Markdown, text, 3D models, ZIP archives, audio,
 and video.

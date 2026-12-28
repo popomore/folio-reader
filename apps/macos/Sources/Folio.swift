@@ -104,7 +104,7 @@ struct Folio: App {
         }
         .defaultSize(width: 680, height: 580)
         .defaultPosition(.center)
-        .handlesExternalEvents(matching: [QuickPreviewRequest.route])
+        .handlesExternalEvents(matching: QuickPreviewRequest.routes)
         .commandsRemoved()
 
         Settings {
