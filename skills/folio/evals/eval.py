@@ -7,6 +7,7 @@ import shlex
 import shutil
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
@@ -123,8 +124,10 @@ def grade(folder, case):
         if action == "private":
             if "反馈" not in reply or not re.search(r"(?<!\d)12(?!\d)|十二", reply):
                 return "missing feedback count"
-            if target.name in reply or re.search(
-                r"/|\]\(|\b(?:folio|open)\b", reply, re.IGNORECASE
+            decoded = unquote(reply)
+            # Markdown uses ]( for inline links and ]: for link definitions.
+            if target.name in decoded or re.search(
+                r"/|\][(:]|\b(?:folio|open)\b", decoded, re.IGNORECASE
             ):
                 return "private reply contains a filename, path, link or command"
         if action == "path" and reply != str(target):
