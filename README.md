@@ -159,9 +159,13 @@ generated, the agent runs
 folio --reuse preview -- '/tmp/Report #1.md'
 ```
 
-When the agent shares a supported file for later, it gives you the command
-without running it. The command includes the full local path. If you ask
-to keep the path private, the agent describes the file without the command.
+For later viewing, the agent shares the command without running it. If
+`folio` is missing from your `PATH`, the command uses the full path to
+[Folio's bundled helper](skills/folio/references/cli.md#find-a-working-command).
+
+The command includes the full local file path. If you ask to keep it
+private or the audience should not see it, the agent describes the file
+and omits the path, file link, and command.
 
 The agent skips the Folio preview if you ask for just a link or path,
 ask to leave the file closed, or choose another app. To use the Folio

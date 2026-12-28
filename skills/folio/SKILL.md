@@ -17,11 +17,16 @@ results, even when the user does not name Folio.
 
 If you are only handing off a file in a message, give the user a copyable
 preview command with the actual, shell-quoted absolute path. Leave it for
-the user to run. For example, to share a generated report, write
+the user to run. If `command -v folio` finds the CLI, share a generated
+report with a command like this one.
 
 ```sh
 folio --reuse preview -- '/tmp/Report #1.md'
 ```
+
+Otherwise, [locate the bundled helper](references/cli.md#find-a-working-command)
+and replace `folio` in the command with its quoted absolute path, such as
+`"/Applications/Folio.app/Contents/Helpers/folio"`.
 
 If the user asks to keep the path private or the audience should not see
 it, describe the file in the reply. Omit the local path, file link, and
