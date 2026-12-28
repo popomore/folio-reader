@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.source.outputs.source-sha }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
       - name: Inspect existing release
         id: published
@@ -245,6 +245,9 @@ jobs:
 
   publish:
     needs: [source, inspect, release]
+    concurrency:
+      group: folio-macos-publish
+      cancel-in-progress: false
     if: >-
       always() && !github.event.repository.private && github.event_name == 'push' &&
       github.ref_type == 'tag' &&
@@ -266,7 +269,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.source.outputs.source-sha }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
       - name: Inspect existing release
         id: published

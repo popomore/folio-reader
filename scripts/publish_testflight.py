@@ -23,18 +23,28 @@ def git(*args):
 
 
 def candidate(env):
-    sha = env["GITHUB_SHA"]
+    sha = env.get("FOLIO_SOURCE_SHA") or env["GITHUB_SHA"]
+    ref = env.get("GITHUB_REF", "")
+    valid_ref = ref == "refs/heads/main" or ref.startswith("refs/tags/v")
     if (env.get("GITHUB_REPOSITORY") != REPO or env.get("GITHUB_EVENT_NAME") != "push"
-            or env.get("GITHUB_REF") != "refs/heads/main" or git("rev-parse", "HEAD") != sha
+            or not valid_ref or git("rev-parse", "HEAD") != sha
             or git("rev-parse", "--is-shallow-repository") != "false"):
-        raise ValueError("Expected a full checkout of the tested main push")
-    project = json.loads(subprocess.check_output([
-        "plutil", "-convert", "json", "-o", "-", "apps/ios/Folio.xcodeproj/project.pbxproj"]))
-    settings = [item.get("buildSettings", {}) for item in project["objects"].values()]
-    versions = [s["MARKETING_VERSION"] for s in settings if "MARKETING_VERSION" in s]
-    if len(set(versions)) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", versions[0]):
-        raise ValueError("Use one numeric iOS marketing version")
-    return versions[0], git("rev-list", "--first-parent", "--count", sha)
+        raise ValueError("Expected a full checkout of the tested main or tag push")
+    folio_version = (env.get("FOLIO_VERSION") or "").strip()
+    if folio_version:
+        match = re.match(r"^([0-9]+\.[0-9]+\.[0-9]+)(?:[-+].*)?$", folio_version)
+        if not match:
+            raise ValueError(f"Invalid FOLIO_VERSION: {folio_version}")
+        version = match.group(1)
+    else:
+        project = json.loads(subprocess.check_output([
+            "plutil", "-convert", "json", "-o", "-", "apps/ios/Folio.xcodeproj/project.pbxproj"]))
+        settings = [item.get("buildSettings", {}) for item in project["objects"].values()]
+        versions = [s["MARKETING_VERSION"] for s in settings if "MARKETING_VERSION" in s]
+        if len(set(versions)) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", versions[0]):
+            raise ValueError("Use one numeric iOS marketing version")
+        version = versions[0]
+    return version, git("rev-list", "--first-parent", "--count", sha)
 
 
 class Apple:
@@ -143,11 +153,18 @@ def run(stage, apple, version, build, directory):
     print(f"Folio iOS {version} ({build}) for {os.environ['GITHUB_SHA']}")
     if stage == "plan":
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print(f"version={version}", file=output)
             print(f"build={build}", file=output)
             print("archive=" + str(existing is None).lower(), file=output)
         return
+    if stage == "wait-internal":
+        identifier = wait_for_internal(apple, version, build, group)
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print(f"[Folio {version} ({build})](https://appstoreconnect.apple.com/apps/{APP}/testflight/ios/{identifier})"
+                  f" is available to Internal for `{os.environ['GITHUB_SHA']}`.", file=summary)
+        return
     if stage != "deliver":
-        raise ValueError("Expected plan or deliver")
+        raise ValueError("Expected plan, deliver, or wait-internal")
     if existing is None:
         upload(apple, Path(os.environ["RUNNER_TEMP"]) / "Export/Folio.ipa", version, build, directory)
     identifier = wait_for_internal(apple, version, build, group)
@@ -160,7 +177,8 @@ if __name__ == "__main__":
     if sys.argv[1] == "sign":
         version, build = candidate(os.environ)
         root = Path(os.environ["RUNNER_TEMP"])
-        sign(root / "Folio.xcarchive", root / "Export", version, build)
+        internal_only = os.environ.get("FOLIO_CHANNEL", "prerelease") != "stable"
+        sign(root / "Folio.xcarchive", root / "Export", version, build, internal_only=internal_only)
         sys.exit(0)
     private = os.environ.pop("ASC_PRIVATE_KEY", "")
     key_id = os.environ.pop("ASC_KEY_ID", "")

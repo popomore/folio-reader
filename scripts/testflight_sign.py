@@ -32,7 +32,7 @@ def check_info(path, bundle, version, build):
             raise ValueError(f"Invalid {key} in {bundle}")
 
 
-def prepare(archive, version, build, identity, profiles):
+def prepare(archive, version, build, identity, profiles, internal_only=True):
     root = archive / "Products/Applications/Folio.app"
     for path, bundle, template in products(root):
         check_info(path, bundle, version, build)
@@ -48,7 +48,7 @@ def prepare(archive, version, build, identity, profiles):
     options = dict(method="app-store-connect", destination="export", signingStyle="manual",
                    signingCertificate=identity, provisioningProfiles=profiles,
                    teamID=TEAM, manageAppVersionAndBuildNumber=False, iCloudContainerEnvironment="Production",
-                   testFlightInternalTestingOnly=True, uploadSymbols=True)
+                   testFlightInternalTestingOnly=internal_only, uploadSymbols=True)
     (archive.parent / "ExportOptions.plist").write_bytes(plistlib.dumps(options))
 
 
@@ -68,11 +68,11 @@ def check_entitlements(ent, bundle):
             raise ValueError(f"Invalid {key} in {bundle}")
 
 
-def verify(ipa, version, build, directory):
+def verify(ipa, version, build, directory, internal_only=True):
     subprocess.run(["ditto", "-xk", ipa, directory], check=True)
     root = directory / "Payload/Folio.app"
     subprocess.run(["codesign", "--verify", "--deep", "--strict", root], check=True)
-    if plistlib.loads((root / "Info.plist").read_bytes()).get("TFInternalTestingOnly") is not True:
+    if internal_only and plistlib.loads((root / "Info.plist").read_bytes()).get("TFInternalTestingOnly") is not True:
         raise ValueError("Expected an internal-only TestFlight package")
     for path, bundle, _ in products(root):
         check_info(path, bundle, version, build)
@@ -104,7 +104,7 @@ def security(*args):
     return result.stdout
 
 
-def sign(archive, output, version, build):
+def sign(archive, output, version, build, internal_only=True):
     certificate = base64.b64decode(os.environ.pop("IOS_DISTRIBUTION_P12"), validate=True)
     password = os.environ.pop("IOS_DISTRIBUTION_PASSWORD")
     profiles = {BUNDLE: os.environ.pop("IOS_APP_PROFILE"), BUNDLE + ".share": os.environ.pop("IOS_SHARE_PROFILE")}
@@ -139,7 +139,7 @@ def sign(archive, output, version, build):
                 cleanup.callback(target.unlink, missing_ok=True)
                 handle.write(source.read_bytes())
             mapping[bundle] = identifier
-        prepare(archive, version, build, identity, mapping)
+        prepare(archive, version, build, identity, mapping, internal_only=internal_only)
         subprocess.run(["xcodebuild", "-exportArchive", "-archivePath", archive,
                         "-exportOptionsPlist", archive.parent / "ExportOptions.plist",
                         "-exportPath", output], check=True)

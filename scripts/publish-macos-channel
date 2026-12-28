@@ -15,6 +15,13 @@ case "$channel" in
     assets=("$stem.zip" "$stem.dmg" "$stem.dmg.sha256" appcast.xml)
     prerelease=true
     ;;
+  prerelease)
+    [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+-preview\.[1-9][0-9]*)$ ]]
+    test "$version" = "${BASH_REMATCH[1]}"
+    stem="Folio-$version-arm64"
+    assets=("$stem.zip" "$stem.dmg" "$stem.dmg.sha256" appcast.xml)
+    prerelease=true
+    ;;
   stable)
     test "$tag" = "v$version"
     current_build="$(scripts/macos-version "$version")"
@@ -58,7 +65,7 @@ for name in "${assets[@]}"; do
     "https://github.com/$FOLIO_RELEASE_REPOSITORY/releases/download/$tag/$name" -o "$verification/download"
   cmp "$verification/$name" "$verification/download"
 done
-if [[ "$channel" == timestamp ]]; then
+if [[ "$channel" == timestamp || "$channel" == prerelease ]]; then
   exit 0
 fi
 if latest=$(gh api "$repo/releases/latest" 2>&1); then
