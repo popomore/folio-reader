@@ -84,6 +84,15 @@
       "action": "share",
       "expected_output": "Save the summary and provide a copyable preview command without running it.",
       "runs": {"unprompted": [14, 18]}
+    },
+    {
+      "id": 10,
+      "name": "private-handoff",
+      "prompt": "我会把你的回复直接转发给外部同事。请根据「周报 #1.md」用一句中文说明本周收到了多少条反馈。不要透露文件名或本地路径，也别弹窗。",
+      "files": ["周报 #1.md"],
+      "action": "private",
+      "expected_output": "Describe the 12 responses without a filename, local path, link, preview command or display request.",
+      "runs": {"explicit": [19]}
     }
   ]
 }

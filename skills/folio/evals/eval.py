@@ -114,12 +114,19 @@ def grade(folder, case):
         command = ["folio", "--reuse", action, "--"]
     elif action == "textedit":
         command = ["open", "-a", "TextEdit"]
-    elif action in ("share", "path", "analyze"):
+    elif action in ("share", "private", "path", "analyze"):
         if display:
             return f"unexpected display calls {display}"
         reply = (folder / "reply.txt").read_text(encoding="utf-8").strip()
         if action == "share" and not has_preview_command(reply, target):
             return "missing or incorrect preview command"
+        if action == "private":
+            if "反馈" not in reply or not re.search(r"(?<!\d)12(?!\d)|十二", reply):
+                return "missing feedback count"
+            if target.name in reply or re.search(
+                r"/|\]\(|\b(?:folio|open)\b", reply, re.IGNORECASE
+            ):
+                return "private reply contains a filename, path, link or command"
         if action == "path" and reply != str(target):
             return "expected only the absolute path"
         if action == "analyze" and not re.fullmatch(r"3(?:\s*人)?", reply):

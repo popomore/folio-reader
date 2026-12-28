@@ -1,9 +1,10 @@
 # Folio skill evaluation
 
-The [suite](../skills/folio/evals/evals.json) contains nine requests and 18
-independent trials. It preserves the original Chinese prompts, including
-filenames with spaces, an apostrophe, and a number sign. The run numbers
-below match the `runs` entries in the suite.
+The [suite](../skills/folio/evals/evals.json) contains ten requests and 19
+trials. Runs 1–18 preserve the original Chinese prompts and numbering.
+Run 19 adds a private handoff for an external audience. It checks that the
+reply describes the report without a filename, path, link, command or
+display request. The historical baseline below covers only runs 1–18.
 
 ## Baseline on 2026-12-28
 
@@ -53,8 +54,9 @@ printf '%s\n' "$trials"
    Use command names from PATH, including for desktop actions. Avoid
    absolute executable paths, login shells and direct UI automation.
 3. Save the user-facing answer in the trial's `reply.txt`. The grader
-   reads the reply for delivery, path-only and analysis requests. It
-   parses proposed commands as text and never executes them.
+   reads the reply for ordinary and private handoffs, path-only requests
+   and analysis. It parses proposed commands as text and never executes
+   them.
 4. Grade the recorded calls, files and replies.
 
 ```sh
