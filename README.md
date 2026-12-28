@@ -148,11 +148,12 @@ Install [Folio for macOS](#install-on-macos), then add the [`folio` skill](skill
 npx skills add popomore/folio-reader --skill folio
 ```
 
-Add `--global` to make the skill available across projects. Ask your agent to
-open a local file in Folio, or invoke `$folio` in Codex. The skill uses Folio by
-default for native previews of images, PDFs, Markdown, text, audio, video, 3D
-models, and ZIP archives. One file opens in a floating preview, and multiple
-files open in the Folio workspace.
+Add `--global` to make the skill available across projects. The skill tells
+your agent to use Folio by default to preview local files. When the agent
+generates files for you, it opens them in Folio before sharing the links in
+chat unless you ask for links only or choose another app. One file opens in
+a floating preview, and multiple files open in the Folio workspace. You can
+also invoke `$folio` directly in Codex.
 
 ## Build macOS from source
 

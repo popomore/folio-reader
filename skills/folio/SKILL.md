@@ -1,14 +1,16 @@
 ---
 name: folio
 description: >-
-  Use Folio by default on macOS when the user asks to open, show, or preview
-  local images, PDFs, Markdown, text, 3D models, or ZIP archives, or to open
-  or play local audio and video.
+  On macOS, use Folio by default to open, preview, or play local files for
+  the user. Open every supported file you generate and share in a chat reply,
+  even if the user doesn't mention Folio or ask you to open it.
 ---
 
 # Open Files in Folio
 
-Honor a different app when the user names one. For analysis or metadata
+Open the finished files in Folio before sharing their links in chat. Honor
+requests for links only, no preview, or a different app. Skip intermediate
+files and files you only cite as references. For analysis or metadata
 requests, use tools that can inspect the source.
 
 ## Choose the command
@@ -18,6 +20,9 @@ ordinary requests. Read [the CLI reference](references/cli.md) for installation,
 command lookup, link repair, or selecting a specific Folio build.
 
 ## Open a file or check its format
+
+Folio supports images, PDFs, Markdown, text, 3D models, ZIP archives, audio,
+and video.
 
 - For a single file, run `folio --reuse preview -- "$file"` to show a floating
   preview. For multiple files or a request to open files in the Folio workspace,
