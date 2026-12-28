@@ -13,7 +13,9 @@ test('CI runs independent macOS and iOS checks without embedded release jobs', (
   assert.equal(jobs.preview, undefined);
   assert.equal(jobs.testflight, undefined);
   assert.equal(jobs.macos.if, "contains(fromJSON(needs.changes.outputs.ci), 'macos')");
-  assert.equal(jobs.ios.if, "contains(fromJSON(needs.changes.outputs.ci), 'ios')");
+  assert.deepEqual(jobs.ios.needs, ['changes', 'macos']);
+  assert.match(jobs.ios.if, /needs\.macos\.result == 'success' \|\| needs\.macos\.result == 'skipped'/);
+  assert.match(jobs.ios.if, /contains\(fromJSON\(needs\.changes\.outputs\.ci\), 'ios'\)/);
   assert.equal(jobs.gate.with.macos, '${{ needs.macos.result }}');
   assert.equal(jobs.gate.with.ios, '${{ needs.ios.result }}');
 });

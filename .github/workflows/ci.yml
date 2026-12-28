@@ -160,8 +160,11 @@ jobs:
           scripts/check-consumer
   ios:
     name: iOS
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.ci), 'ios')
+    needs: [changes, macos]
+    if: >-
+      always() && !cancelled() &&
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
+      contains(fromJSON(needs.changes.outputs.ci), 'ios')
     # Work around actions/runner-images#15553 where booted simulators pin xcode-27 at load 400+.
     runs-on: macos-26
     timeout-minutes: 60
