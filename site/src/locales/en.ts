@@ -39,7 +39,7 @@ export const messages = {
         href: "/markdown",
       },
       { icon: "document", name: "PDF", formats: ".pdf", href: "/pdf" },
-      { icon: "document", name: "Other documents", formats: "Static HTML, RTF, EPUB" },
+      { icon: "document", name: "Other documents", formats: "Static HTML, RTF" },
       { icon: "code", name: "Code & text", formats: "UTF-8 text and source files" },
       { icon: "table", name: "Tables", formats: "CSV, TSV" },
       { icon: "diagram", name: "Diagrams", formats: "Mermaid, Vega-Lite" },
