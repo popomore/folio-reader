@@ -149,17 +149,21 @@ npx skills add popomore/folio-reader --skill folio
 ```
 
 Add `--global` to make the skill available across projects. You can also
-invoke `$folio` directly in Codex. Ask the agent to show you a local file,
-including a file it just generated, and it runs the Folio CLI to display
-a floating preview. For example, to show a generated report, it runs
+invoke `$folio` directly in Codex.
+
+When you ask to see a supported local file, the agent opens a floating
+preview in Folio. For example, to show you a Markdown report it just
+generated, the agent runs
 
 ```sh
 folio --reuse preview -- '/tmp/Report #1.md'
 ```
 
-When the agent only shares a file in chat, it gives you the command to run
-later. Ask to open a folder or several files together to use the Folio
-workspace.
+When the agent shares a file for later, it gives you the command without
+running it. It skips the Folio preview if you ask for just a link or path,
+ask to leave the file closed, or choose another app.
+
+Ask to open a folder or several files together to use the Folio workspace.
 
 ## Build macOS from source
 
