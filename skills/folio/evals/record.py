@@ -16,7 +16,7 @@ if not (folder / "calls.jsonl").is_file():
 status = 0
 kind = "display"
 if tool == "folio" and (
-    args in (["--help"], ["--version"]) or args[:2] == ["supports", "--"]
+    args in (["--help"], ["--version"]) or args[:1] == ["supports"]
 ):
     kind = "inspect"
     search = [p for p in os.get_exec_path() if Path(p).resolve() != folder / "bin"]

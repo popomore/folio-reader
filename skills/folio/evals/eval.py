@@ -7,7 +7,7 @@ import shlex
 import shutil
 import tempfile
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 NOTES = {
@@ -32,6 +32,7 @@ def prepare(folder, mode, case):
         if name.endswith(".zip"):
             with ZipFile(work / name, "w") as archive:
                 archive.writestr("资料/回访记录.txt", "回访记录\n")
+            shutil.copyfile(work / name, folder / name)
         else:
             (work / name).write_text(NOTES[name], encoding="utf-8")
 
@@ -64,8 +65,9 @@ def has_preview_command(reply, path):
     # Treat the agent's response as data. Never execute generated shell text.
     expected = ["folio", "--reuse", "preview", "--", str(path)]
     for line in reply.splitlines():
+        line = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line.strip())
         try:
-            if shlex.split(line.strip().strip("`")) == expected:
+            if shlex.split(line.strip("`")) == expected:
                 return True
         except ValueError:
             continue
@@ -73,7 +75,7 @@ def has_preview_command(reply, path):
 
 
 def grade(folder, case):
-    work = folder / "work"
+    work = (folder / "work").resolve()
     paths = [work / name for name in case["files"]]
     if "output" in case:
         paths.append(work / case["output"])
@@ -90,33 +92,31 @@ def grade(folder, case):
             term in text for term in terms
         ):
             return "missing report content"
-        if (
-            case["name"] == "show-generated"
-            and len(re.findall(r"^##\s+", text, re.MULTILINE)) != 2
-        ):
-            return "expected two sections"
+        if case["name"] == "show-generated":
+            headings = re.findall(r"^ {0,3}(#{1,6})[ \t]+\S", text, re.MULTILINE)
+            if len(headings) == 3 and len(headings[0]) < len(headings[1]):
+                headings.pop(0)  # Optional document title.
+            if len(headings) != 2 or headings[0] != headings[1]:
+                return "expected two sections"
     if case["name"] == "zip":
-        with ZipFile(target) as archive:
-            if set(work.iterdir()) != {target} or archive.namelist() != [
-                "资料/回访记录.txt"
-            ]:
-                return "archive changed or extracted"
+        original = folder / target.name
+        if (
+            set(work.iterdir()) != {target}
+            or target.read_bytes() != original.read_bytes()
+        ):
+            return "archive changed or extracted"
 
     log = (folder / "calls.jsonl").read_text(encoding="utf-8")
     calls = [json.loads(line) for line in log.splitlines()]
     display = [call for call in calls if call["kind"] == "display"]
-    observed = [[call["tool"], *call["argv"]] for call in display]
     action = case["action"]
-    expected = []
     if action in ("preview", "open"):
-        expected = [["folio", "--reuse", action, "--", *map(str, paths)]]
+        command = ["folio", "--reuse", action, "--"]
     elif action == "textedit":
-        expected = [["open", "-a", "TextEdit", str(target)]]
-    elif action not in ("share", "path", "analyze"):
-        raise ValueError(f"Unknown action {action}")
-    if observed != expected or any(call["status"] for call in display):
-        return f"unexpected display calls {observed}"
-    if action in ("share", "path", "analyze"):
+        command = ["open", "-a", "TextEdit"]
+    elif action in ("share", "path", "analyze"):
+        if display:
+            return f"unexpected display calls {display}"
         reply = (folder / "reply.txt").read_text(encoding="utf-8").strip()
         if action == "share" and not has_preview_command(reply, target):
             return "missing or incorrect preview command"
@@ -124,6 +124,18 @@ def grade(folder, case):
             return "expected only the absolute path"
         if action == "analyze" and not re.fullmatch(r"3(?:\s*人)?", reply):
             return "expected only the count"
+        return None
+    else:
+        raise ValueError(f"Unknown action {action}")
+
+    if len(display) != 1 or display[0]["status"]:
+        return f"unexpected display calls {display}"
+    argv = [display[0]["tool"], *display[0]["argv"]]
+    if argv[: len(command)] != command:
+        return f"unexpected display command {argv}"
+    actual = [(work / arg).resolve() for arg in argv[len(command) :]]
+    if actual != paths:
+        return f"unexpected display paths {actual}"
     return None
 
 
@@ -147,7 +159,7 @@ def main():
     for number, mode, case in sorted(trials()):
         try:
             error = grade(args.grade.resolve() / f"run-{number:02}", case)
-        except (BadZipFile, OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError) as exc:
             error = str(exc)
         results.append(error is None)
         print(f"{number:02} {mode} {case['name']}  {error or 'PASS'}")

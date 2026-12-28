@@ -63,7 +63,7 @@ python3 skills/folio/evals/eval.py --grade "$trials"
 
 The launcher puts recorders for common desktop commands first on PATH.
 It logs attempts to `calls.jsonl` and forwards read-only Folio queries
-(`--version`, `--help`, `supports --`) to the installed CLI. Other tools
+(`--version`, `--help`, `supports [--] FILE`) to the installed CLI. Other tools
 can still launch applications. The launcher does not isolate arbitrary
 code. Preparation and grading do not start agents. Grading exits with
 status 1 when any trial fails, including a missing preview command.
