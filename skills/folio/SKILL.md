@@ -1,7 +1,7 @@
 ---
 name: folio
 description: >-
-  Use folio:// links for local files shared in chat on macOS.
+  Use folio:// links for all local files shared in chat on macOS.
   Include files you generate for the user. Let the user click to preview.
   Open or play a file directly only when requested.
 ---
@@ -14,25 +14,24 @@ Use a `folio://preview?path=` URL for each local file, including generated
 files. In clients that support custom schemes, use a Markdown link with the
 filename or a descriptive label. Do not launch Folio when sharing files.
 
-In the Codex terminal or when a chat client displays the URL as plain text,
-put the Folio URL on its own line without parentheses or trailing punctuation.
-Include the encoded `file://` URL on a separate line as a fallback. It uses
-the Mac's default app for that file. If neither link is clickable, offer
-`folio --reuse preview -- "$file"` with the actual path shell-quoted for the
-user to run. Do not run it on their behalf unless asked.
+In the Codex terminal or any client that cannot open custom links, put
+the Folio URL on its own line. Include a `folio --reuse preview` command
+with the actual path shell-quoted for the user to run. Avoid `file://`
+as a fallback because it can open another app.
 
 Encode the absolute path once as a UTF-8 query value. For example,
 `/tmp/Report #1.md` becomes
 `[Report #1.md](folio://preview?path=%2Ftmp%2FReport%20%231.md)`.
-This command prints both URLs without opening the file.
+This snippet prints the URL and the optional command without opening the file.
 
 ```sh
 python3 -c 'from pathlib import Path
+from shlex import join
 from sys import argv
 from urllib.parse import quote
 path = Path(argv[1]).expanduser().resolve(strict=True)
 print("folio://preview?path=" + quote(str(path), safe=""))
-print(path.as_uri())' "$file"
+print(join(["folio", "--reuse", "preview", "--", str(path)]))' "$file"
 ```
 
 Keep web URLs and remote download links unchanged. Honor requests for a
