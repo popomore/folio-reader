@@ -1,5 +1,5 @@
 interface:
   display_name: "Folio"
-  short_description: "Share local files in chat with clickable folio:// links"
+  short_description: "Share local files in chat using folio:// preview links"
 policy:
   allow_implicit_invocation: true

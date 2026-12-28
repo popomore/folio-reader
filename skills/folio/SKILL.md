@@ -10,21 +10,29 @@ description: >-
 
 ## Share files in a reply
 
-Write a Markdown link for each local file, including generated files. Use
-the filename or a descriptive label and a `folio://preview?path=` URL.
-Do not launch Folio to create, share, or verify a link.
+Use a `folio://preview?path=` URL for each local file, including generated
+files. In clients that support custom schemes, use a Markdown link with the
+filename or a descriptive label. Do not launch Folio when sharing files.
+
+In the Codex terminal or when a chat client displays the URL as plain text,
+put the Folio URL on its own line without parentheses or trailing punctuation.
+Include the encoded `file://` URL on a separate line as a fallback. It uses
+the Mac's default app for that file. If neither link is clickable, offer
+`folio --reuse preview -- "$file"` with the actual path shell-quoted for the
+user to run. Do not run it on their behalf unless asked.
 
 Encode the absolute path once as a UTF-8 query value. For example,
 `/tmp/Report #1.md` becomes
 `[Report #1.md](folio://preview?path=%2Ftmp%2FReport%20%231.md)`.
-This command prints the URL without opening the file.
+This command prints both URLs without opening the file.
 
 ```sh
 python3 -c 'from pathlib import Path
 from sys import argv
 from urllib.parse import quote
 path = Path(argv[1]).expanduser().resolve(strict=True)
-print("folio://preview?path=" + quote(str(path), safe=""))' "$file"
+print("folio://preview?path=" + quote(str(path), safe=""))
+print(path.as_uri())' "$file"
 ```
 
 Keep web URLs and remote download links unchanged. Honor requests for a
