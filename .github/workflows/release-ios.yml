@@ -1,8 +1,7 @@
-name: "Release: Folio for iOS"
+name: "Release: iOS"
 # Tag-driven iOS release workflow following Apple dual-channel standard:
-#   - preview / timestamp (vX.Y.Z-preview.N or vX.Y.Z.<ts>-<sha>) -> TestFlight (folio-ios-preview)
-#   - stable (vX.Y.Z)                                             -> App Store  (folio-ios-release)
-# Note: Automated main-push TestFlight delivery is also wired in ci.yml.
+#   - preview (vX.Y.Z-preview.N) -> TestFlight (folio-ios-testflight)
+#   - stable  (vX.Y.Z)           -> App Store  (folio-ios-testflight / App Store Connect)
 on:
   push:
     tags: ['v*']
@@ -22,57 +21,43 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      tag: ${{ steps.preview_source.outputs.tag || steps.source.outputs.tag }}
-      sha: ${{ steps.preview_source.outputs.source-sha || steps.source.outputs.source-sha }}
-      version: ${{ steps.preview_source.outputs.version || steps.source.outputs.version }}
-      channel: ${{ steps.preview_source.outputs.channel || steps.source.outputs.channel }}
+      tag: ${{ steps.source.outputs.tag }}
+      sha: ${{ steps.source.outputs.source-sha }}
+      version: ${{ steps.source.outputs.version }}
+      channel: ${{ steps.source.outputs.channel }}
       target: ${{ steps.route.outputs.target }}
-      environment: ${{ steps.route.outputs.environment }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: preview_source
-        if: contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.')
-        uses: popomore/github-actions/release-source@4ed0c8c92780e2b5d2a527e45677ee242aadd4dd # github-actions PR #24
+      - id: source
+        uses: popomore/github-actions/release-source@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
         with:
           manifest: .release/units/folio.json
           tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
           dry-run: ${{ github.event_name != 'push' }}
-      - id: source
-        if: ${{ !contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.') }}
-        name: Validate the release tag and source
-        env:
-          FOLIO_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
-        run: scripts/validate-release-source "$FOLIO_TAG" >> "$GITHUB_OUTPUT"
       - id: route
         name: Resolve iOS delivery channel
         env:
-          CHANNEL: ${{ steps.preview_source.outputs.channel || steps.source.outputs.channel }}
+          CHANNEL: ${{ steps.source.outputs.channel }}
         run: |
           set -euo pipefail
           case "$CHANNEL" in
-            prerelease|timestamp)
-              echo "target=testflight" >> "$GITHUB_OUTPUT"
-              echo "environment=folio-ios-preview" >> "$GITHUB_OUTPUT"
-              ;;
-            stable)
-              echo "target=app-store" >> "$GITHUB_OUTPUT"
-              echo "environment=folio-ios-release" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "::error::Unsupported release channel: $CHANNEL" >&2
-              exit 1
-              ;;
+            prerelease) echo "target=testflight" >> "$GITHUB_OUTPUT" ;;
+            stable) echo "target=app-store" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Unsupported release channel: $CHANNEL" >&2; exit 1 ;;
           esac
 
   deliver:
-    if: ${{ !github.event.repository.private && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') }}
+    if: >-
+      !github.event.repository.private &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && vars.FOLIO_TESTFLIGHT_ENABLED == 'true'))
     needs: prepare
     runs-on: macos-26
-    timeout-minutes: 60
-    environment: ${{ needs.prepare.outputs.environment }}
+    timeout-minutes: 75
+    environment: folio-ios-testflight
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       FOLIO_TAG: ${{ needs.prepare.outputs.tag }}
@@ -85,18 +70,41 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify iOS archive and delivery prerequisites
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Dry-run verification
+        if: github.event_name != 'push'
         run: |
           set -euo pipefail
-          echo "Resolved Folio iOS release: tag=$FOLIO_TAG version=$FOLIO_VERSION channel=$FOLIO_CHANNEL target=$FOLIO_IOS_TARGET"
-          test -f scripts/archive-ios-testflight
+          echo "Verified Folio iOS tag=$FOLIO_TAG version=$FOLIO_VERSION channel=$FOLIO_CHANNEL target=$FOLIO_IOS_TARGET"
+          test -x scripts/archive-ios-testflight
           test -f scripts/publish_testflight.py
-          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
-            echo "Dry-run verification completed without signing or uploading."
-            exit 0
-          fi
-          if [ ! -f scripts/release-ios-tag.sh ]; then
-            echo "::error::Tag-driven iOS $FOLIO_IOS_TARGET delivery requires scripts/release-ios-tag.sh (main-push TestFlight remains handled by ci.yml)." >&2
-            exit 1
-          fi
-          bash scripts/release-ios-tag.sh "$FOLIO_IOS_TARGET" "$FOLIO_VERSION" "$FOLIO_TAG"
+      - name: Check Apple access and previous delivery
+        if: github.event_name == 'push'
+        id: plan
+        env: &testflight-credentials
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: python3 scripts/publish_testflight.py plan
+      - name: Archive the tagged commit without signing credentials
+        if: github.event_name == 'push' && steps.plan.outputs.archive == 'true'
+        env:
+          BUILD: ${{ steps.plan.outputs.build }}
+        run: |
+          rustup target add aarch64-apple-ios
+          scripts/archive-ios-testflight "$RUNNER_TEMP/Folio.xcarchive" "$BUILD"
+      - name: Sign the app and share extension with temporary distribution credentials
+        if: github.event_name == 'push' && steps.plan.outputs.archive == 'true'
+        env:
+          IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
+          IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
+          IOS_SHARE_PROFILE: ${{ secrets.IOS_SHARE_PROFILE }}
+        run: python3 scripts/publish_testflight.py sign
+      - name: Verify distribution signing and upload to App Store Connect
+        if: github.event_name == 'push'
+        env: *testflight-credentials
+        run: python3 scripts/publish_testflight.py deliver

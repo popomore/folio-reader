@@ -8,7 +8,7 @@ const digest = input => createHash('sha256').update(input).digest('hex');
 export function verifyPreviewUnit(unit) {
   if (unit.flow !== 'channels' || unit.unit !== 'folio' || unit.type !== 'assets' ||
       unit.branch !== 'main' || unit.auto_on_main !== true || unit.tag_prefix !== 'v' ||
-      unit.prerelease !== 'preview' || unit.preview_tag_compatibility !== 'timestamp') {
+      unit.prerelease !== 'preview') {
     throw new Error('Unexpected Folio preview policy');
   }
 }

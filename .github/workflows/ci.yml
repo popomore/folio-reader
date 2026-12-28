@@ -15,84 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      # Stable promotion reuses full main push CI for the exact tested SHA.
       ci: ${{ github.event_name == 'push' && '["release-tools","rust","macos","ios"]' || steps.scope.outputs.ci }}
-      release: ${{ steps.scope.outputs.release }}
-      testflight: ${{ steps.ios-release.outputs.testflight }}
-      # Only the main push step below can select TestFlight. Match both delivery jobs before sharing a runner.
-      combined-apple: >-
-        ${{ steps.ios-release.outputs.testflight == 'true' && vars.FOLIO_TESTFLIGHT_ENABLED == 'true' &&
-            github.repository == 'popomore/folio-reader' && !github.event.repository.private &&
-            contains(fromJSON(steps.scope.outputs.release), 'folio') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: popomore/github-actions/change-scope@4305c22a84f26869061caa2e6284396e4cba4ca5 # github-actions PR #23
+      - uses: popomore/github-actions/change-scope@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
         id: scope
         with:
           ci-config: .github/change-scope.json
-          manifest: .release/units/folio.json
-      - name: Select iOS delivery changes
-        id: ios-release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: python3 scripts/testflight_scope.py >> "$GITHUB_OUTPUT"
-
-  testflight:
-    name: Internal TestFlight
-    needs: [changes, gate]
-    if: >-
-      github.repository == 'popomore/folio-reader' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && needs.gate.result == 'success' &&
-      needs.changes.outputs.testflight == 'true' && vars.FOLIO_TESTFLIGHT_ENABLED == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 75
-    environment: folio-ios-testflight
-    concurrency:
-      group: folio-ios-testflight
-      cancel-in-progress: false
-    permissions:
-      contents: read
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Check Apple access and previous delivery
-        id: plan
-        env: &testflight-credentials
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: python3 scripts/publish_testflight.py plan
-      - name: Archive the tested commit without signing credentials
-        if: steps.plan.outputs.archive == 'true'
-        env:
-          BUILD: ${{ steps.plan.outputs.build }}
-        run: |
-          rustup target add aarch64-apple-ios
-          scripts/archive-ios-testflight "$RUNNER_TEMP/Folio.xcarchive" "$BUILD"
-      - name: Sign the app and share extension with temporary distribution credentials
-        if: steps.plan.outputs.archive == 'true'
-        env:
-          IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
-          IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
-          IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
-          IOS_SHARE_PROFILE: ${{ secrets.IOS_SHARE_PROFILE }}
-        run: python3 scripts/publish_testflight.py sign
-      - name: Verify distribution signing, upload and confirm Internal access
-        env: *testflight-credentials
-        run: python3 scripts/publish_testflight.py deliver
 
   release-tools:
     name: Release automation
@@ -134,7 +66,7 @@ jobs:
           cargo test --locked -p folio-bridge --no-default-features
   macos:
     needs: changes
-    if: needs.changes.outputs.combined-apple != 'true' && contains(fromJSON(needs.changes.outputs.ci), 'macos')
+    if: contains(fromJSON(needs.changes.outputs.ci), 'macos')
     runs-on: macos-26
     timeout-minutes: 20
     env:
@@ -148,7 +80,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Build and verify macOS
-        run: &verify-macos |
+        run: |
           xcodebuild -version
           rustup show active-toolchain
           node --version
@@ -227,14 +159,12 @@ jobs:
           npm test --prefix renderer
           scripts/check-consumer
   ios:
-    name: ${{ needs.changes.outputs.combined-apple == 'true' && 'macOS + iOS' || 'iOS' }}
+    name: iOS
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.ci), 'ios')
     # Work around actions/runner-images#15553 where booted simulators pin xcode-27 at load 400+.
     runs-on: macos-26
-    timeout-minutes: ${{ needs.changes.outputs.combined-apple == 'true' && 80 || 60 }}
-    outputs:
-      macos: ${{ steps.macos.outcome }}
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -245,11 +175,6 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Build and verify macOS
-        id: macos
-        if: needs.changes.outputs.combined-apple == 'true'
-        timeout-minutes: 20
-        run: *verify-macos
       - name: Install the pinned iOS Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - name: Compile for device
@@ -279,47 +204,6 @@ jobs:
       scope-result: ${{ needs.changes.result }}
       selected: ${{ needs.changes.outputs.ci }}
       rust: ${{ needs.rust.result }}
-      macos: ${{ needs.changes.outputs.combined-apple == 'true' && needs.ios.outputs.macos || needs.macos.result }}
+      macos: ${{ needs.macos.result }}
       ios: ${{ needs.ios.result }}
       release-tools: ${{ needs.release-tools.result }}
-  tag:
-    name: Tag macOS Preview
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !github.event.repository.private &&
-      contains(fromJSON(needs.changes.outputs.release), 'folio')
-    needs: [changes, gate]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    outputs:
-      tag: ${{ steps.preview.outputs.tag }}
-      plan-sha256: ${{ steps.preview.outputs.plan-sha256 }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Record the tested preview and its immutable plan
-        id: preview
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ github.sha }}
-        run: scripts/tag-macos-preview
-
-  preview:
-    needs: tag
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag.outputs.tag != ''
-    permissions:
-      actions: read
-      contents: write
-    uses: ./.github/workflows/release-macos.yml
-    with:
-      preview-tag: ${{ needs.tag.outputs.tag }}
-      plan-sha256: ${{ needs.tag.outputs.plan-sha256 }}

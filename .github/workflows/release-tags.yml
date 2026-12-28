@@ -1,8 +1,7 @@
 name: "Release: tags"
-# Standard semantic-release tag planner for `release` branch (currently paused via `auto_on_release: false` in `.release/units/folio.json` until cutover from `release-stable.yml`).
 on:
   push:
-    branches: [release]
+    branches: [main, release]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,24 +22,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: scope
-        uses: popomore/github-actions/change-scope@4ed0c8c92780e2b5d2a527e45677ee242aadd4dd # github-actions PR #24
+        uses: popomore/github-actions/change-scope@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
         with:
           manifest-directory: .release/units
 
   tags:
     needs: scope
     if: >-
-      ${{ !cancelled() && (github.event_name != 'push' ||
-        (needs.scope.result == 'success' && needs.scope.outputs.release != '' &&
-          needs.scope.outputs.release != '[]')) }}
+      ${{ !cancelled() && !github.event.repository.private &&
+        (github.event_name != 'push' ||
+          (needs.scope.result == 'success' && needs.scope.outputs.release != '' &&
+            needs.scope.outputs.release != '[]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: popomore/github-actions/release@4ed0c8c92780e2b5d2a527e45677ee242aadd4dd # github-actions PR #24
+      - uses: popomore/github-actions/release@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
         with:
           manifest-directory: .release/units
           exclude-units: ${{ needs.scope.outputs.exclude-units || '[]' }}

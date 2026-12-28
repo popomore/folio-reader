@@ -42,10 +42,10 @@ import { verifyPreview } from './verify-preview.mjs';
 test('new Folio previews require the explicit assets channel policy', async () => {
   const { verifyPreviewUnit } = await import('./verify-preview.mjs');
   const unit = JSON.parse(readFileSync('.release/units/folio.json'));
-  assert.equal(unit.auto_on_release, false);
+  assert.equal(unit.auto_on_release, true);
   verifyPreviewUnit(unit);
   for (const patch of [{ flow: undefined }, { type: 'image' }, { branch: 'release' }, { unit: 'other' },
-    { prerelease: undefined }, { preview_tag_compatibility: undefined }, { auto_on_main: 'false' }]) {
+    { prerelease: undefined }, { auto_on_main: 'false' }]) {
     assert.throws(() => verifyPreviewUnit({ ...unit, ...patch }), /preview policy/);
   }
 });
@@ -114,15 +114,16 @@ test('the called preview must match the exact tested source, channel, manifest a
   assert.throws(() => verifyPreview(env, cwd), /original semantic plan/);
 });
 
-test('CI directly calls macOS packaging and dispatch stays read-only', () => {
+test('CI stays pure and macOS release is tag-driven while dispatch stays read-only', () => {
   const workflow = readFileSync('.github/workflows/release-macos.yml', 'utf8');
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
-  assert.match(ci, /needs: tag[\s\S]*uses: \.\/\.github\/workflows\/release-macos.yml/);
+  const tags = readFileSync('.github/workflows/release-tags.yml', 'utf8');
+  assert.doesNotMatch(ci, /uses: \.\/\.github\/workflows\/release-macos\.yml/);
   assert.doesNotMatch(ci, /actions: write|NOTARY_KEY/);
-  assert.doesNotMatch(ci, /uses: \.\/\.github\/workflows\/release-macos\.yml[\s\S]*?secrets:/);
-  assert.doesNotMatch(workflow, /workflow_call:[\s\S]*?secrets:/);
+  assert.match(tags, /popomore\/github-actions\/release@/);
+  assert.doesNotMatch(workflow, /workflow_call:/);
   assert.doesNotMatch(workflow, /publish-preview/);
-  assert.match(workflow, /tags: \['v\*', '!v\*-\*'\]/);
+  assert.match(workflow, /tags: \['v\*'\]/);
   assert.match(workflow, /release:\n    if: .*github.event_name == 'push'/);
   assert.match(workflow, /inspect:[\s\S]*?contents: write[\s\S]*?stage-macos-release inspect/);
   assert.match(workflow, /Validate signing credentials before compiling/);

@@ -6,13 +6,17 @@
   "tag_prefix": "v",
   "flow": "channels",
   "auto_on_main": true,
-  "auto_on_release": false,
-  "base_version": "0.1.1",
+  "promote_to_release": "manual",
+  "auto_on_release": true,
+  "base_version": "1.1.0",
   "paths": [
     ".github/workflows/ci.yml",
     ".github/workflows/release-macos.yml",
+    ".github/workflows/release-ios.yml",
     ".release/**",
     "apps/macos/**",
+    "apps/ios/**",
+    "apps/shared/**",
     "crates/**",
     "renderer/**",
     "scripts/**",
@@ -23,5 +27,8 @@
   ],
   "versioning": "semantic-release",
   "prerelease": "preview",
-  "preview_tag_compatibility": "timestamp"
+  "delivery": {
+    "preview": {},
+    "stable": {}
+  }
 }
