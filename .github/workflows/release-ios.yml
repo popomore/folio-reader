@@ -23,6 +23,7 @@ jobs:
     outputs:
       tag: ${{ steps.source.outputs.tag }}
       sha: ${{ steps.source.outputs.source-sha }}
+      plan: ${{ steps.source.outputs.plan }}
       version: ${{ steps.source.outputs.version }}
       channel: ${{ steps.source.outputs.channel }}
       target: ${{ steps.route.outputs.target }}
@@ -32,7 +33,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: source
-        uses: popomore/github-actions/release-source@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
+        uses: popomore/github-actions/release-source@4f407f7512e7b6da6226c7a15a174e15dac7c451 # github-actions PR #26
         with:
           manifest: .release/units/folio.json
           tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
@@ -84,7 +85,7 @@ jobs:
       - name: Check Apple access and previous delivery
         if: github.event_name == 'push'
         id: plan
-        env: &testflight-credentials
+        env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -104,7 +105,14 @@ jobs:
           IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
           IOS_SHARE_PROFILE: ${{ secrets.IOS_SHARE_PROFILE }}
         run: python3 scripts/publish_testflight.py sign
-      - name: Verify distribution signing and upload to App Store Connect
-        if: github.event_name == 'push'
-        env: *testflight-credentials
-        run: python3 scripts/publish_testflight.py deliver
+      - name: Upload signed iOS package to App Store Connect
+        if: github.event_name == 'push' && steps.plan.outputs.archive == 'true'
+        uses: popomore/github-actions/release-apple@4f407f7512e7b6da6226c7a15a174e15dac7c451 # github-actions PR #26
+        with:
+          platform: ios
+          plan: ${{ needs.prepare.outputs.plan }}
+          files: '["${{ runner.temp }}/Export/Folio.ipa"]'
+          apple-api-key: ${{ secrets.ASC_KEY_ID }}
+          apple-api-issuer: ${{ secrets.ASC_ISSUER_ID }}
+          apple-api-private-key: ${{ secrets.ASC_PRIVATE_KEY }}
+          dry-run: 'false'

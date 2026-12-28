@@ -20,6 +20,7 @@ jobs:
       contents: read
     outputs:
       source-sha: ${{ steps.source.outputs.source-sha }}
+      plan: ${{ steps.source.outputs.plan }}
       version: ${{ steps.source.outputs.version }}
       channel: ${{ steps.source.outputs.channel }}
       tag: ${{ steps.source.outputs.tag }}
@@ -29,7 +30,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: source
-        uses: popomore/github-actions/release-source@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
+        uses: popomore/github-actions/release-source@4f407f7512e7b6da6226c7a15a174e15dac7c451 # github-actions PR #26
         with:
           manifest: .release/units/folio.json
           tag: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
@@ -307,21 +308,31 @@ jobs:
             files=$(jq -cn --arg stem "$stem" '[$stem+".zip", $stem+".dmg", "dist/appcast.xml"]')
           fi
           {
-            printf 'notes=%s\npaths<<END_PATHS\n' "$notes"
-            jq -r '.[]' <<< "$files"
-            printf 'END_PATHS\n'
+            printf 'notes=%s\nfiles=%s\n' "$notes" "$files"
           } >> "$GITHUB_OUTPUT"
       - if: steps.published.outputs.release-id == ''
-        name: Stage signed release assets
+        name: Stage signed release assets via release-apple
+        uses: popomore/github-actions/release-apple@4f407f7512e7b6da6226c7a15a174e15dac7c451 # github-actions PR #26
+        with:
+          platform: macos
+          channel-mode: github-release
+          plan: ${{ needs.source.outputs.plan }}
+          files: ${{ steps.distribution.outputs.files }}
+          notes-file: ${{ steps.distribution.outputs.notes }}
+          draft-only: 'true'
+          token: ${{ github.token }}
+          dry-run: 'false'
+      - if: steps.published.outputs.release-id == ''
+        name: Resolve staged draft release id
         id: stage
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE_PATHS: ${{ steps.distribution.outputs.paths }}
-          RELEASE_NOTES: ${{ steps.distribution.outputs.notes }}
         run: |
-          paths=()
-          while IFS= read -r path; do paths+=("$path"); done <<< "$PACKAGE_PATHS"
-          scripts/stage-macos-release stage "$RELEASE_NOTES" "${paths[@]}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          release_id=$(gh api "repos/$FOLIO_RELEASE_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.draft == true and .tag_name == \"$FOLIO_TAG\") | .id" | head -n 1)
+          test -n "$release_id"
+          printf 'release-id=%s\n' "$release_id" >> "$GITHUB_OUTPUT"
       - if: steps.published.outputs.release-id == ''
         name: Verify public downloads and publish the selected channel
         env:

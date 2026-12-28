@@ -22,7 +22,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: scope
-        uses: popomore/github-actions/change-scope@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
+        uses: popomore/github-actions/change-scope@4f407f7512e7b6da6226c7a15a174e15dac7c451 # github-actions PR #26
         with:
           manifest-directory: .release/units
 
@@ -42,7 +42,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: popomore/github-actions/release@63cdb571cca0711df63e7d1dae089501668eb2b1 # github-actions PR #25
+      - uses: popomore/github-actions/release@4f407f7512e7b6da6226c7a15a174e15dac7c451 # github-actions PR #26
         with:
           manifest-directory: .release/units
           exclude-units: ${{ needs.scope.outputs.exclude-units || '[]' }}
