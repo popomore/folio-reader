@@ -157,8 +157,6 @@ jobs:
           preview="$app/Contents/PlugIns/FolioQuickLook.appex/Contents/Info.plist"
           test "${app##*/}" = Folio.app
           test "$(plutil -extract CFBundleDisplayName raw "$info")" = Folio
-          test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$info")" = "$(plutil -extract FolioPreviewScheme raw "$info")"
-          test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.1 raw "$info")" = folio
           test "$(plutil -extract CFBundleDisplayName raw "$preview")" = Folio
           test "$(plutil -extract CFBundleIdentifier raw "$preview")" = org.popomore.folio.preview.quicklook
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$preview")" = com.apple.quicklook.preview

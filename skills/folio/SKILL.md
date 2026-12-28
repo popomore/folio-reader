@@ -1,43 +1,33 @@
 ---
 name: folio
 description: >-
-  Use folio:// links for all local files shared in chat on macOS.
-  Include files you generate for the user. Let the user click to preview.
-  Open or play a file directly only when requested.
+  Use folio --reuse preview to show local files on macOS, including
+  files generated for the user in chat. When sharing a file for later,
+  provide the preview command. Also use Folio to open local files or
+  play local audio and video on request.
 ---
 
-# Link to Files in Folio
+# Preview Files in Folio
 
-## Share files in a reply
+## Show a file or share it in chat
 
-Use a `folio://preview?path=` URL for each local file, including generated
-files. In clients that support custom schemes, use a Markdown link with the
-filename or a descriptive label. Do not launch Folio when sharing files.
+To show the user a local file, run `folio --reuse preview -- "$file"`.
+Use this floating preview for existing files and for newly generated
+results, even when the user does not name Folio.
 
-In the Codex terminal or any client that cannot open custom links, put
-the Folio URL on its own line. Include a `folio --reuse preview` command
-with the actual path shell-quoted for the user to run. Avoid `file://`
-as a fallback because it can open another app.
-
-Encode the absolute path once as a UTF-8 query value. For example,
-`/tmp/Report #1.md` becomes
-`[Report #1.md](folio://preview?path=%2Ftmp%2FReport%20%231.md)`.
-This snippet prints the URL and the optional command without opening the file.
+If you are only handing off a file in a message, give the user a copyable
+preview command with the actual, shell-quoted absolute path. Leave it for
+the user to run. For example, to share a generated report, write
 
 ```sh
-python3 -c 'from pathlib import Path
-from shlex import join
-from sys import argv
-from urllib.parse import quote
-path = Path(argv[1]).expanduser().resolve(strict=True)
-print("folio://preview?path=" + quote(str(path), safe=""))
-print(join(["folio", "--reuse", "preview", "--", str(path)]))' "$file"
+folio --reuse preview -- '/tmp/Report #1.md'
 ```
 
-Keep web URLs and remote download links unchanged. Honor requests for a
-different app, link format, or plain path.
+Use one preview command per file. Skip previews for internal analysis and
+intermediate files. Keep web links unchanged and honor requests for a
+specific app or a plain path.
 
-## Open a file on request
+## Use the CLI
 
 Use the command bundled with Folio for macOS. Run `folio` from PATH for
 ordinary requests. Read [the CLI reference](references/cli.md) for installation,
@@ -46,9 +36,8 @@ command lookup, link repair, or selecting a specific Folio build.
 Folio supports images, PDFs, Markdown, text, 3D models, ZIP archives, audio,
 and video.
 
-- For a single file, run `folio --reuse preview -- "$file"` to show a floating
-  preview. For multiple files or a request to open files in the Folio workspace,
-  run `folio --reuse open -- "$first" "$second"` with the requested paths.
+- To open a folder, several files together, or a file in the Folio workspace,
+  use `folio --reuse open -- "$first" "$second"` with the requested paths.
 - Pass verified local paths as separate quoted arguments. Prefer absolute paths
   and pass ZIP archives directly to Folio. Preview with no path opens the file
   picker.

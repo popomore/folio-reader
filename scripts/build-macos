@@ -94,9 +94,8 @@ with open(path, "rb") as file:
 info.update(FolioCloudEnvironment=environment, CFBundleDisplayName=name, CFBundleName=name, CFBundleIdentifier=identifier,
             CFBundleShortVersionString=version, CFBundleVersion=build)
 scheme = {"preview": "folio-reader-preview", "preview-release": "folio-reader-preview", "qa": "folio-reader-update-qa", "release": "folio-reader"}[mode]
-preview_schemes = [scheme] if mode == "qa" else [scheme, "folio"]
 info.update(FolioPreviewScheme=scheme, CFBundleURLTypes=[
-    {"CFBundleURLName": identifier + ".quick-preview", "CFBundleURLSchemes": preview_schemes, "CFBundleTypeRole": "Viewer"},
+    {"CFBundleURLName": identifier + ".quick-preview", "CFBundleURLSchemes": [scheme], "CFBundleTypeRole": "Viewer"},
 ])
 if mode != "preview":
     key = os.environ["FOLIO_UPDATE_PUBLIC_KEY"]

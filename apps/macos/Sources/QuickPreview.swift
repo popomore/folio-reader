@@ -4,17 +4,11 @@ import SwiftUI
 enum QuickPreviewRequest {
     static let windowID = "quick-preview"
     static let windowIdentifier = NSUserInterfaceItemIdentifier("folio.quick-preview")
-    private static let schemes: [String] = {
-        let bundle = Bundle.main
-        let scheme = bundle.object(forInfoDictionaryKey: "FolioPreviewScheme") as? String ?? "folio-reader-preview"
-        let types = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
-        return types.compactMap { $0["CFBundleURLSchemes"] as? [String] }
-            .first { $0.contains(scheme) } ?? [scheme]
-    }()
-    static let routes = Set(schemes.map { "\($0)://preview" })
+    static let scheme = Bundle.main.object(forInfoDictionaryKey: "FolioPreviewScheme") as? String ?? "folio-reader-preview"
+    static let route = "\(scheme)://preview"
 
     static func matches(_ url: URL) -> Bool {
-        url.host == "preview" && schemes.contains(url.scheme ?? "")
+        url.scheme == scheme && url.host == "preview"
     }
 
     static func file(in url: URL) throws -> FileLocation? {
@@ -103,7 +97,7 @@ struct QuickPreview: View {
             Button("OK") { inboxMessage = nil }
         }
         .focusedSceneValue(\.quickPreviewActive, true)
-        .handlesExternalEvents(preferring: QuickPreviewRequest.routes, allowing: QuickPreviewRequest.routes)
+        .handlesExternalEvents(preferring: [QuickPreviewRequest.route], allowing: [QuickPreviewRequest.route])
         .onOpenURL { url in
             guard QuickPreviewRequest.matches(url) else { return }
             currentRequest = UUID()

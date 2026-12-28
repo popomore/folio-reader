@@ -149,23 +149,17 @@ npx skills add popomore/folio-reader --skill folio
 ```
 
 Add `--global` to make the skill available across projects. You can also
-invoke `$folio` directly in Codex. The skill tells your agent to share local
-files it generates or references in chat as `folio://` links. The agent
-only launches Folio directly if you ask it to open or play a file.
+invoke `$folio` directly in Codex. Ask the agent to show you a local file,
+including a file it just generated, and it runs the Folio CLI to display
+a floating preview. For example, to show a generated report, it runs
 
-Encode the absolute path once as a UTF-8 query value. Here is a link to
-`/tmp/Report #1.md`.
-
-```md
-[Report #1.md](folio://preview?path=%2Ftmp%2FReport%20%231.md)
+```sh
+folio --reuse preview -- '/tmp/Report #1.md'
 ```
 
-Clicking a link opens a floating preview if your chat client allows custom
-URL schemes and your macOS build of Folio registers `folio://`. The file
-must be accessible on the Mac where you click the link. In the Codex
-terminal and other clients that cannot open custom links, the skill also
-provides a command you can run in a shell. For the example above, run
-`folio --reuse preview -- "/tmp/Report #1.md"`.
+When the agent only shares a file in chat, it gives you the command to run
+later. Ask to open a folder or several files together to use the Folio
+workspace.
 
 ## Build macOS from source
 
