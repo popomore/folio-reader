@@ -32,7 +32,7 @@ export const messages = {
         href: "/zh/markdown",
       },
       { icon: "document", name: "PDF", formats: ".pdf", href: "/zh/pdf" },
-      { icon: "document", name: "其他文档", formats: "静态 HTML、RTF、EPUB" },
+      { icon: "document", name: "其他文档", formats: "静态 HTML、RTF" },
       { icon: "code", name: "代码与文本", formats: "UTF-8 文本与源码文件" },
       { icon: "table", name: "表格", formats: "CSV、TSV" },
       { icon: "diagram", name: "图表", formats: "Mermaid、Vega-Lite" },
