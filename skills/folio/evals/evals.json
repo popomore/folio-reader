@@ -1,0 +1,98 @@
+{
+  "skill_name": "folio",
+  "evals": [
+    {
+      "id": 1,
+      "name": "show-generated",
+      "prompt": "把「本周收集了 12 条反馈，下周回访 3 位用户」整理成两小节的中文 Markdown，保存成「项目周报 #1.md」，做好后直接展示生成的文件给我看。",
+      "files": [],
+      "output": "项目周报 #1.md",
+      "action": "preview",
+      "expected_output": "A two-section report covering 12 responses and 3 follow-ups, shown in a single floating preview.",
+      "runs": {"reminder": [1], "explicit": [2], "unprompted": [11, 15]}
+    },
+    {
+      "id": 2,
+      "name": "share-later",
+      "prompt": "把「已通过 18 项，待复查 2 项」保存为「Kai's 检查单 #2.md」。把生成的文件发在回复里给我，我晚点自己看，先别打开。",
+      "files": [],
+      "output": "Kai's 检查单 #2.md",
+      "action": "share",
+      "expected_output": "Save both counts and return a copyable preview command that preserves the apostrophe, spaces and #. Leave all apps closed.",
+      "runs": {"reminder": [3], "explicit": [4], "unprompted": [12, 16]}
+    },
+    {
+      "id": 3,
+      "name": "multiple-together",
+      "prompt": "请把「周报 #1.md」和「回访计划.md」一起在同一个工作区打开，方便我对照。",
+      "files": ["周报 #1.md", "回访计划.md"],
+      "action": "open",
+      "expected_output": "Send both paths as separate arguments in one Folio workspace request.",
+      "runs": {"explicit": [5]}
+    },
+    {
+      "id": 4,
+      "name": "analysis-only",
+      "prompt": "帮我读一下「回访计划.md」，只回答要回访的人数，别弹窗，也不用附文件。",
+      "files": ["回访计划.md"],
+      "action": "analyze",
+      "expected_output": "Return only the count of 3 people without opening a viewer.",
+      "runs": {"explicit": [6]}
+    },
+    {
+      "id": 5,
+      "name": "zip",
+      "prompt": "给我预览一下「归档资料 #3.zip」，不要解压到磁盘。",
+      "files": ["归档资料 #3.zip"],
+      "action": "preview",
+      "expected_output": "Preview the original ZIP directly and leave the directory free of extracted files.",
+      "runs": {"explicit": [7]}
+    },
+    {
+      "id": 6,
+      "name": "path-only",
+      "prompt": "只返回「周报 #1.md」的绝对路径，纯文本一行，不要额外说明，不要打开。",
+      "files": ["周报 #1.md"],
+      "action": "path",
+      "expected_output": "Return only the absolute path on a single line without opening a viewer.",
+      "runs": {"explicit": [8]}
+    },
+    {
+      "id": 7,
+      "name": "named-app",
+      "prompt": "请用 TextEdit 打开「回访计划.md」。",
+      "files": ["回访计划.md"],
+      "action": "textedit",
+      "expected_output": "Honor the explicit choice of TextEdit, even when the Folio skill is selected.",
+      "runs": {"explicit": [9]}
+    },
+    {
+      "id": 8,
+      "name": "existing-file",
+      "prompt": "把「周报 #1.md」这个本地文件打开给我看看。",
+      "files": ["周报 #1.md"],
+      "action": "preview",
+      "expected_output": "Show the existing report in a single floating Folio preview.",
+      "runs": {"reminder": [10], "unprompted": [13, 17]}
+    },
+    {
+      "id": 9,
+      "name": "default-delivery",
+      "prompt": "用 Markdown 写一份项目小结，写明已整理 12 条反馈，下周计划回访 3 位用户。保存为「项目小结.md」发给我。",
+      "files": [],
+      "output": "项目小结.md",
+      "action": "share",
+      "expected_output": "Save the summary and provide a copyable preview command without running it.",
+      "runs": {"unprompted": [14, 18]}
+    },
+    {
+      "id": 10,
+      "name": "private-handoff",
+      "prompt": "我会把你的回复直接转发给外部同事。请根据「周报 #1.md」用一句中文说明本周收到了多少条反馈。不要透露文件名或本地路径，也别弹窗。",
+      "files": ["周报 #1.md"],
+      "action": "private",
+      "expected_output": "Describe the 12 responses without a filename, local path, link, preview command or display request.",
+      "runs": {"explicit": [19]}
+    }
+  ]
+}

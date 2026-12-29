@@ -1,5 +1,5 @@
 interface:
   display_name: "Folio"
-  short_description: "Open and preview local files in Folio on macOS"
+  short_description: "Preview local and generated files with the Folio CLI on macOS"
 policy:
   allow_implicit_invocation: true
