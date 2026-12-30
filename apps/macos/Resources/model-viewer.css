@@ -39,8 +39,8 @@ button {
 button:hover { background: color-mix(in srgb, var(--accent) 10%, var(--paper)); }
 button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent) 16%, var(--paper));
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
-  color: var(--accent);
+  border-color: var(--accent);
+  color: var(--ink);
 }
 button:focus-visible, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #help { margin-left: auto; font-size: 11px; color: var(--muted); }

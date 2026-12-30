@@ -649,7 +649,10 @@ final class ReaderModel: ObservableObject {
         }
         sendingToCloudInbox = true
         Task {
-            defer { sendingToCloudInbox = false }
+            defer {
+                withExtendedLifetime(tabs) {}
+                sendingToCloudInbox = false
+            }
             do {
                 if !cloud.available { await cloud.refresh() }
                 guard let connection = cloud.inboxConnection else { throw CloudFailure.unavailable }

@@ -294,15 +294,6 @@ private struct ReaderContent: View {
         .onChange(of: session.saving) { _, saving in
             updateProtection()
         }
-        .userActivity(CloudEnvironment.activityType,
-            isActive: sharedItem.map { cloud?.canContinue($0) == true } == true && session.opened != nil && cloud?.testOnly != true) { activity in
-            if let item = sharedItem {
-                var position = session.readingPosition
-                position.path = session.path
-                CloudContinuation.configure(activity, item: item, position: position,
-                    folder: item.storage == .linked ? session.opened?.access.root : nil)
-            }
-        }
     }
 
     private var readingTools: some View {

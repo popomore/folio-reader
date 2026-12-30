@@ -415,7 +415,7 @@ struct LibraryView: View {
     }
 
     private var inboxEntryCard: some View {
-        let count = inboxItems.count
+        let count = allInboxItems.count
         return Button {
             navigation.routes.append(.inbox)
         } label: {
@@ -522,12 +522,14 @@ struct LibraryView: View {
         }
     }
 
-    private var inboxItems: [InboxItem] {
+    private var allInboxItems: [InboxItem] {
         let local = library.inboxFiles.map(InboxItem.local)
         let shared = cloudInbox.filter { $0.account == cloud.account }.map(InboxItem.cloud)
-        return (local + shared)
-            .filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
-            .sorted { $0.received > $1.received }
+        return (local + shared).sorted { $0.received > $1.received }
+    }
+
+    private var inboxItems: [InboxItem] {
+        allInboxItems.filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
     }
 
     @ViewBuilder

@@ -179,14 +179,6 @@ private struct WorkspaceSceneContent: View {
             }
             .preferredColorScheme(model.appearance.workspace.colorScheme)
             .frame(minWidth: 660, minHeight: 420)
-            .onContinueUserActivity(CloudEnvironment.activityType, perform: model.continueCloudActivity)
-            .userActivity(CloudEnvironment.activityType,
-                isActive: model.active?.cloudItem.map { model.cloud.canContinue($0) } == true && !model.cloud.testOnly) { activity in
-                if let tab = model.active, let item = tab.cloudItem {
-                    CloudContinuation.configure(activity, item: item, position: tab.readingPosition,
-                        folder: item.storage == .linked ? tab.location.root : nil)
-                }
-            }
             .task(id: scenePhase) {
                 if scenePhase == .active {
                     while !Task.isCancelled {

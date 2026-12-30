@@ -266,7 +266,7 @@ pre:has(> code > .code-line-number) { counter-reset: code-line; padding-inline-s
   inset-block-end: -0.18em;
   white-space: nowrap;
   color: var(--muted);
-  opacity: 0.72;
+  opacity: 0.85;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }

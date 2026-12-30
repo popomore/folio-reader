@@ -85,15 +85,18 @@ enum InboxIO {
         return saved
     }
 
-    static func assetsDirectory(for file: URL) -> URL? {
-        guard file.pathExtension.lowercased() == "md" else { return nil }
+    private static let markdownCopyExtensions: Set<String> = ["md", "markdown", "mdown", "mkd"]
+
+    static func assetsDirectory(for file: URL, allowAllMarkdownExtensions: Bool = false) -> URL? {
+        let ext = file.pathExtension.lowercased()
+        guard allowAllMarkdownExtensions ? markdownCopyExtensions.contains(ext) : ext == "md" else { return nil }
         let stem = file.deletingPathExtension().lastPathComponent
         guard !stem.isEmpty else { return nil }
         return file.deletingLastPathComponent().appendingPathComponent("\(stem).assets", isDirectory: true)
     }
 
-    private static func existingAssetsDirectory(for file: URL, in root: URL?) throws -> URL? {
-        guard let candidate = assetsDirectory(for: file),
+    private static func existingAssetsDirectory(for file: URL, in root: URL?, allowAllMarkdownExtensions: Bool = false) throws -> URL? {
+        guard let candidate = assetsDirectory(for: file, allowAllMarkdownExtensions: allowAllMarkdownExtensions),
               FileManager.default.fileExists(atPath: candidate.path) else { return nil }
         let values = try candidate.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink != true else { return nil }
@@ -134,7 +137,8 @@ enum InboxIO {
                     }
                     let sourceRoot = entry.account != nil ? connection?.inbox : nil
                     // A paste authorizes copying only the files supplied by the pasteboard.
-                    let sourceAssets = try includeAssets ? existingAssetsDirectory(for: source, in: sourceRoot) : nil
+                    // Widen Markdown extension matching only on copy so move/delete cannot claim another same-stem file's assets.
+                    let sourceAssets = try includeAssets ? existingAssetsDirectory(for: source, in: sourceRoot, allowAllMarkdownExtensions: copy) : nil
                     guard let target else {
                         guard !copy else { throw CloudFailure.unsafe }
                         if let sourceAssets {
@@ -164,13 +168,13 @@ enum InboxIO {
                     var url = original
                     var suffix = 2
                     while manager.fileExists(atPath: url.path)
-                            || (sourceAssets != nil && assetsDirectory(for: url).map { manager.fileExists(atPath: $0.path) } == true) {
+                            || (sourceAssets != nil && assetsDirectory(for: url, allowAllMarkdownExtensions: copy).map { manager.fileExists(atPath: $0.path) } == true) {
                         let ext = original.pathExtension
                         let name = original.deletingPathExtension().lastPathComponent + " (\(suffix))"
                         url = target.appendingPathComponent(ext.isEmpty ? name : name + "." + ext)
                         suffix += 1
                     }
-                    let destAssets = sourceAssets != nil ? assetsDirectory(for: url) : nil
+                    let destAssets = sourceAssets != nil ? assetsDirectory(for: url, allowAllMarkdownExtensions: copy) : nil
                     let rewrittenData: Data?
                     if let sourceAssets, let destAssets,
                        sourceAssets.lastPathComponent != destAssets.lastPathComponent {
@@ -181,8 +185,11 @@ enum InboxIO {
                         let newEncoded = encodePathComponent(newRaw)
                         var updated = text.replacingOccurrences(of: "(\(oldEncoded)/", with: "(\(newEncoded)/")
                         updated = updated.replacingOccurrences(of: "(<\(oldRaw)/", with: "(<\(newRaw)/")
+                        updated = updated.replacingOccurrences(of: "]: \(oldEncoded)/", with: "]: \(newEncoded)/")
+                        updated = updated.replacingOccurrences(of: "]: <\(oldRaw)/", with: "]: <\(newRaw)/")
                         if oldEncoded != oldRaw {
                             updated = updated.replacingOccurrences(of: "(<\(oldEncoded)/", with: "(<\(newEncoded)/")
+                            updated = updated.replacingOccurrences(of: "]: <\(oldEncoded)/", with: "]: <\(newEncoded)/")
                         }
                         rewrittenData = updated == text ? nil : Data(updated.utf8)
                     } else {
