@@ -78,7 +78,7 @@ struct InboxSidebar: View {
                 }
                 .buttonStyle(WorkspaceButton()).accessibilityLabel("Add Files").help("Add Files")
             }
-            .padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 8)
+            .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(entries) { entry in

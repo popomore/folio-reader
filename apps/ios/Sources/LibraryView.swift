@@ -201,13 +201,13 @@ struct LibraryView: View {
                 if let latest = visibleRecent.first {
                     continueReadingCard(latest)
                         .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 6, trailing: 16))
-                        .listRowBackground(FolioPalette.paper)
+                        .listRowBackground(FolioPalette.surface)
                         .listRowSeparator(.hidden)
                 }
 
                 inboxEntryCard
                     .listRowInsets(EdgeInsets(top: visibleRecent.isEmpty ? 10 : 4, leading: 16, bottom: 10, trailing: 16))
-                    .listRowBackground(FolioPalette.paper)
+                    .listRowBackground(FolioPalette.surface)
                     .listRowSeparator(.hidden)
             }
 
@@ -273,21 +273,43 @@ struct LibraryView: View {
                     } else {
                         FolioEmptyState("Your Files, Ready to Read", systemImage: "folder",
                                         description: "Add a local or iCloud folder, or import files to read offline.") {
-                            HStack(spacing: 10) {
-                                Button { pick(.folder) } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "folder.badge.plus")
-                                        Text("Add Folder")
+                            if compactLayout {
+                                HStack(spacing: 10) {
+                                    Button { pick(.folder) } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "folder.badge.plus")
+                                            Text("Add Folder").lineLimit(1)
+                                        }.fixedSize()
                                     }
-                                }
-                                .buttonStyle(.borderedProminent).controlSize(.small)
-                                Button { pick(.files) } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "square.and.arrow.down")
-                                        Text("Import Files")
+                                    .buttonStyle(.borderedProminent).controlSize(.small)
+                                    Button { pick(.files) } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "square.and.arrow.down")
+                                            Text("Import Files").lineLimit(1)
+                                        }.fixedSize()
                                     }
+                                    .buttonStyle(.bordered).controlSize(.small)
                                 }
-                                .buttonStyle(.bordered).controlSize(.small)
+                            } else {
+                                VStack(spacing: 8) {
+                                    Button { pick(.folder) } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "folder.badge.plus")
+                                            Text("Add Folder").lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.borderedProminent).controlSize(.small)
+                                    Button { pick(.files) } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "square.and.arrow.down")
+                                            Text("Import Files").lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.bordered).controlSize(.small)
+                                }
+                                .frame(width: 184)
                             }
                         }
                         .listRowBackground(Color.clear)
@@ -311,18 +333,19 @@ struct LibraryView: View {
             if let error = cloud.error {
                 Section {
                     Text(error).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
-                        .listRowBackground(FolioPalette.paper)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(FolioPalette.paper)
+        .background(FolioPalette.surface)
         .searchable(text: $filter.query, prompt: "Search Files")
         .refreshable { await cloud.refresh(); await refreshInbox() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(FolioPalette.paper, for: .navigationBar)
+        .toolbarBackground(FolioPalette.surface, for: .navigationBar)
         .navigationDestination(for: LibraryRoute.self) { route in
             switch route {
             case .inbox:
@@ -407,7 +430,7 @@ struct LibraryView: View {
             .accessibilityIdentifier("continue-reading")
         }
         .padding(13)
-        .background(FolioPalette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(FolioPalette.line, lineWidth: 1)
@@ -448,7 +471,7 @@ struct LibraryView: View {
                     .accessibilityHidden(true)
             }
             .padding(13)
-            .background(FolioPalette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(FolioPalette.line, lineWidth: 1)

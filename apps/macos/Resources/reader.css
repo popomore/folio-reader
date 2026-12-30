@@ -175,16 +175,16 @@ a:hover { text-decoration-color: currentColor; }
 a:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 3px; }
 
 blockquote {
-  padding: 0.55em 1em;
-  background: color-mix(in srgb, var(--link) 10%, var(--paper));
-  border-inline-start: 4px solid var(--link);
-  border-radius: 3px 7px 7px 3px;
+  padding: 0.25em 0 0.25em 1.05em;
+  background: transparent;
+  border-inline-start: 2.5px solid var(--link);
+  color: var(--muted);
 }
 blockquote > p {
-  font-family: var(--custom-prose-font, var(--heading-font));
-  font-size: 1.21em;
-  font-style: italic;
-  line-height: 1.28;
+  font-family: inherit;
+  font-size: 1em;
+  font-style: normal;
+  line-height: inherit;
 }
 blockquote code { font-style: normal; }
 blockquote > :first-child { margin-top: 0; }

@@ -141,17 +141,19 @@ enum FolioPalette {
 }
 
 struct FolioWordmark: View {
+    var compact = false
+
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: compact ? 6 : 9) {
             Image(systemName: "book")
                 #if os(macOS)
                 .symbolVariant(.fill)
                 #endif
-                .font(.system(size: 23, weight: .medium))
+                .font(.system(size: compact ? 15 : 23, weight: .medium))
                 .foregroundStyle(FolioPalette.accent)
                 .accessibilityHidden(true)
             Text("Folio")
-                .font(.system(size: 27, weight: .bold, design: .serif))
+                .font(.system(size: compact ? 17 : 27, weight: .bold, design: .serif))
                 .foregroundStyle(FolioPalette.ink)
                 .lineLimit(1)
         }
@@ -201,14 +203,19 @@ struct FolioSearchField: View {
             }
         }
         #if os(macOS)
-        .font(.system(size: 14))
-        .padding(.horizontal, 10)
-        .frame(height: 32)
+        .font(.system(size: 13))
+        .padding(.horizontal, 9)
+        .frame(height: 30)
+        .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder((focus ?? $focused).wrappedValue ? FolioPalette.accent : FolioPalette.line, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         #else
         .padding(.leading, 12)
         .padding(.trailing, query.isEmpty ? 12 : 0)
         .frame(minHeight: 44)
-        #endif
         .background(FolioPalette.inset, in: RoundedRectangle(cornerRadius: 9))
         .overlay {
             if (focus ?? $focused).wrappedValue {
@@ -217,6 +224,7 @@ struct FolioSearchField: View {
                     .allowsHitTesting(false)
             }
         }
+        #endif
     }
 }
 

@@ -29,7 +29,9 @@ struct ReaderWindow: View {
                         LibrarySidebar(model: model, width: columns.folders)
                             .frame(width: columns.folders, height: contentHeight)
                             .clipped()
-                        PaneDivider(leadingFill: WorkspaceStyle.surface, label: "Resize Sidebar",
+                        PaneDivider(leadingFill: WorkspaceStyle.surface,
+                                    trailingTopFill: WorkspaceStyle.inset, trailingTopHeight: 38,
+                                    label: "Resize Sidebar",
                                     value: "\(Int(columns.folders.rounded())) points",
                                     offset: $foldersOffset) { movement in
                             foldersWidth = WorkspaceColumns.clamp(foldersWidth + movement, to: WorkspaceColumns.folderWidths)
@@ -359,6 +361,14 @@ private struct TabButton: View {
                 .overlay {
                     if selected {
                         shape.strokeBorder(WorkspaceStyle.line, lineWidth: 1)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    if selected && focused {
+                        Rectangle()
+                            .fill(FolioPalette.accent)
+                            .frame(height: 2)
+                            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
                     }
                 }
         }

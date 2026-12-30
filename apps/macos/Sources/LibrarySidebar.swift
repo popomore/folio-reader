@@ -105,21 +105,22 @@ struct LibrarySidebar: View {
             .disabled(model.pastingToInbox)
         }
         .padding(.horizontal, 10)
-        .frame(height: 48)
+        .frame(height: 38)
+        .overlay(alignment: .bottom) { WorkspaceRule() }
     }
 
     private var libraryHome: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                FolioWordmark()
+                FolioWordmark(compact: true)
                 Spacer(minLength: 0)
                 Button {
                     showingRecent.toggle()
                 } label: {
                     Image(systemName: "clock")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(showingRecent ? FolioPalette.accent : FolioPalette.secondaryInk)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 26, height: 26)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(WorkspaceButton(selected: showingRecent))
@@ -140,9 +141,9 @@ struct LibrarySidebar: View {
                         .disabled(model.pastingToInbox)
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(FolioPalette.ink)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 26, height: 26)
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
@@ -152,8 +153,8 @@ struct LibrarySidebar: View {
                 .help("Add Folder, File, or Paste to Inbox")
             }
             .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
+            .frame(height: 38)
+            .overlay(alignment: .bottom) { WorkspaceRule() }
 
             ScrollViewReader { scrollProxy in
                 ScrollView {
@@ -207,6 +208,7 @@ struct LibrarySidebar: View {
                     }
                 }
                 .padding(.horizontal, 10)
+                .padding(.top, 12)
                 .padding(.bottom, 12)
                 }
             }
