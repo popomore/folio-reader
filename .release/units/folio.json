@@ -13,6 +13,7 @@
     ".github/workflows/release-macos.yml",
     ".release/**",
     "apps/macos/**",
+    "apps/shared/**",
     "crates/**",
     "renderer/**",
     "scripts/**",

@@ -1,7 +1,20 @@
 import AppKit
+import SwiftUI
+
+#if FOLIO_TESTFLIGHT
+@MainActor
+final class FolioUpdates: ObservableObject {
+    let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+
+    // TestFlight owns the entire update lifecycle, including restarts.
+    func start(model: ReaderModel) {}
+    func offerUpdateChecks(on window: NSWindow?) {}
+    func allowUpdateTermination() -> Bool { true }
+}
+#else
 import CryptoKit
 import Sparkle
-import SwiftUI
 
 @MainActor
 final class FolioUpdates: NSObject, ObservableObject, SPUUpdaterDelegate, SPUUserDriver {
@@ -537,3 +550,4 @@ final class FolioUpdates: NSObject, ObservableObject, SPUUpdaterDelegate, SPUUse
         manualCheck = false
     }
 }
+#endif

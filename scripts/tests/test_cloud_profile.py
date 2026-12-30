@@ -48,7 +48,7 @@ class CloudProfileTests(unittest.TestCase):
         self.assertEqual(info["FolioCloudEnvironment"], expected)
 
     def test_only_local_debug_uses_development(self):
-        for mode in ("preview", "preview-release", "release", "qa"):
+        for mode in ("preview", "preview-release", "release", "qa", "testflight"):
             expected = "Development" if mode == "preview" else "Production"
             other = "Production" if mode == "preview" else "Development"
             for grant in (expected, [expected], [other, expected]):

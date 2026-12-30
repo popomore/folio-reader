@@ -18,10 +18,11 @@ jobs:
       # Stable promotion reuses full main push CI for the exact tested SHA.
       ci: ${{ github.event_name == 'push' && '["release-tools","rust","macos","ios"]' || steps.scope.outputs.ci }}
       release: ${{ steps.scope.outputs.release }}
-      testflight: ${{ steps.ios-release.outputs.testflight }}
-      # Only the main push step below can select TestFlight. Match both delivery jobs before sharing a runner.
+      testflight: ${{ steps.testflight-scope.outputs.testflight }}
+      macos-testflight: ${{ steps.testflight-scope.outputs.macos-testflight }}
+      # Share verification only when both the iOS delivery and Mac preview are selected.
       combined-apple: >-
-        ${{ steps.ios-release.outputs.testflight == 'true' && vars.FOLIO_TESTFLIGHT_ENABLED == 'true' &&
+        ${{ steps.testflight-scope.outputs.testflight == 'true' && vars.FOLIO_TESTFLIGHT_ENABLED == 'true' &&
             github.repository == 'popomore/folio-reader' && !github.event.repository.private &&
             contains(fromJSON(steps.scope.outputs.release), 'folio') }}
     steps:
@@ -34,18 +35,20 @@ jobs:
         with:
           ci-config: .github/change-scope.json
           manifest: .release/units/folio.json
-      - name: Select iOS delivery changes
-        id: ios-release
+      - name: Select TestFlight delivery changes
+        id: testflight-scope
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           BEFORE: ${{ github.event.before }}
         run: python3 scripts/testflight_scope.py >> "$GITHUB_OUTPUT"
 
+  # The standalone macOS job is intentionally skipped during combined verification.
+  # Use the gate result instead of an implicit success() over skipped ancestors.
   testflight:
     name: Internal TestFlight
     needs: [changes, gate]
     if: >-
-      github.repository == 'popomore/folio-reader' && github.event_name == 'push' &&
+      !cancelled() && github.repository == 'popomore/folio-reader' && github.event_name == 'push' &&
       github.ref == 'refs/heads/main' && needs.gate.result == 'success' &&
       needs.changes.outputs.testflight == 'true' && vars.FOLIO_TESTFLIGHT_ENABLED == 'true'
     runs-on: xcode-27
@@ -226,6 +229,12 @@ jobs:
           npm run check --prefix renderer
           npm test --prefix renderer
           scripts/check-consumer
+          FOLIO_VERSION=1.0.0 FOLIO_BUILD=1 scripts/build-macos testflight
+          PYTHONPATH=scripts python3 - <<'PY'
+          from pathlib import Path
+          from testflight_macos import check_app
+          check_app(Path(".build/testflight/Folio.app"), "1.0.0", "1")
+          PY
   ios:
     name: ${{ needs.changes.outputs.combined-apple == 'true' && 'macOS + iOS' || 'iOS' }}
     needs: changes
@@ -285,8 +294,8 @@ jobs:
   tag:
     name: Tag macOS Preview
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !github.event.repository.private &&
+      !cancelled() && needs.gate.result == 'success' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && !github.event.repository.private &&
       contains(fromJSON(needs.changes.outputs.release), 'folio')
     needs: [changes, gate]
     runs-on: ubuntu-latest
@@ -315,7 +324,9 @@ jobs:
 
   preview:
     needs: tag
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tag.outputs.tag != ''
+    if: >-
+      !cancelled() && needs.tag.result == 'success' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && needs.tag.outputs.tag != ''
     permissions:
       actions: read
       contents: write
@@ -323,3 +334,57 @@ jobs:
     with:
       preview-tag: ${{ needs.tag.outputs.tag }}
       plan-sha256: ${{ needs.tag.outputs.plan-sha256 }}
+
+  macos-testflight:
+    name: macOS Internal TestFlight
+    needs: [changes, gate, tag]
+    if: >-
+      !cancelled() && github.repository == 'popomore/folio-reader' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && needs.gate.result == 'success' && needs.tag.result == 'success' &&
+      needs.tag.outputs.tag != '' && needs.changes.outputs.macos-testflight == 'true' &&
+      vars.FOLIO_MACOS_TESTFLIGHT_ENABLED == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 75
+    environment: folio-macos-testflight
+    concurrency:
+      group: folio-macos-testflight
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      FOLIO_TAG: ${{ needs.tag.outputs.tag }}
+      FOLIO_PLAN_SHA256: ${{ needs.tag.outputs.plan-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Verify the preview plan and check for an existing Mac build
+        id: plan
+        env: *testflight-credentials
+        run: python3 scripts/publish_testflight.py plan --macos
+      - name: Build the sandboxed app without signing credentials
+        if: steps.plan.outputs.archive == 'true'
+        env:
+          FOLIO_VERSION: ${{ steps.plan.outputs.version }}
+          FOLIO_BUILD: ${{ steps.plan.outputs.build }}
+        run: scripts/build-macos testflight
+      - name: Sign the app, Quick Look extension and installer
+        if: steps.plan.outputs.archive == 'true'
+        env:
+          MACOS_DISTRIBUTION_P12: ${{ secrets.MACOS_DISTRIBUTION_P12 }}
+          MACOS_DISTRIBUTION_PASSWORD: ${{ secrets.MACOS_DISTRIBUTION_PASSWORD }}
+          MACOS_INSTALLER_P12: ${{ secrets.MACOS_INSTALLER_P12 }}
+          MACOS_INSTALLER_PASSWORD: ${{ secrets.MACOS_INSTALLER_PASSWORD }}
+          MACOS_APP_PROFILE: ${{ secrets.MACOS_APP_PROFILE }}
+          MACOS_QUICKLOOK_PROFILE: ${{ secrets.MACOS_QUICKLOOK_PROFILE }}
+        run: python3 scripts/publish_testflight.py sign --macos
+      - name: Verify the installer, upload and confirm Mac Internal access
+        env: *testflight-credentials
+        run: python3 scripts/publish_testflight.py deliver --macos

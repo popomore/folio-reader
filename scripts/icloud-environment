@@ -3,7 +3,7 @@ set -euo pipefail
 
 case "${1:?Supply a platform and build configuration}" in
   macos:preview|ios:Debug) expected=Development ;;
-  macos:preview-release|macos:release|macos:qa|ios:Release) expected=Production ;;
+  macos:preview-release|macos:release|macos:qa|macos:testflight|ios:Release) expected=Production ;;
   *) echo "Unknown CloudKit build configuration: $1" >&2; exit 1 ;;
 esac
 

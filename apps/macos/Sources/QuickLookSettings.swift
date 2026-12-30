@@ -3,9 +3,11 @@ import SwiftUI
 
 struct QuickLookSettings: View {
     let isSelected: Bool
+    #if !FOLIO_TESTFLIGHT
     private let registry = QuickLookRegistry.embedded()
     @State private var snapshot: QuickLookRegistry.Snapshot?
     @State private var working = false
+    #endif
     @State private var error: String?
 
     var body: some View {
@@ -13,6 +15,9 @@ struct QuickLookSettings: View {
             Section("Finder Quick Look") {
                 Text("Select a file in Finder and press Space to preview it.")
                     .foregroundStyle(.secondary)
+                #if FOLIO_TESTFLIGHT
+                Button("Open System Settings", action: openSystemSettings)
+                #else
                 LabeledContent("Registration") {
                     if snapshot == nil, working {
                         ProgressView().controlSize(.small).accessibilityLabel("Checking registration")
@@ -35,6 +40,7 @@ struct QuickLookSettings: View {
                     Button("Open System Settings", action: openSystemSettings)
                     Button("Refresh") { update(.read) }.disabled(working || registry == nil)
                 }
+                #endif
                 Text(systemSettingsHelp)
                     .font(.footnote).foregroundStyle(.secondary)
                 if let error {
@@ -43,14 +49,17 @@ struct QuickLookSettings: View {
             }
         }
         .formStyle(.grouped)
+        #if !FOLIO_TESTFLIGHT
         .onChange(of: isSelected, initial: true) { _, selected in
             if selected { update(.read) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if isSelected { update(.read) }
         }
+        #endif
     }
 
+    #if !FOLIO_TESTFLIGHT
     private var registration: String {
         if registry == nil { return "Extension unavailable" }
         guard let snapshot else { return "Status unavailable" }
@@ -89,6 +98,7 @@ struct QuickLookSettings: View {
             working = false
         }
     }
+    #endif
 
     private var systemSettingsHelp: String {
         if #available(macOS 15, *) {

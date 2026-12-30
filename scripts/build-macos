@@ -24,6 +24,13 @@ case "$mode" in
         { echo "Preview release requires its HTTPS GitHub appcast." >&2; exit 1; }
     fi
     ;;
+  testflight)
+    build="$build/testflight"
+    bundle_id=org.popomore.folio.ios.dev
+    : "${FOLIO_VERSION:?Set the numeric TestFlight marketing version}"
+    [[ "${FOLIO_BUILD:-}" =~ ^[1-9][0-9]*$ && -z "${FOLIO_ICLOUD_PROFILE:-}" ]] ||
+      { echo "TestFlight requires a positive FOLIO_BUILD and a separate signing step." >&2; exit 1; }
+    ;;
   qa)
     name="Folio Update QA"
     bundle_id=org.popomore.folio.update-qa
@@ -39,7 +46,7 @@ case "$mode" in
       { echo "Release requires the HTTPS GitHub distribution appcast." >&2; exit 1; }
     : "${FOLIO_VERSION:?Set the release version from the verified source tag}"
     ;;
-  *) echo "Usage: scripts/build-macos [preview|preview-release|preview-check|qa|release]" >&2; exit 1 ;;
+  *) echo "Usage: scripts/build-macos [preview|preview-release|preview-check|qa|release|testflight]" >&2; exit 1 ;;
 esac
 cloud_environment="$(scripts/icloud-environment "macos:$mode")"
 if [[ "$verify_only" == false && ( "$mode" == preview-release || "$mode" == release ) ]]; then
@@ -52,6 +59,7 @@ if [[ "$mode" == preview-release ]]; then
   build_number="$(scripts/macos-version "$version" "${FOLIO_PREVIEW_SUFFIX:?Set the validated preview timestamp and SHA}")"
 else
   build_number="$(scripts/macos-version "$version")"
+  if [[ "$mode" == testflight ]]; then build_number="$FOLIO_BUILD"; fi
 fi
 arch="$(uname -m)"
 case "$arch" in
@@ -60,7 +68,12 @@ case "$arch" in
 esac
 
 bundle="$build/$name.app"
-sparkle="$(scripts/prepare-sparkle)"
+if [[ "$mode" == testflight ]]; then
+  swift_flags=(-D FOLIO_TESTFLIGHT)
+else
+  sparkle="$(scripts/prepare-sparkle)"
+  swift_flags=(-F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+fi
 mkdir -p "$build"
 
 stage="$(mktemp -d "$build/stage.XXXXXX")"
@@ -81,7 +94,9 @@ ditto apps/macos/Themes "$staged/Contents/Resources/Themes"
 ditto apps/macos/Themes "$quicklook/Contents/Resources/Themes"
 cp "$staged/Contents/Resources/reader.js" "$quicklook/Contents/Resources/"
 cp "$staged/Contents/Resources/"model-viewer.* "$quicklook/Contents/Resources/"
-ditto "$sparkle/Sparkle.framework" "$staged/Contents/Frameworks/Sparkle.framework"
+if [[ "$mode" != testflight ]]; then
+  ditto "$sparkle/Sparkle.framework" "$staged/Contents/Frameworks/Sparkle.framework"
+fi
 python3 - "$staged/Contents/Info.plist" "$quicklook/Contents/Info.plist" "$mode" "$name" "$bundle_id" "$version" "$build_number" "$cloud_environment" <<'PLIST'
 import base64
 import os
@@ -93,11 +108,12 @@ with open(path, "rb") as file:
     info = plistlib.load(file)
 info.update(FolioCloudEnvironment=environment, CFBundleDisplayName=name, CFBundleName=name, CFBundleIdentifier=identifier,
             CFBundleShortVersionString=version, CFBundleVersion=build)
-scheme = {"preview": "folio-reader-preview", "preview-release": "folio-reader-preview", "qa": "folio-reader-update-qa", "release": "folio-reader"}[mode]
+scheme = {"preview": "folio-reader-preview", "preview-release": "folio-reader-preview", "qa": "folio-reader-update-qa", "release": "folio-reader",
+          "testflight": "folio-reader-testflight"}[mode]
 info.update(FolioPreviewScheme=scheme, CFBundleURLTypes=[
     {"CFBundleURLName": identifier + ".quick-preview", "CFBundleURLSchemes": [scheme], "CFBundleTypeRole": "Viewer"},
 ])
-if mode != "preview":
+if mode not in ("preview", "testflight"):
     key = os.environ["FOLIO_UPDATE_PUBLIC_KEY"]
     if len(base64.b64decode(key, validate=True)) != 32:
         sys.exit("Expected a base64 Ed25519 public key.")
@@ -105,26 +121,39 @@ if mode != "preview":
                 SUEnableAutomaticChecks=False, SUAllowsAutomaticUpdates=False,
                 SUEnableDownloaderService=False, SUScheduledCheckInterval=86400,
                 SUVerifyUpdateBeforeExtraction=True, SURequireSignedFeed=True)
-if mode != "preview":
     info["NSAppTransportSecurity"] = {"NSAllowsLocalNetworking": True}
 if mode == "preview-release":
     info["FolioPublicPreviewUpdates"] = True
     info["FolioPreviewVersion"] = version + "-" + os.environ["FOLIO_PREVIEW_SUFFIX"].replace("-", ".g")
-with open(path, "wb") as file:
-    plistlib.dump(info, file)
 with open(extension_path, "rb") as file:
     extension = plistlib.load(file)
 extension.update(CFBundleIdentifier=identifier + ".quicklook",
                  CFBundleName=name, CFBundleDisplayName=name,
                  CFBundleShortVersionString=version, CFBundleVersion=build)
+if mode == "testflight":
+    import subprocess
+    def tool(*args):
+        return subprocess.check_output(args, text=True).strip()
+    sdk = tool("xcrun", "--sdk", "macosx", "--show-sdk-version")
+    sdk_build = tool("xcrun", "--sdk", "macosx", "--show-sdk-build-version")
+    xcode, build_line = tool("xcodebuild", "-version").splitlines()
+    major, minor, patch = (xcode.split()[1].split(".") + ["0", "0"])[:3]
+    for product in (info, extension):
+        product.update(CFBundleSupportedPlatforms=["MacOSX"], DTPlatformName="macosx",
+                       DTPlatformVersion=sdk, DTPlatformBuild=sdk_build, DTSDKName="macosx" + sdk,
+                       DTSDKBuild=sdk_build, DTXcode=f"{int(major):02d}{minor}{patch}",
+                       DTXcodeBuild=build_line.split()[-1], DTCompiler="com.apple.compilers.llvm.clang.1_0")
+    info.update(LSApplicationCategoryType="public.app-category.productivity",
+                ITSAppUsesNonExemptEncryption=False, TFInternalTestingOnly=True)
+with open(path, "wb") as file:
+    plistlib.dump(info, file)
 with open(extension_path, "wb") as file:
     plistlib.dump(extension, file)
 PLIST
 xcrun swift apps/macos/icon.swift "$stage/app.iconset"
 iconutil -c icns "$stage/app.iconset" -o "$staged/Contents/Resources/Folio.icns"
 xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
-  -import-objc-header apps/macos/Bridge.h -F "$sparkle" -framework Sparkle \
-  -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
+  -import-objc-header apps/macos/Bridge.h "${swift_flags[@]}" \
   apps/macos/Sources/*.swift apps/shared/*.swift "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$staged/Contents/MacOS/Folio"
@@ -136,12 +165,16 @@ xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-erro
   "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$quicklook/Contents/MacOS/FolioQuickLook"
-xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
-  -Xlinker -dead_strip -import-objc-header apps/macos/Bridge.h \
-  apps/macos/Sources/Core.swift "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
-  -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
-  apps/macos/CLI/*.swift -o "$staged/Contents/Helpers/folio"
-app_entitlements=""
+if [[ "$mode" == testflight ]]; then
+  app_entitlements=apps/macos/TestFlight.entitlements
+else
+  xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
+    -Xlinker -dead_strip -import-objc-header apps/macos/Bridge.h \
+    apps/macos/Sources/Core.swift "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
+    -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
+    apps/macos/CLI/*.swift -o "$staged/Contents/Helpers/folio"
+  app_entitlements=""
+fi
 if [[ -n "${FOLIO_ICLOUD_PROFILE:-}" ]]; then
   if [[ "$identity" == - ]]; then
     identity="${FOLIO_APPLE_SIGNING_IDENTITY:?Set the signing identity for the iCloud profile}"
@@ -201,14 +234,16 @@ if [[ "$mode" == release || -n "${FOLIO_ICLOUD_PROFILE:-}" ]]; then
     sign+=(--keychain "$FOLIO_SIGNING_KEYCHAIN")
   fi
 fi
-framework="$staged/Contents/Frameworks/Sparkle.framework"
-version_root="$framework/Versions/Current"
-codesign "${sign[@]}" "$version_root/Autoupdate"
-codesign "${sign[@]}" "$version_root/Updater.app"
-codesign "${sign[@]}" "$version_root/XPCServices/Downloader.xpc"
-codesign "${sign[@]}" "$version_root/XPCServices/Installer.xpc"
-codesign "${sign[@]}" "$framework"
-codesign "${sign[@]}" "$staged/Contents/Helpers/folio"
+if [[ "$mode" != testflight ]]; then
+  framework="$staged/Contents/Frameworks/Sparkle.framework"
+  version_root="$framework/Versions/Current"
+  codesign "${sign[@]}" "$version_root/Autoupdate"
+  codesign "${sign[@]}" "$version_root/Updater.app"
+  codesign "${sign[@]}" "$version_root/XPCServices/Downloader.xpc"
+  codesign "${sign[@]}" "$version_root/XPCServices/Installer.xpc"
+  codesign "${sign[@]}" "$framework"
+  codesign "${sign[@]}" "$staged/Contents/Helpers/folio"
+fi
 codesign "${sign[@]}" --entitlements apps/macos/QuickLook/Entitlements.plist "$quicklook"
 if [[ -n "$app_entitlements" ]]; then
   codesign "${sign[@]}" --entitlements "$app_entitlements" "$staged"
