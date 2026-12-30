@@ -397,7 +397,7 @@ final class ReaderModel: ObservableObject {
     private var openPanels = 0
 
     var hasUpdateActivity: Bool {
-        !activeMedia.isEmpty || openPanels > 0 ||
+        pastingToInbox || !activeMedia.isEmpty || openPanels > 0 ||
             groups.values.contains { $0.tabs.contains { $0.blocksUpdateRestart } }
     }
 

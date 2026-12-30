@@ -41,8 +41,9 @@ struct ShareInbox: Sendable {
         return Stage(id: id, directory: directory)
     }
 
+    @discardableResult
     func commit(_ stage: Stage, account: String? = nil, verificationRequired: Bool = false,
-                fromClipboard: Bool = false) throws {
+                fromClipboard: Bool = false) throws -> Receipt {
         guard stage.directory.standardizedFileURL.path == root.appendingPathComponent("Share Staging/\(stage.id.uuidString)").standardizedFileURL.path else {
             throw Failure(message: "This share belongs to a different inbox.")
         }
@@ -115,6 +116,7 @@ struct ShareInbox: Sendable {
                                   fromClipboard: fromClipboard ? true : nil)
             try JSONEncoder().encode(receipt).write(to: queue.appendingPathComponent("\(stage.id.uuidString).json"),
                                                     options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return receipt
         } catch {
             try? FileManager.default.removeItem(at: destination)
             throw error

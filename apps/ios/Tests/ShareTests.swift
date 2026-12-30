@@ -52,6 +52,58 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: store.entry(photo).url), png)
     }
 
+    func testPasteLeavesPendingShareNavigationForTheRegularReceiver() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let shared = try inbox.stage()
+        try shared.text("From another app", name: "Shared.txt")
+        try inbox.commit(shared)
+        try await store.paste([NSItemProvider(object: "Pasted" as NSString)], into: inbox, account: nil)
+        XCTAssertEqual(store.inboxFiles.map(\.name), ["Clipboard.txt"])
+        XCTAssertEqual(try inbox.pending().map(\.id), [shared.id])
+        let received = try await store.receiveShares(in: inbox)
+        XCTAssertEqual(received?.count, 1)
+        XCTAssertEqual(Set(store.inboxFiles.map(\.name)), ["Shared.txt", "Clipboard.txt"])
+        XCTAssertTrue(try inbox.pending().isEmpty)
+    }
+
+    func testOverlappingPastesAreVisibleAsSoonAsEachReturns() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let tasks = (1...3).map { index in
+            Task { @MainActor in
+                let text = "Note \(index)"
+                try await store.paste([NSItemProvider(object: text as NSString)], into: inbox, account: nil)
+                let contents = try store.inboxFiles.map { try Data(contentsOf: store.entry($0).url) }
+                XCTAssertTrue(contents.contains(Data(text.utf8)))
+            }
+        }
+        for task in tasks { try await task.value }
+        XCTAssertEqual(store.inboxFiles.count, tasks.count)
+        XCTAssertTrue(try inbox.pending().isEmpty)
+    }
+
+    func testCommittedPasteRecoversOnceWithoutTriggeringShareNavigation() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let state = store.storage.appendingPathComponent("library.json")
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        do {
+            try await store.paste([NSItemProvider(object: "Saved" as NSString)], into: inbox, account: nil)
+            XCTFail("A pending paste must explain how to recover it.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("saved on this device"))
+        }
+        XCTAssertEqual(try inbox.pending().count, 1)
+        try FileManager.default.removeItem(at: state)
+        for _ in 0..<2 {
+            let received = try await store.receiveShares(in: inbox)
+            XCTAssertNil(received)
+            XCTAssertEqual(store.inboxFiles.map(\.name), ["Clipboard.txt"])
+        }
+        XCTAssertTrue(try inbox.pending().isEmpty)
+    }
+
     func testClipboardFailureDropsTheWholeBatch() async throws {
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let store = LibraryStore(base: base.appendingPathComponent("App"))

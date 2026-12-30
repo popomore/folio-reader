@@ -62,9 +62,15 @@ final class ClipboardDocumentTests: XCTestCase {
         }
         XCTAssertNil(ClipboardDocument.preferredType(in: [UTType.audio.identifier]))
         let source = "# 笔记"
-        let file = try ClipboardDocument.decode(XCTUnwrap(source.data(using: .utf16)), type: .utf16ExternalPlainText)
-        XCTAssertEqual(file.name, "Clipboard.md")
-        XCTAssertEqual(file.data, Data(source.utf8))
+        let encodings: [(UTType, String.Encoding)] = [
+            (.utf16PlainText, .utf16LittleEndian), (.utf16PlainText, .utf16),
+            (.utf16ExternalPlainText, .utf16BigEndian), (.utf16ExternalPlainText, .utf16)
+        ]
+        for (type, encoding) in encodings {
+            let file = try ClipboardDocument.decode(XCTUnwrap(source.data(using: encoding)), type: type)
+            XCTAssertEqual(file.name, "Clipboard.md")
+            XCTAssertEqual(file.data, Data(source.utf8))
+        }
     }
 
     func testBinaryDocumentsKeepTheirEncoding() throws {

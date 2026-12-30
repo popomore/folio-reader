@@ -46,6 +46,10 @@ struct ClipboardCheck {
             return result
         }
 
+        var blockedRestart = false
+        try await paste([item("   ")], failing: true) { blockedRestart = model.hasUpdateActivity }
+        try require(blockedRestart && !model.hasUpdateActivity, "Only an active paste should block an update restart.")
+
         let source = root.appendingPathComponent("Notes #1.md")
         let original = Data("# Source\n".utf8)
         try original.write(to: source)

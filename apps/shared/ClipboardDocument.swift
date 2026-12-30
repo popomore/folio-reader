@@ -30,7 +30,13 @@ struct ClipboardDocument: Sendable {
         if type.conforms(to: .pdf) || type.conforms(to: .rtf) {
             return try binary(data, fileExtension: type.preferredFilenameExtension ?? "")
         }
-        let encoding: String.Encoding = type == .utf16ExternalPlainText || type == .utf16PlainText ? .utf16 : .utf8
+        let encoding: String.Encoding
+        if type == .utf16PlainText && !data.starts(with: [0xFF, 0xFE]) && !data.starts(with: [0xFE, 0xFF]) {
+            // Native UTF-16 uses host byte order. External UTF-16 defaults to big-endian.
+            encoding = UInt16(littleEndian: 1) == 1 ? .utf16LittleEndian : .utf16BigEndian
+        } else {
+            encoding = type == .utf16ExternalPlainText || type == .utf16PlainText ? .utf16 : .utf8
+        }
         guard let source = String(data: data, encoding: encoding) else {
             throw Failure("The clipboard text could not be read. Copy it as plain text and try again.")
         }
