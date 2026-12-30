@@ -19,6 +19,7 @@ struct ReaderWeb: UIViewRepresentable {
     var initialPosition: CloudPosition? = nil
     var revision: String? = nil
     var positionChanged: (CloudPosition) -> Void = { _ in }
+    var speech: ReadAloud?
 
     func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
 
@@ -48,6 +49,7 @@ struct ReaderWeb: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.owner.speech?.detach(view)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "folioScroll")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "folioReading")
         view.stopLoading()
@@ -58,6 +60,7 @@ struct ReaderWeb: UIViewRepresentable {
     final class Coordinator: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKScriptMessageHandler {
         var owner: ReaderWeb
         private var documentURL: URL?
+        private var navigation: WKNavigation?
         private var style = ""
         private var heading: HeadingTarget?
         private var ready = false
@@ -72,9 +75,10 @@ struct ReaderWeb: UIViewRepresentable {
                 self.owner.path != owner.path || self.owner.access.root != owner.access.root
             self.owner = owner
             if reload {
+                owner.speech?.detach(view)
                 documentURL = url
                 ready = false
-                view.load(URLRequest(url: url))
+                navigation = view.load(URLRequest(url: url))
             } else if ready {
                 appearance(in: view)
                 navigateHeading(in: view)
@@ -108,6 +112,8 @@ struct ReaderWeb: UIViewRepresentable {
         }
 
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+            guard navigation == self.navigation else { return }
+            owner.speech?.page = view
             ready = true
             style = ""
             appearance(in: view)

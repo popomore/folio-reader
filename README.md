@@ -14,6 +14,7 @@ Folio is an open-source reader for local project files. Browse saved folders, re
 - **Browse on Mac.** Choose a source or folder on the left, browse its files in the middle and read on the right. Search **Recent** by name or source. Narrow windows show a back button for switching sources.
 - **Keep related files together.** Save multiple folders, open tabs and split panes, jump to Markdown headings, and inspect Git history and diffs.
 - **Customize reading.** Use **Aa** in the Mac status bar to adjust text size and reading style. Choose a light or dark appearance and edit the JSON palettes in **Settings → Appearance → Themes**.
+- **Listen to articles.** [Read Aloud](#read-aloud) speaks Markdown, plain text and static HTML on your device using NeuTTS Mini 1.
 - **Edit in place.** On Mac, click the file type in the status bar to switch between reading, source, and source with live preview. Use Command-E to toggle editing and Command-S to save.
 - **Continue on another device.** In an [iCloud-enabled build](docs/icloud-setup.md), choose **Read on Other Devices** and open **Shared** on the receiving device. Filter by **Sent** or **Received**, resume reading, or choose **Copy to Local Folder** for an independent copy.
 - **Preview from Finder or Raycast.** Press Space in Finder for Quick Look, or use the bundled CLI to open a floating Folio preview.
@@ -31,6 +32,26 @@ In **Settings → Appearance → Themes**, choose **Open Theme Folder** to find
 [folio-dark.json](apps/macos/Themes/folio-dark.json). Edit either file and choose
 **Reload Themes**. Omitted colors inherit the defaults. Finder Quick Look uses
 the bundled colors.
+
+## Read Aloud
+
+On Mac, open an article in Reading mode and click the speaker in the status
+bar. On iPhone or iPad, choose **Document Actions → Read Aloud**. Choose
+**Chinese Voice** in the same menu (the arrow beside the speaker on Mac) to
+switch between Lin, Wei and Jun before starting playback.
+
+The first use asks to download about 79 MB from the
+[Brevitech mirror](https://huggingface.co/brevitech/neutts-mini-1-web).
+Folio verifies both files against the SHA-256 digests of
+[Neuphonic's model](https://huggingface.co/neuphonic/neutts-mini-1).
+The runtime may cache additional CPU-specific data. Once installed, speech
+runs offline. Folio sends no article text to the download host and builds the
+runtime with telemetry disabled.
+
+Folio reads from the beginning of the rendered article, skipping code blocks,
+navigation and the source URL of saved web clips. It detects Chinese, English,
+French, German, Italian, Korean, Portuguese and Spanish. Pause, resume or stop
+at the bottom of the reader. Switching documents or editing ends playback.
 
 ## Local HTML pages
 
@@ -174,6 +195,10 @@ workspace, ask to open a folder or several files together.
 ## Build macOS from source
 
 Use an Apple Silicon Mac with Xcode 27.2 and the Rust and Node toolchains pinned in the repository.
+Both native apps also require CMake 3.20 or later. On the first build for
+each platform, `scripts/prepare-neutts` fetches the pinned NeuTTS source,
+builds the framework and caches it under `.build`. Building needs no model
+weights or Hugging Face account.
 
 ```sh
 app="$(scripts/build-macos)"
@@ -190,6 +215,10 @@ scripts/check-model-preview "$app"
 scripts/check-archive-preview "$app"
 scripts/check-ebook-preview "$app"
 ```
+
+To include real speech playback in the native reader check, set
+`FOLIO_SPEECH_MODELS` to the folder containing `neutts-backbone-q8_0.gguf`
+and `neutts-decoder-q8_0.gguf`. The check uses temporary copies of both files.
 
 The renderer uses npm 11.20.0 and Vite Plus 1.8.0. Its format, lint, type-aware
 checks, Safari 17 packing and task cache are configured in
@@ -251,6 +280,10 @@ Open an [issue](https://github.com/popomore/folio-reader/issues) for a bug or fe
 ## License
 
 Folio is released under the [MIT License](LICENSE). Third-party dependencies and bundled assets retain their respective licenses.
+
+The NeuTTS runtime and model use the [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/dfd1c3c88297c190f69ca6b7f7b3431373a211fa/LICENSE),
+which limits commercial use. The native apps include the license and third-party
+notices in NeuTTS.framework and voice attribution in NeuTTSVoices/VOICES.md.
 
 ## Product website
 
