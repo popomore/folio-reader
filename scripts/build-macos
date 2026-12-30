@@ -97,6 +97,8 @@ cp "$staged/Contents/Resources/reader.js" "$quicklook/Contents/Resources/"
 cp "$staged/Contents/Resources/"model-viewer.* "$quicklook/Contents/Resources/"
 if [[ "$mode" != testflight ]]; then
   ditto "$sparkle/Sparkle.framework" "$staged/Contents/Frameworks/Sparkle.framework"
+  ditto integrations/chrome "$staged/Contents/Resources/Chrome"
+  cp "$staged/Contents/Resources/web-import.js" "$staged/Contents/Resources/Chrome/"
 fi
 ditto "$neutts/NeuTTS.framework" "$staged/Contents/Frameworks/NeuTTS.framework"
 ditto "$neutts/NeuTTSVoices" "$staged/Contents/Resources/NeuTTSVoices"
@@ -177,6 +179,9 @@ else
     apps/macos/Sources/Core.swift "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
     -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
     apps/macos/CLI/*.swift -o "$staged/Contents/Helpers/folio"
+  xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
+    apps/macos/Sources/LocalInbox.swift apps/macos/Clipper/*.swift \
+    apps/ios/Sharing/{ShareInbox,WebArticleImporter}.swift -o "$staged/Contents/Helpers/folio-clipper"
   app_entitlements=""
 fi
 if [[ -n "${FOLIO_ICLOUD_PROFILE:-}" ]]; then
@@ -247,6 +252,7 @@ if [[ "$mode" != testflight ]]; then
   codesign "${sign[@]}" "$version_root/XPCServices/Installer.xpc"
   codesign "${sign[@]}" "$framework"
   codesign "${sign[@]}" "$staged/Contents/Helpers/folio"
+  codesign "${sign[@]}" "$staged/Contents/Helpers/folio-clipper"
 fi
 codesign "${sign[@]}" "$staged/Contents/Frameworks/NeuTTS.framework"
 codesign "${sign[@]}" --entitlements apps/macos/QuickLook/Entitlements.plist "$quicklook"

@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  font: 14px -apple-system, system-ui, sans-serif;
+  --accent: light-dark(#225c50, #9bd8c8);
+  --line: color-mix(in srgb, CanvasText 18%, transparent);
+}
+body { width: 320px; margin: 0; }
+main { padding: 18px; }
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: bold 23px Georgia, serif;
+  margin-bottom: 18px;
+}
+header span, legend, label[for] { font: 13px -apple-system, system-ui, sans-serif; opacity: .75; }
+#title, select, button {
+  box-sizing: border-box;
+  width: 100%;
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+}
+#title, select { border: 1px solid var(--line); margin: 6px 0 16px; }
+fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+legend { padding: 0; margin-bottom: 8px; }
+fieldset label { display: inline-block; margin: 0 10px 6px 0; }
+[hidden] { display: none; }
+input[type=radio] { accent-color: var(--accent); margin: 0 5px 0 0; vertical-align: middle; }
+button { border: 0; background: var(--accent); color: Canvas; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+p { font-size: 13px; line-height: 1.5; margin: 12px 0 0; overflow-wrap: anywhere; }
+p:empty { display: none; }

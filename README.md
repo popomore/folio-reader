@@ -128,6 +128,37 @@ Limits are 128 MiB per input archive or unpacked file, 256 MiB total unpacked,
 10,000 entries including parent directories, and three nested archive levels.
 Quick Look lists up to 500 entries and identifies longer listings.
 
+## Clip web pages from Chrome on Mac
+
+1. Run `"/Applications/Folio.app/Contents/Helpers/folio" install-clipper` once.
+   Use the path to your Folio app. The command registers a local Chrome
+   native messaging host for that copy of Folio.
+2. Open `chrome://extensions`, enable **Developer mode** and click
+   **Load unpacked**. Select the folder printed by the command. In the
+   folder picker, press Command-Shift-G to paste the full path.
+3. On an HTTP or HTTPS page, click **Clip to Folio**. Edit the title,
+   choose **Article**, **Selection**, **Link**, **Image** or **Video**, then click **Save to Inbox**.
+   Selecting text before opening the extension selects **Selection** by default.
+   To save a specific image or video, right-click it and choose **Save image to Folio**
+   or **Save video to Folio**. The toolbar badge shows the result.
+
+The extension reads the active page when you open it and extracts the
+article locally. Each clip is a Markdown file with the source URL in
+**Inbox · On This Mac**, even when iCloud is enabled or Folio is closed.
+Articles use the same extraction and image handling as iOS sharing. Folio saves
+up to 30 images in a sibling `.assets` folder, up to 4 MiB each and 24 MiB
+in total. Images that cannot be downloaded become links. The extension accepts
+up to 4 MiB of page HTML and 4 MiB per native message.
+
+Standalone images and videos are saved as files up to 128 MiB each. Use a
+direct HTTP or HTTPS URL for a supported raster image or MP4, M4V or MOV video.
+Folio downloads the file without browser cookies. Protected files, streaming
+playlists and browser-only blob URLs are unsupported.
+
+If you move the app, run the command again and load the new extension folder.
+To disconnect, remove the extension in Chrome and delete
+`~/Library/Application Support/Google/Chrome/NativeMessagingHosts/org.popomore.folio.clipper.json`.
+
 ## Command line
 
 Run `Contents/Helpers/folio` directly from the app bundle, or install a
