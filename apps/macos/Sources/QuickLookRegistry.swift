@@ -1,3 +1,4 @@
+#if !FOLIO_TESTFLIGHT
 import Foundation
 
 struct QuickLookRegistry: Sendable {
@@ -127,3 +128,4 @@ struct QuickLookRegistry: Sendable {
         return String(decoding: output, as: UTF8.self)
     }
 }
+#endif

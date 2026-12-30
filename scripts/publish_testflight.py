@@ -1,17 +1,19 @@
 """Deliver a tested Folio main commit to the existing Internal group."""
-from http.client import HTTPException
+import argparse
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import time
+from http.client import HTTPException
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+import testflight_macos
 from testflight_sign import BUNDLE, sign, verify
 
 APP = "6840876015"
@@ -22,23 +24,30 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def candidate(env):
+def candidate(env, macos=False):
     sha = env["GITHUB_SHA"]
     if (env.get("GITHUB_REPOSITORY") != REPO or env.get("GITHUB_EVENT_NAME") != "push"
             or env.get("GITHUB_REF") != "refs/heads/main" or git("rev-parse", "HEAD") != sha
             or git("rev-parse", "--is-shallow-repository") != "false"):
         raise ValueError("Expected a full checkout of the tested main push")
+    build = git("rev-list", "--first-parent", "--count", sha)
+    if macos:
+        plan_env = {k: v for k, v in env.items() if k.startswith("GITHUB_") or k in
+                    ("PATH", "HOME", "FOLIO_TAG", "FOLIO_PLAN_SHA256")}
+        subprocess.run(["node", "scripts/semantic-release/verify-preview.mjs"], env=plan_env, check=True)
+        return env["FOLIO_TAG"][1:].rsplit(".", 1)[0], build
     project = json.loads(subprocess.check_output([
         "plutil", "-convert", "json", "-o", "-", "apps/ios/Folio.xcodeproj/project.pbxproj"]))
     settings = [item.get("buildSettings", {}) for item in project["objects"].values()]
     versions = [s["MARKETING_VERSION"] for s in settings if "MARKETING_VERSION" in s]
     if len(set(versions)) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", versions[0]):
         raise ValueError("Use one numeric iOS marketing version")
-    return versions[0], git("rev-list", "--first-parent", "--count", sha)
+    return versions[0], build
 
 
 class Apple:
-    def __init__(self, key, key_id, issuer):
+    def __init__(self, key, key_id, issuer, macos=False):
+        self.platform = "MAC_OS" if macos else "IOS"
         self.auth = ["--apiKey", key_id, "--apiIssuer", issuer, "--p8-file-path", str(key)]
         self.refresh = 0
 
@@ -62,7 +71,7 @@ class Apple:
     def _request(self, path, data, query):
         if time.monotonic() >= self.refresh:
             jwt = subprocess.run(["xcrun", "altool", "--generate-jwt", *self.auth],
-                                 text=True, capture_output=True)
+                                 check=False, text=True, capture_output=True)
             match = re.search(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", jwt.stdout + jwt.stderr)
             if jwt.returncode or not match:
                 raise ValueError("Unable to authenticate with App Store Connect")
@@ -88,6 +97,7 @@ class Apple:
 
     def find(self, version, build):
         result = self.request("builds", **{"filter[app]": APP, "filter[version]": build,
+                              "filter[preReleaseVersion.platform]": self.platform,
                               "include": "buildBetaDetail,preReleaseVersion,betaGroups"})
         rows = result["data"]
         if not rows:
@@ -103,8 +113,10 @@ class Apple:
         relations = row["relationships"]
         records = {x["id"]: x["attributes"] for x in result["included"]}
         release = records[relations["preReleaseVersion"]["data"]["id"]]
-        if (release["version"], release["platform"]) != (version, "IOS"):
+        if (release["version"], release["platform"]) != (version, self.platform):
             raise ValueError("Existing build has a different version or platform")
+        if attrs.get("buildAudienceType") != "INTERNAL_ONLY":
+            raise ValueError("Expected an internal-only build")
         state = records[relations["buildBetaDetail"]["data"]["id"]]["internalBuildState"]
         groups = [g["id"] for g in relations["betaGroups"]["data"]]
         return row["id"], state, groups
@@ -131,46 +143,56 @@ def wait_for_internal(apple, version, build, group, attempts=100, sleep=time.sle
     raise TimeoutError("Apple did not confirm Internal access. Check the existing build before retrying.")
 
 
-def upload(apple, ipa, version, build, directory):
-    verify(ipa, version, build, directory / "inspection")
+def upload(apple, package, version, build, directory):
+    inspect = testflight_macos.verify if apple.platform == "MAC_OS" else verify
+    inspect(package, version, build, directory / "inspection")
     if apple.find(version, build) is None:
-        subprocess.run(["xcrun", "altool", "--upload-package", ipa, *apple.auth], check=True)
+        subprocess.run(["xcrun", "altool", "--upload-package", package, *apple.auth], check=True)
 
 
 def run(stage, apple, version, build, directory):
     group = apple.group()
     existing = apple.find(version, build)
-    print(f"Folio iOS {version} ({build}) for {os.environ['GITHUB_SHA']}")
+    platform = "macOS" if apple.platform == "MAC_OS" else "iOS"
+    print(f"Folio {platform} {version} ({build}) for {os.environ['GITHUB_SHA']}")
     if stage == "plan":
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print(f"version={version}", file=output)
             print(f"build={build}", file=output)
             print("archive=" + str(existing is None).lower(), file=output)
         return
     if stage != "deliver":
         raise ValueError("Expected plan or deliver")
     if existing is None:
-        upload(apple, Path(os.environ["RUNNER_TEMP"]) / "Export/Folio.ipa", version, build, directory)
+        name = "Folio.pkg" if apple.platform == "MAC_OS" else "Folio.ipa"
+        upload(apple, Path(os.environ["RUNNER_TEMP"]) / "Export" / name, version, build, directory)
     identifier = wait_for_internal(apple, version, build, group)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        print(f"[Folio {version} ({build})](https://appstoreconnect.apple.com/apps/{APP}/testflight/ios/{identifier})"
+        print(f"[Folio {platform} {version} ({build})](https://appstoreconnect.apple.com/apps/{APP}/testflight/{platform.lower()}/{identifier})"
               f" is available to Internal for `{os.environ['GITHUB_SHA']}`.", file=summary)
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "sign":
-        version, build = candidate(os.environ)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("plan", "sign", "deliver"))
+    parser.add_argument("--macos", action="store_true")
+    args = parser.parse_args()
+    version, build = candidate(os.environ, args.macos)
+    if args.stage == "sign":
         root = Path(os.environ["RUNNER_TEMP"])
-        sign(root / "Folio.xcarchive", root / "Export", version, build)
+        if args.macos:
+            testflight_macos.sign(Path(".build/testflight/Folio.app"), root / "Export/Folio.pkg", version, build)
+        else:
+            sign(root / "Folio.xcarchive", root / "Export", version, build)
         sys.exit(0)
     private = os.environ.pop("ASC_PRIVATE_KEY", "")
     key_id = os.environ.pop("ASC_KEY_ID", "")
     issuer = os.environ.pop("ASC_ISSUER_ID", "")
     if not private or not key_id or not issuer:
         raise SystemExit("Missing App Store Connect credentials")
-    version, build = candidate(os.environ)
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         key = directory / "AuthKey.p8"
         key.write_text(private)
         key.chmod(0o600)
-        run(sys.argv[1], Apple(key, key_id, issuer), version, build, directory)
+        run(args.stage, Apple(key, key_id, issuer, args.macos), version, build, directory)

@@ -39,6 +39,7 @@ struct Folio: App {
                 Divider()
                 Button("Manage Reading Copies") { settings.open(.iCloud) }
             }
+            #if !FOLIO_TESTFLIGHT
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") {
                     settings.open(.updates)
@@ -46,6 +47,7 @@ struct Folio: App {
                 }
                 .disabled(!updates.isConfigured)
             }
+            #endif
             CommandGroup(replacing: .newItem) {
                 Button("Open…") { model.choose() }.keyboardShortcut("o").disabled(!workspaceFocused)
                 Button("Add Folders…") { model.choose(foldersOnly: true) }.disabled(!workspaceFocused)

@@ -1,3 +1,4 @@
+#if !FOLIO_TESTFLIGHT
 import Foundation
 import Security
 
@@ -216,3 +217,4 @@ final class UpdateTransport: NSObject, URLSessionTaskDelegate {
         return request
     }
 }
+#endif

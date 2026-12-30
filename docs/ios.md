@@ -43,7 +43,7 @@ Both targets need the same development team and the App Group
 
 Folio CI can deliver changes to the iOS app, shared code, renderer, Rust bridge
 and packaging tools after the full main push gate passes. PRs, manual runs,
-test-only changes and documentation cannot upload. The macOS tag is independent.
+test-only changes and documentation cannot upload. The [native Mac TestFlight build](macos-updates.md#internal-testflight) uses a separate delivery job and platform filter.
 
 Set the **repository** variable `FOLIO_TESTFLIGHT_ENABLED=true` only after
 configuring a `folio-ios-testflight` environment limited to the `main` branch.

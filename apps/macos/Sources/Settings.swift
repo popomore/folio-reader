@@ -184,6 +184,19 @@ struct ReaderSettings: View {
 
 private struct UpdateSettings: View {
     @ObservedObject var updates: FolioUpdates
+    #if FOLIO_TESTFLIGHT
+    var body: some View {
+        Form {
+            Section("TestFlight") {
+                LabeledContent("Installed version", value: updates.currentVersion)
+                LabeledContent("Build", value: updates.build)
+                Text("Open TestFlight to update Folio or send feedback.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+    #else
     @State private var githubToken = ""
 
     var body: some View {
@@ -256,4 +269,5 @@ private struct UpdateSettings: View {
         }
         .formStyle(.grouped)
     }
+    #endif
 }

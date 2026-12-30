@@ -378,6 +378,14 @@ final class CloudLibrary {
         }
     }
 
+    #if os(macOS) && FOLIO_TESTFLIGHT
+    private let bookmarkCreation: URL.BookmarkCreationOptions = .withSecurityScope
+    private let bookmarkResolution: URL.BookmarkResolutionOptions = [.withSecurityScope, .withoutUI]
+    #else
+    private let bookmarkCreation: URL.BookmarkCreationOptions = .minimalBookmark
+    private let bookmarkResolution: URL.BookmarkResolutionOptions = .withoutUI
+    #endif
+
     private func openItem(_ requested: CloudItem) async throws -> CloudOpened {
         guard let connection, let files else { throw CloudFailure.unavailable }
         try validate(connection)
@@ -395,7 +403,7 @@ final class CloudLibrary {
         else {
             guard let data = cache.bindings[item.id] else { throw CloudFailure.message("Choose this document's iCloud folder on this device to continue.") }
             var stale = false
-            let root = try URL(resolvingBookmarkData: data, options: .withoutUI, relativeTo: nil, bookmarkDataIsStale: &stale)
+            let root = try URL(resolvingBookmarkData: data, options: bookmarkResolution, relativeTo: nil, bookmarkDataIsStale: &stale)
             guard !stale else { throw CloudFailure.message("Choose the iCloud folder again to renew access.") }
             access = CloudAccess(root)
             _ = try CloudPaths.contained(root.appendingPathComponent(item.path), in: root)
@@ -425,8 +433,12 @@ final class CloudLibrary {
         if item.storage == .copy { return downloadedCopies.contains(item.identity) }
         guard let data = cache.bindings[item.id] else { return false }
         var stale = false
-        guard let root = try? URL(resolvingBookmarkData: data, options: .withoutUI, relativeTo: nil, bookmarkDataIsStale: &stale), !stale,
-              let file = try? CloudPaths.contained(root.appendingPathComponent(item.path), in: root) else { return false }
+        guard let root = try? URL(resolvingBookmarkData: data, options: bookmarkResolution, relativeTo: nil, bookmarkDataIsStale: &stale), !stale else { return false }
+        #if os(macOS) && FOLIO_TESTFLIGHT
+        let access = CloudAccess(root)
+        defer { withExtendedLifetime(access) {} }
+        #endif
+        guard let file = try? CloudPaths.contained(root.appendingPathComponent(item.path), in: root) else { return false }
         return LibraryLocation.downloaded(file)
     }
 
@@ -473,7 +485,7 @@ final class CloudLibrary {
         guard item.storage == .linked else { return false }
         guard let data = cache.bindings[item.id] else { return true }
         var stale = false
-        guard (try? URL(resolvingBookmarkData: data, options: .withoutUI, relativeTo: nil, bookmarkDataIsStale: &stale)) != nil else { return true }
+        guard (try? URL(resolvingBookmarkData: data, options: bookmarkResolution, relativeTo: nil, bookmarkDataIsStale: &stale)) != nil else { return true }
         return stale
     }
 
@@ -499,7 +511,7 @@ final class CloudLibrary {
         let selected = try await files.link(root: root, path: item.path, device: deviceName)
         try validate(connection)
         guard allowChanged || selected.revision == item.revision else { throw CloudFailure.bindingChanged }
-        cache.bindings[item.id] = try root.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+        cache.bindings[item.id] = try root.bookmarkData(options: bookmarkCreation, includingResourceValuesForKeys: nil, relativeTo: nil)
     }
 
     func setProtected(_ item: CloudIdentity, _ value: Bool, owner: UUID? = nil, document: String? = nil) {

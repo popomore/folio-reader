@@ -70,6 +70,10 @@ final class ReaderTab: ObservableObject, Identifiable {
     weak var cloud: CloudLibrary?
     var cloudAccess: CloudAccess?
     var didOpen: (() -> Void)?
+    #if FOLIO_TESTFLIGHT
+    var fileAccess: WorkspaceAccess?
+    private var saveFolder: WorkspaceAccess?
+    #endif
     private var readTask: Task<Void, Never>?
     private var draftTask: Task<Void, Never>?
     private var previewNeedsReload = false
@@ -270,6 +274,13 @@ final class ReaderTab: ObservableObject, Identifiable {
         guard canEdit, editing, let document, let revision = document.revision else { return false }
         guard dirty else { return true }
         do {
+            #if FOLIO_TESTFLIGHT
+            guard let directory = location.url?.deletingLastPathComponent() else { return false }
+            if saveFolder == nil, !FileManager.default.isWritableFile(atPath: directory.path) {
+                guard let grant = try WorkspaceAccess.requestSaveFolder(directory) else { return false }
+                saveFolder = grant
+            }
+            #endif
             let savedRevision: String? = try CloudReaderAccess.perform(root: location.root, path: location.path,
                 writing: true, presenter: documentObserver) { path in
                     try Core.request("save", root: location.root, path: path, values: ["revision": revision, "source": draft])
@@ -279,6 +290,9 @@ final class ReaderTab: ObservableObject, Identifiable {
             previewNeedsReload = true
             self.document = Document(kind: document.kind, bytes: fileSize.map(Int64.init) ?? document.bytes,
                                      source: draft, revision: savedRevision, preview: document.preview)
+            #if FOLIO_TESTFLIGHT
+            didOpen?() // Refresh the file bookmark after atomic replacement.
+            #endif
             return true
         } catch {
             self.error = error.localizedDescription
@@ -336,6 +350,9 @@ final class ReaderModel: ObservableObject {
 
     struct Folder: Identifiable {
         let url: URL
+        #if FOLIO_TESTFLIGHT
+        var access: WorkspaceAccess?
+        #endif
         var shared = false
         var entries: [String: [Entry]] = [:]
         var expanded: Set<String> = []
@@ -534,6 +551,11 @@ final class ReaderModel: ObservableObject {
             return
         }
         let tab = ReaderTab(location: location)
+        #if FOLIO_TESTFLIGHT
+        if !InstanceMode.isSeparate, let url, inheritSharing {
+            tab.fileAccess = WorkspaceAccess.restore(url, from: defaults)
+        }
+        #endif
         tab.didOpen = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.recordRecent(tab.location, item: tab.cloudAccess == nil ? nil : tab.cloudItem)
@@ -553,6 +575,9 @@ final class ReaderModel: ObservableObject {
         recent.removeAll { $0 == value }
         recent.insert(value, at: 0)
         recent = Array(recent.prefix(50))
+        #if FOLIO_TESTFLIGHT
+        persistAccess(to: value.account == nil ? location.url : nil)
+        #endif
         if !InstanceMode.isSeparate, let data = try? JSONEncoder().encode(recent) { defaults.set(data, forKey: "recentReadingFiles") }
     }
 
@@ -583,11 +608,17 @@ final class ReaderModel: ObservableObject {
     func keepFile(_ location: FileLocation) {
         guard !savedFiles.contains(location) else { return }
         savedFiles.append(location)
+        #if FOLIO_TESTFLIGHT
+        persistAccess(to: location.url)
+        #endif
         persistFiles()
     }
 
     func removeFile(_ location: FileLocation) {
         savedFiles.removeAll { $0 == location }
+        #if FOLIO_TESTFLIGHT
+        persistAccess(to: nil)
+        #endif
         persistFiles()
     }
 
@@ -867,6 +898,9 @@ final class ReaderModel: ObservableObject {
         if selectedRoot == root { selectedRoot = folders.first?.url }
         if browsingRoot == root { browse(.files, root: folders.first?.url) }
         persistFolders()
+        #if FOLIO_TESTFLIGHT
+        persistAccess(to: nil)
+        #endif
     }
 
     func refreshFolder(_ root: URL) {
@@ -905,6 +939,9 @@ final class ReaderModel: ObservableObject {
             folders.append(Folder(url: root))
             persistFolders()
         }
+        #if FOLIO_TESTFLIGHT
+        persistAccess(to: root)
+        #endif
         selectedRoot = root
         if !folders.contains(where: { $0.url == root && $0.expanded.contains("") }) {
             expand(root: root, path: "")
@@ -925,8 +962,24 @@ final class ReaderModel: ObservableObject {
         defaults.set(folders.filter { !$0.shared }.map(\.url.path), forKey: Self.foldersKey)
     }
 
+    #if FOLIO_TESTFLIGHT
+    private func persistAccess(to url: URL?) {
+        guard !InstanceMode.isSeparate else { return }
+        var paths = Set(folders.filter { !$0.shared }.map(\.url.path))
+        for file in savedFiles + recent.filter({ $0.account == nil }).map(\.location) {
+            paths.insert(file.root.appendingPathComponent(file.path).path)
+        }
+        WorkspaceAccess.persist(url, keeping: paths, in: defaults)
+    }
+    #endif
+
     private func expand(root: URL, path: String) {
         guard let index = folders.firstIndex(where: { $0.url == root }) else { return }
+        #if FOLIO_TESTFLIGHT
+        if !InstanceMode.isSeparate, !folders[index].shared, folders[index].access == nil {
+            folders[index].access = WorkspaceAccess.restore(root, from: defaults)
+        }
+        #endif
         folders[index].expanded.insert(path)
         do {
             folders[index].entries[path] = try Core.request("list", root: root, path: path) as [Entry]?

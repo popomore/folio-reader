@@ -1,8 +1,61 @@
 # macOS releases and updates
 
-Folio checks the signed Sparkle appcast in [GitHub Releases](https://github.com/popomore/folio-reader/releases). Stable builds can check automatically at startup and every 24 hours while running. Use **Settings → Updates** or **Check for Updates…** in the Folio menu to check manually.
+Direct downloads of Folio check the signed Sparkle appcast in [GitHub Releases](https://github.com/popomore/folio-reader/releases). Stable builds can check automatically at startup and every 24 hours while running. Use **Settings → Updates** or **Check for Updates…** in the Folio menu to check manually.
 
 Folio verifies the download before handing it to Sparkle. Workspaces and preferences live outside the app bundle. Open documents and native media playback can delay a restart.
+
+## Internal TestFlight
+
+The native Apple Silicon app uses the [existing Folio record](https://appstoreconnect.apple.com/apps/6840876015/testflight/macos)
+and the private **Internal** group. The universal bundle ID is
+`org.popomore.folio.ios.dev` on both platforms. Mac builds use their own
+`MAC_OS` build history. The GitHub release, preview and local development
+identities are unchanged.
+
+After CI passes on an official main push, **macOS Internal TestFlight** runs
+when a shipped Mac input changed and the tag job produced a preview plan.
+It verifies the original annotated tag, run and commit, takes the numeric
+version from the tag and uses the first-parent count on main for the build.
+The DMG and TestFlight jobs can finish independently. The Mac upload
+does not require an iOS change or a successful DMG upload.
+
+Restrict the GitHub environment `folio-macos-testflight` to the `main` branch.
+Configure these environment secrets for the same Apple team as [iOS](ios.md#internal-testflight).
+
+| Secrets | Values |
+| --- | --- |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | App Store Connect key ID, issuer and raw multiline private key |
+| `MACOS_DISTRIBUTION_P12`, `MACOS_DISTRIBUTION_PASSWORD` | Base64 Apple Distribution PKCS#12 and its password |
+| `MACOS_INSTALLER_P12`, `MACOS_INSTALLER_PASSWORD` | Base64 Mac Installer Distribution PKCS#12 and its password |
+| `MACOS_APP_PROFILE`, `MACOS_QUICKLOOK_PROFILE` | Base64 Mac App Store profiles for the app and its `.quicklook` extension, both bound to the Apple Distribution identity |
+
+The app profile must authorize the shared Production iCloud container.
+After setup, enable the repository variable `FOLIO_MACOS_TESTFLIGHT_ENABLED=true`.
+Set it to `false` to pause only Mac uploads. PR and manual runs have no delivery step.
+
+CI builds without credentials, then signs the extension, app and installer
+with a temporary keychain. The upload step verifies the package signature,
+expands the package and checks both products. It resumes an existing build
+on the same platform and requires an internal-only audience and
+`IN_BETA_TESTING` in Internal. If an upload times out, check the build in
+App Store Connect before retrying the failed job in the original run.
+
+### Local sandbox check
+
+On a Mac with a graphical login, run the following with fixture version numbers.
+
+```sh
+FOLIO_VERSION=1.1.0 FOLIO_BUILD=1 scripts/build-macos testflight
+scripts/check-quicklook "$PWD/.build/testflight/Folio.app"
+scripts/check-macos-testflight-access
+```
+
+This ad hoc app has no distribution credentials. TestFlight handles updates,
+so the sandboxed build omits Sparkle and the command-line helper. Use **Add
+Folders** to grant access to relative assets. To save a standalone document,
+Folio may ask for its folder so it can replace the original atomically.
+Verify that cancel keeps the draft and approving saves the edit. Use a separate
+file for reading and confirm its bytes are unchanged.
 
 ## Verify locally
 

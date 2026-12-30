@@ -1,3 +1,4 @@
+#if !FOLIO_TESTFLIGHT
 import Foundation
 import Network
 
@@ -105,3 +106,4 @@ final class LocalUpdateFeed: Sendable {
 
     deinit { listener.cancel() }
 }
+#endif
