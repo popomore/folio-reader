@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Exercise the bundled Chrome host and registration in an isolated home."""
+import base64
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import plistlib
+import struct
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+
+
+app = Path(sys.argv[1] if len(sys.argv) > 1 else ".build/preview/Folio.app").resolve()
+contents = app / "Contents"
+extension = json.loads((contents / "Resources/Chrome/manifest.json").read_text())
+key = base64.b64decode(extension["key"])
+identifier = "".join(chr(97 + int(c, 16)) for c in hashlib.sha256(key).hexdigest()[:32])
+bundle = plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleIdentifier"]
+
+with tempfile.TemporaryDirectory() as home:
+    env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home)
+    support = Path(home) / "Library/Application Support"
+    subprocess.run([contents / "Helpers/folio", "install-clipper"], env=env, check=True)
+    registration = support / "Google/Chrome/NativeMessagingHosts/org.popomore.folio.clipper.json"
+    host = json.loads(registration.read_text())
+    assert host["allowed_origins"] == [f"chrome-extension://{identifier}/"]
+    assert Path(host["path"]) == contents / "Helpers/folio-clipper"
+
+    def send(data):
+        result = subprocess.run([host["path"], host["allowed_origins"][0]], input=data,
+                                env=env, capture_output=True, check=True)
+        assert struct.unpack("=I", result.stdout[:4])[0] == len(result.stdout) - 4
+        return json.loads(result.stdout[4:])
+
+    def clip(title, markdown=None, **fields):
+        data = json.dumps(dict(title=title, markdown=markdown, **fields), ensure_ascii=False).encode()
+        return send(struct.pack("=I", len(data)) + data)
+
+    inbox = support / bundle / "Inbox"
+    assert clip("文章", "第一篇") == {"filename": "文章.md"}
+    assert clip("文章", "第二篇") == {"filename": "文章 (2).md"}
+    assert (inbox / "文章.md").read_text() == "第一篇"
+    assert (inbox / "文章 (2).md").read_text() == "第二篇"
+    assert clip("剪辑 / Test", "Content") == {"filename": "剪辑 Test.md"}
+    assert "error" in clip("../escape", "Invalid")
+    assert "error" in clip("Empty", "")
+    assert "error" in send(struct.pack("=I", 4 * 1024 * 1024 + 1))
+    assert "error" in send(struct.pack("=I", 8) + b"{}")
+    assert len(list(inbox.iterdir())) == 3
+
+    image = (Path(__file__).resolve().parent.parent / "assets/folio.png").read_bytes()
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = image if self.path == "/photo" else b"<html>Not a media file</html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with HTTPServer(("127.0.0.1", 0), Fixture) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            source = f"http://127.0.0.1:{server.server_port}"
+            url = source + "/photo"
+            assert clip("Photo", media={"kind": "image", "url": url}) == {"filename": "Photo.png"}
+            assert (inbox / "Photo.png").read_bytes() == image
+            assert "error" in clip("Invalid", media={"kind": "image", "url": source + "/invalid"})
+            assert "error" in clip("Invalid", media={"kind": "video", "url": url})
+            assert "error" in clip("Invalid", media={"kind": "image", "url": "file:///tmp/photo"})
+            article = f"![photo](<{url}>)\n![again](<{url}>)\n![missing](<{source}/invalid>)"
+            for stem in ("Article", "Article (2)"):
+                assert clip("Article", article, source=source) == {"filename": stem + ".md"}
+                saved = (inbox / (stem + ".md")).read_text()
+                assert saved.count("image-01.png") == 2
+                assert "[missing](<" + source + "/invalid>)" in saved
+                assert (inbox / (stem + ".assets") / "image-01.png").read_bytes() == image
+            assert not list(inbox.glob(".clip-*"))
+        finally:
+            server.shutdown()
+            thread.join()

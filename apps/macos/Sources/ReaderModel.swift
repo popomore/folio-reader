@@ -407,8 +407,7 @@ final class ReaderModel: ObservableObject {
     }
     var inboxDirectory: URL {
         if ProcessInfo.processInfo.environment["FOLIO_CLOUD_QA_DIRECTORY"] != nil || cloud.testOnly { return cloud.localInbox }
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "org.popomore.folio.tests").appendingPathComponent("Inbox")
+        return localInboxDirectory(for: Bundle.main.bundleIdentifier ?? "org.popomore.folio.tests")
     }
 
     @Published var inboxRevision = UUID()
