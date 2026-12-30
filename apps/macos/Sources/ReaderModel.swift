@@ -398,7 +398,7 @@ final class ReaderModel: ObservableObject {
     private var openPanels = 0
 
     var hasUpdateActivity: Bool {
-        !activeMedia.isEmpty || openPanels > 0 ||
+        pastingToInbox || !activeMedia.isEmpty || openPanels > 0 ||
             groups.values.contains { $0.tabs.contains { $0.blocksUpdateRestart } }
     }
 
@@ -412,6 +412,8 @@ final class ReaderModel: ObservableObject {
     }
 
     @Published var inboxRevision = UUID()
+    @Published var pastingToInbox = false
+    @Published var inboxPasteRevision = UUID()
     @Published var inboxAccount: String {
         didSet { if !InstanceMode.isSeparate { defaults.set(inboxAccount, forKey: "inboxAccount") } }
     }

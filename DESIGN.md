@@ -30,7 +30,7 @@ macOS settings and theme files.
 
 Use **Recent**, **Inbox**, **Shared**, and **Files**. Recent contains successful opens
 on this device, including cloud originals and read-only copies, without importing
-other devices' unread activity. Inbox collects shares, web clips, and files
+other devices' unread activity. Inbox collects pasted documents, shares, web clips, and files
 saved from Quick Preview. Files contains saved folders and individual imports. Shared shows the latest version of each cross-device reading item, with All, Sent, and Received filters. Keep each project's
 directory structure and each original/copy identity. A temporary single-file open
 does not add its parent folder to the library.
@@ -98,6 +98,15 @@ documents remain editable in their original folder. See
 [iCloud sharing and manual cleanup](docs/icloud-sharing.md) for the interaction
 contract and [iCloud setup](docs/icloud-setup.md) for signing and physical-device
 acceptance. Local fixtures do not establish live cloud synchronization.
+
+## Pasting to Inbox
+
+Read clipboard contents only when the user chooses **Paste to Inbox** on Mac
+or taps the system **Paste** button in Inbox on iPhone or iPad. Keep ordinary
+paste available to the active editor or search field. Show the saved files in
+Inbox without replacing the active document or draft. Use the same local or
+iCloud destination as other new Inbox items. Store pasted links as Markdown
+without fetching the page.
 
 ## Receiving system shares
 

@@ -174,6 +174,10 @@ struct LibrarySidebar: View {
                             Text(count, format: .number)
                                 .monospacedDigit().foregroundStyle(WorkspaceStyle.secondaryText)
                                 .accessibilityLabel(count == 1 ? "1 recent file" : "\(count) recent files")
+                        } else if model.libraryDestination == .inbox {
+                            Button("Paste to Inbox", systemImage: "doc.on.clipboard") { model.pasteToInbox() }
+                                .labelStyle(.iconOnly).buttonStyle(WorkspaceButton())
+                                .help("Paste to Inbox (⌥⌘V)").disabled(model.pastingToInbox)
                         } else if model.libraryDestination == .files {
                             LibraryFilterMenu(filter: $model.fileFilter).labelStyle(.iconOnly)
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -184,7 +188,7 @@ struct LibrarySidebar: View {
                     Group {
                         switch model.libraryDestination {
                         case .recent: recent
-                        case .inbox: InboxSidebar(model: model, width: width)
+                        case .inbox: InboxSidebar(model: model, width: width).id(model.inboxPasteRevision)
                         case .shared:
                             SharedLibrary(cloud: model.cloud, opening: model.openingCloudID,
                                           selected: model.active?.cloudItem?.id, compact: width < WorkspaceStyle.fileBadgeMinimumWidth,

@@ -1,16 +1,51 @@
 import SwiftUI
 
 extension ReaderModel {
+    func pasteToInbox(from pasteboard: NSPasteboard = .general) {
+        guard !pastingToInbox else { return }
+        let account = inboxAccount
+        let items: [InboxPaste]
+        do { items = try InboxPaste.read(pasteboard) }
+        catch { self.error = error.localizedDescription; return }
+
+        pastingToInbox = true
+        Task {
+            let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer {
+                try? FileManager.default.removeItem(at: staging)
+                pastingToInbox = false
+            }
+            do {
+                let entries = try await Task.detached(priority: .userInitiated) {
+                    try items.map { try $0.stage(in: staging) }
+                }.value
+                try await copyToInbox(entries, account: account, includeAssets: false)
+                sidebar = true
+                browse(.inbox)
+                // Reveal new items even if the previous Inbox search or scroll position hid them.
+                inboxPasteRevision = UUID()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
     func addToInbox(_ urls: [URL]) async throws {
-        if !inboxAccount.isEmpty && !cloud.available { await cloud.refresh() }
-        let connection = inboxAccount.isEmpty ? nil : cloud.inboxConnection
-        guard inboxAccount.isEmpty || connection?.account == inboxAccount else { throw CloudFailure.accountChanged }
+        try await copyToInbox(urls.map { try InboxEntry($0) }, account: inboxAccount, includeAssets: true)
+    }
+
+    private func copyToInbox(_ entries: [InboxEntry], account: String, includeAssets: Bool) async throws {
+        if !account.isEmpty && !cloud.available { await cloud.refresh() }
+        let connection = account.isEmpty ? nil : cloud.inboxConnection
+        guard account.isEmpty || connection?.account == account else { throw CloudFailure.accountChanged }
         let directory = connection?.inbox ?? inboxDirectory
         try InboxIO.prepare(directory, connection: connection)
-        for url in urls {
-            let entry = try InboxEntry(url)
-            try await InboxIO.transfer(entry, to: directory, copy: true, connection: connection)
-            inboxRevision = UUID()
+        for (index, entry) in entries.enumerated() {
+            do {
+                guard account == inboxAccount else { throw CloudFailure.accountChanged }
+                try await InboxIO.transfer(entry, to: directory, copy: true, connection: connection, includeAssets: includeAssets)
+                inboxRevision = UUID()
+            } catch where index > 0 {
+                throw CloudFailure.message("Saved \(index) of \(entries.count) items to Inbox. Could not copy \(entry.name). \(error.localizedDescription)")
+            }
         }
     }
 }
@@ -84,7 +119,7 @@ struct InboxSidebar: View {
                     FolioEmptyState(
                         query.isEmpty ? "Inbox Is Empty" : "No Matching Files",
                         systemImage: query.isEmpty ? "tray" : "magnifyingglass",
-                        description: query.isEmpty ? "Drop files here or save them from Quick Preview." : "Try a different file name."
+                        description: query.isEmpty ? "Paste from the clipboard, drop files here, or save from Quick Preview." : "Try a different file name."
                     ).allowsHitTesting(false)
                 }
             }

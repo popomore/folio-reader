@@ -23,6 +23,7 @@ struct ShareInbox: Sendable {
         let created: Date
         var account: String?
         var verificationRequired: Bool?
+        var fromClipboard: Bool?
     }
 
     init(root: URL? = nil) throws {
@@ -40,7 +41,9 @@ struct ShareInbox: Sendable {
         return Stage(id: id, directory: directory)
     }
 
-    func commit(_ stage: Stage, account: String? = nil, verificationRequired: Bool = false) throws {
+    @discardableResult
+    func commit(_ stage: Stage, account: String? = nil, verificationRequired: Bool = false,
+                fromClipboard: Bool = false) throws -> Receipt {
         guard stage.directory.standardizedFileURL.path == root.appendingPathComponent("Share Staging/\(stage.id.uuidString)").standardizedFileURL.path else {
             throw Failure(message: "This share belongs to a different inbox.")
         }
@@ -109,9 +112,11 @@ struct ShareInbox: Sendable {
         try FileManager.default.moveItem(at: stage.directory, to: destination)
         do {
             let receipt = Receipt(id: stage.id, directory: name, names: names, created: Date(),
-                                  account: account, verificationRequired: verificationRequired ? true : nil)
+                                  account: account, verificationRequired: verificationRequired ? true : nil,
+                                  fromClipboard: fromClipboard ? true : nil)
             try JSONEncoder().encode(receipt).write(to: queue.appendingPathComponent("\(stage.id.uuidString).json"),
                                                     options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return receipt
         } catch {
             try? FileManager.default.removeItem(at: destination)
             throw error
@@ -193,6 +198,11 @@ struct ShareInbox: Sendable {
         func text(_ text: String, name: String) throws {
             let data = Data(text.utf8)
             guard data.count <= 4 * 1_024 * 1_024 else { throw Failure(message: "Shared text exceeds the 4 MiB limit.") }
+            try write(data, name: name)
+        }
+
+        func write(_ data: Data, name: String) throws {
+            guard data.count <= ShareInbox.maximumFileBytes else { throw Failure(message: "This file exceeds the 128 MiB sharing limit.") }
             guard data.count <= (try remainingBytes()) else { throw Failure(message: "Shared files exceed the 512 MiB total limit.") }
             try data.write(to: target(name), options: .atomic)
         }

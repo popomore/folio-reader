@@ -9,7 +9,7 @@ Folio is an open-source reader for local project files. Browse saved folders, re
 ## Highlights
 
 - **Read local files.** Preview Markdown, text, static HTML, RTF, PDF, EPUB books, images, audio, video, and 3D models. Browse archives, view CSV and TSV as tables, and render Mermaid or Vega-Lite diagrams.
-- **Collect in Inbox.** Share files, links and text from iPhone or iPad, or save a copy from Quick Preview on Mac. Move an Inbox file into a saved folder when you are ready to organize it.
+- **Collect in Inbox.** Paste text, links, images, PDFs or files using **File → Paste to Inbox** (Option-Command-V) on Mac or **Paste** in Inbox on iPhone and iPad. Folio recognizes common document formats automatically. You can also use the iOS share sheet or save a copy from Quick Preview on Mac.
 - **Copy paths and share files on Mac.** Press Option-Command-C or choose **File → Copy File Path** for the absolute path on this Mac. Right-click a file to copy its path without opening it. Use **Share File…** for the macOS share sheet or **Read on Other Devices** for your own iCloud devices.
 - **Browse on Mac.** Choose a source or folder on the left, browse its files in the middle and read on the right. Search **Recent** by name or source. Narrow windows show a back button for switching sources.
 - **Keep related files together.** Save multiple folders, open tabs and split panes, jump to Markdown headings, and inspect Git history and diffs.

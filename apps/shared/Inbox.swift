@@ -100,7 +100,7 @@ enum InboxIO {
     // A nil destination is an explicit, confirmed deletion. Only single files (with optional sibling .assets) are eligible.
     @discardableResult
     static func transfer(_ entry: InboxEntry, to directory: URL?, copy: Bool = false,
-                         connection: CloudConnection? = nil) async throws -> URL? {
+                         connection: CloudConnection? = nil, includeAssets: Bool = true) async throws -> URL? {
         try await Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
             let coordinator = NSFileCoordinator()
@@ -123,7 +123,8 @@ enum InboxIO {
                         throw CloudFailure.message("The file changed. Refresh Inbox and try again.")
                     }
                     let sourceRoot = entry.account != nil ? connection?.inbox : nil
-                    let sourceAssets = try existingAssetsDirectory(for: source, in: sourceRoot)
+                    // A paste authorizes copying only the files supplied by the pasteboard.
+                    let sourceAssets = try includeAssets ? existingAssetsDirectory(for: source, in: sourceRoot) : nil
                     guard let target else {
                         guard !copy else { throw CloudFailure.unsafe }
                         if let sourceAssets {
