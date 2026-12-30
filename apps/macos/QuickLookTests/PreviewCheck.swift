@@ -232,6 +232,12 @@ struct PreviewCheck {
                     migrated == customData && preserved == customData &&
                     !FileManager.default.fileExists(atPath: legacyLight.path),
                     "Opening the theme folder should move the legacy file when the new filename is free.")
+
+        try store.resetToDefaults()
+        try require(store.problems.isEmpty && store[.light] == originalLight && store[.dark] == originalDark &&
+                    !FileManager.default.fileExists(atPath: file.path) &&
+                    !FileManager.default.fileExists(atPath: legacyDark.path),
+                    "Resetting themes should remove custom overrides and restore bundled palettes.")
     }
 
     private static func html(_ name: String, _ source: String, root: URL, resources: Bundle) throws -> String {
