@@ -125,4 +125,28 @@ final class InboxTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: moved.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Guide (2).assets").path))
     }
+
+    func testSendToCloudInboxCopiesFileAndCompanionAssetsWhileKeepingOriginal() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let cloud = try CloudFixture.library(storage: base.appendingPathComponent("Cloud"), device: "Mac")
+        await cloud.refresh()
+        let connection = try XCTUnwrap(cloud.inboxConnection)
+
+        let project = base.appendingPathComponent("Project")
+        try FileManager.default.createDirectory(at: project.appendingPathComponent("Spec.assets"), withIntermediateDirectories: true)
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        try png.write(to: project.appendingPathComponent("Spec.assets/diagram.png"))
+        let source = project.appendingPathComponent("Spec.md")
+        try Data("# Spec\n\n![Diagram](Spec.assets/diagram.png)\n".utf8).write(to: source)
+
+        let saved = try await InboxIO.sendToCloudInbox(source, connection: connection)
+        XCTAssertEqual(saved.lastPathComponent, "Spec.md")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), "# Spec\n\n![Diagram](Spec.assets/diagram.png)\n")
+        XCTAssertEqual(try Data(contentsOf: connection.inbox.appendingPathComponent("Spec.assets/diagram.png")), png)
+
+        let entries = try await InboxIO.list(connection.inbox, connection: connection)
+        XCTAssertEqual(entries.map(\.name), ["Spec.md"])
+    }
 }

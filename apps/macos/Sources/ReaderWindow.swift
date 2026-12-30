@@ -3,8 +3,6 @@ import SwiftUI
 
 struct ReaderWindow: View {
     @ObservedObject var model: ReaderModel
-    @State private var sourcesWidth = WorkspaceColumns.defaultSources
-    @GestureState private var sourcesOffset: CGFloat = 0
     @State private var foldersWidth = WorkspaceColumns.defaultFolders
     @State private var outlineWidth = WorkspaceColumns.defaultOutline
     @GestureState private var foldersOffset: CGFloat = 0
@@ -15,36 +13,24 @@ struct ReaderWindow: View {
     var body: some View {
         GeometryReader { geometry in
             let contentHeight = max(0, geometry.size.height - StatusBar.height - 1)
-            let folders = model.sidebar && !model.hideFileList ? foldersWidth + foldersOffset : nil
+            let folders = model.sidebar ? foldersWidth + foldersOffset : nil
             let outline = model.inspector && !model.showingGit ? outlineWidth + outlineOffset : nil
-            let automaticWidth = WorkspaceColumns.sourceWidth(
-                sourcesWidth + sourcesOffset, window: geometry.size.width, outline: outline != nil, split: model.split)
-            let sources = !model.sidebar || model.hideSources ? 0 :
-                (model.hideFileList ? WorkspaceColumns.clamp(sourcesWidth + sourcesOffset, to: WorkspaceColumns.sourceWidths) : automaticWidth)
-            let available = geometry.size.width - (sources > 0 ? sources + WorkspaceColumns.dividerThickness : 0)
             let target = ReaderSplitStyle.workspace.sideBySideWidth
-            let columns = WorkspaceColumns(width: available, folders: folders, outline: outline,
+            let columns = WorkspaceColumns(width: geometry.size.width, folders: folders, outline: outline,
                                            contentTarget: model.showingGit ? 480 : (model.split ? target : 350))
-            let splitColumns = model.split ? columns : WorkspaceColumns(width: available,
+            let splitColumns = model.split ? columns : WorkspaceColumns(width: geometry.size.width,
                 folders: folders, outline: outline, contentTarget: target)
             let splitDirection = ReaderSplitStyle.workspace.direction(
                 for: CGSize(width: splitColumns.content, height: contentHeight)
             )
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    if sources > 0 {
-                        LibrarySources(model: model)
-                            .frame(width: sources, height: contentHeight).clipped()
-                        PaneDivider(leadingFill: WorkspaceStyle.surface, label: "Resize Sources",
-                                    value: "\(Int(sources)) points", offset: $sourcesOffset) { movement in
-                            sourcesWidth = WorkspaceColumns.clamp(sourcesWidth + movement, to: WorkspaceColumns.sourceWidths)
-                        } reset: { sourcesWidth = WorkspaceColumns.defaultSources }
-                    }
                     if folders != nil {
-                        LibrarySidebar(model: model, width: columns.folders, compact: automaticWidth == 0)
+                        LibrarySidebar(model: model, width: columns.folders)
                             .frame(width: columns.folders, height: contentHeight)
                             .clipped()
-                        PaneDivider(label: "Resize Sidebar", value: "\(Int(columns.folders.rounded())) points",
+                        PaneDivider(leadingFill: WorkspaceStyle.surface, label: "Resize Sidebar",
+                                    value: "\(Int(columns.folders.rounded())) points",
                                     offset: $foldersOffset) { movement in
                             foldersWidth = WorkspaceColumns.clamp(foldersWidth + movement, to: WorkspaceColumns.folderWidths)
                         } reset: { foldersWidth = WorkspaceColumns.defaultFolders }
@@ -171,9 +157,43 @@ struct ReaderPane: View {
                     systemImage: "doc.text",
                     description: model.sidebar ? "Choose a file in the sidebar, or open one from disk." : "Show the sidebar or open a file from disk."
                 ) {
-                    Button("Open File…") { model.focus(pane); model.choose() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.regular)
+                    VStack(spacing: 12) {
+                        Button("Open File…") { model.focus(pane); model.choose() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.regular)
+                        let suggestions = Array(model.visibleRecent.prefix(3))
+                        if !suggestions.isEmpty {
+                            VStack(spacing: 4) {
+                                Text("CONTINUE READING")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .tracking(1.1)
+                                    .foregroundStyle(WorkspaceStyle.secondaryText)
+                                ForEach(suggestions, id: \.self) { entry in
+                                    Button {
+                                        model.focus(pane)
+                                        model.openRecent(entry)
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            FileIcon(name: entry.name, kind: nil)
+                                            Text(entry.name)
+                                                .font(.system(size: 13))
+                                                .foregroundStyle(FolioPalette.ink)
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(WorkspaceStyle.surface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .strokeBorder(WorkspaceStyle.line, lineWidth: 1)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.top, 4)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())

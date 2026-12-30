@@ -370,20 +370,12 @@ final class ReaderModel: ObservableObject {
     @Published var error: String?
     @Published var sidebar = true
     @Published var browsingRoot: URL?
-    @Published var showingSources = false
-    @Published var hideSources = false
-    @Published var hideFileList = false
-
-    func toggleFileList() {
-        hideFileList.toggle()
-        hideSources = false
-        showingSources = false
-    }
-    @Published var libraryDestination: LibraryDestination = .recent
+    @Published var libraryDestination: LibraryDestination = .files
     @Published private(set) var recent: [RecentReading] = []
     @Published private(set) var savedFiles: [FileLocation] = []
     @Published var fileFilter = LibraryFilter()
     @Published private(set) var openingCloudID: UUID?
+    @Published private(set) var sendingToCloudInbox = false
     private var cloudOpenTask: Task<Void, Never>?
     @Published var inspector = false
     @Published var showingGit = false
@@ -474,10 +466,8 @@ final class ReaderModel: ObservableObject {
     }
 
     func browse(_ destination: LibraryDestination, root: URL? = nil) {
-        hideFileList = false
         libraryDestination = destination
         browsingRoot = root
-        showingSources = false
         if let root {
             selectedRoot = root
             if !folders.contains(where: { $0.url == root && $0.expanded.contains("") }) {
@@ -586,15 +576,12 @@ final class ReaderModel: ObservableObject {
 
     var visibleRecent: [RecentReading] {
         recent.filter { entry in
-            guard let identity = entry.cloud else { return entry.account == nil || entry.account == cloud.account }
-            return entry.account == cloud.account && cloud.item(identity.id)?.identity == identity && cloud.item(identity.id)?.state == .active
+            entry.cloud == nil && (entry.account == nil || entry.account == cloud.account)
         }
     }
 
     func openRecent(_ entry: RecentReading) {
-        if let identity = entry.cloud, let item = cloud.item(identity.id), entry.account == cloud.account, item.identity == identity {
-            beginCloudOpen(item, position: cloud.position(item, path: entry.location.path))
-        } else if entry.cloud == nil { open(entry.location) }
+        if entry.cloud == nil { open(entry.location) }
     }
 
     func beginCloudOpen(_ item: CloudItem, position: CloudPosition? = nil) {
@@ -645,6 +632,31 @@ final class ReaderModel: ObservableObject {
             position.revision = document.revision
             tab.readingPosition = position
             tab.cloud?.recordPosition(item.identity, position: position)
+        }
+    }
+
+    func sendActiveToCloudInbox() {
+        guard let tab = active else { return }
+        sendToCloudInbox(tab.location)
+    }
+
+    func sendToCloudInbox(_ location: FileLocation) {
+        guard !sendingToCloudInbox, let url = location.url else { return }
+        let tabs = groups.values.flatMap(\.tabs).filter { $0.location.url == url }
+        guard !tabs.contains(where: { $0.dirty || $0.loading }) else {
+            error = "Finish loading or save your changes before sending to iCloud Inbox."
+            return
+        }
+        sendingToCloudInbox = true
+        Task {
+            defer { sendingToCloudInbox = false }
+            do {
+                if !cloud.available { await cloud.refresh() }
+                guard let connection = cloud.inboxConnection else { throw CloudFailure.unavailable }
+                let saved = try await InboxIO.sendToCloudInbox(url, connection: connection)
+                inboxRevision = UUID()
+                cloud.notice = "Sent \(saved.lastPathComponent) to iCloud Inbox."
+            } catch { self.error = error.localizedDescription }
         }
     }
 
@@ -957,7 +969,7 @@ final class ReaderModel: ObservableObject {
             next.append(folders.first { $0.url == url } ?? Folder(url: url, shared: true))
         }
         if next.map(\.url) != folders.map(\.url) { folders = next }
-        if let browsingRoot, !next.contains(where: { $0.url == browsingRoot }) { browse(.recent) }
+        if let browsingRoot, !next.contains(where: { $0.url == browsingRoot }) { browse(.files) }
     }
 
     private func persistFolders() {

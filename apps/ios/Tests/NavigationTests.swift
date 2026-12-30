@@ -43,22 +43,18 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(navigation.routes.count, 1)
     }
 
-    func testTabsKeepSeparateReadingSessionsAndAdaptEveryStackTogether() {
+    func testSingleRootNavigationPreservesInboxAndRecentRoutesAcrossSizeChanges() {
         let folder = SavedFolder(id: UUID(), name: "Project", bookmark: Data())
         let first = FileSelection(folder: folder, path: "first.md", fragment: "chapter")
-        let second = FileSelection(folder: folder, path: "second.md")
-        var tabs = LibraryTabs()
-        tabs.active.open(first, compact: true)
-        tabs.destination = .files
-        tabs.active.routes = [.folder(FolderLocation(folder: folder, path: "Notes"))]
-        tabs.active.open(second, compact: true)
-        tabs.updateEach { $0.adapt(toCompact: false) }
-        XCTAssertEqual(tabs[.recent].selected, first)
-        XCTAssertEqual(tabs[.files].selected, second)
-        XCTAssertEqual(tabs[.files].routes, [.folder(FolderLocation(folder: folder, path: "Notes"))])
-        tabs.updateEach { $0.adapt(toCompact: true) }
-        tabs.destination = .recent
-        XCTAssertEqual(tabs.active.routes, [.file(first)])
-        XCTAssertEqual(tabs.active.selected?.fragment, "chapter")
+        var navigation = LibraryNavigation(routes: [.inbox])
+        navigation.open(first, compact: true)
+        XCTAssertEqual(navigation.routes, [.inbox, .file(first)])
+        navigation.adapt(toCompact: false)
+        XCTAssertEqual(navigation.routes, [.inbox])
+        XCTAssertEqual(navigation.selected, first)
+        navigation.routes = [.recent]
+        navigation.adapt(toCompact: true)
+        XCTAssertEqual(navigation.routes, [.recent, .file(first)])
+        XCTAssertEqual(navigation.selected?.fragment, "chapter")
     }
 }

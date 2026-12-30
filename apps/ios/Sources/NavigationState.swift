@@ -75,6 +75,8 @@ struct FolderLocation: Hashable, Sendable {
 }
 
 enum LibraryRoute: Hashable, Sendable {
+    case inbox
+    case recent
     case folder(FolderLocation)
     case file(FileSelection)
 }
@@ -95,6 +97,7 @@ struct LibraryNavigation {
             switch $0 {
             case .file(let file): !keep(file)
             case .folder(let folder): folder.readOnly && folder.cloudItem.map { all || ids.contains($0.id) } == true
+            case .inbox, .recent: false
             }
         }
     }
@@ -138,36 +141,5 @@ struct LibraryNavigation {
                                                     cloudItem: file.cloudItem, position: file.position, readOnly: file.readOnly))
             }
         }
-    }
-}
-
-struct LibraryTabs {
-    var destination: LibraryDestination = .recent
-    private var stacks: [LibraryDestination: LibraryNavigation] = [:]
-
-    subscript(_ destination: LibraryDestination) -> LibraryNavigation {
-        get { stacks[destination] ?? LibraryNavigation() }
-        set { stacks[destination] = newValue }
-    }
-
-    var active: LibraryNavigation {
-        get { self[destination] }
-        set { self[destination] = newValue }
-    }
-
-    @MainActor mutating func updateEach(_ update: (inout LibraryNavigation) -> Void) {
-        for destination in LibraryDestination.allCases {
-            var stack = self[destination]
-            update(&stack)
-            self[destination] = stack
-        }
-    }
-
-    @MainActor func hasProtectedDraft(folderID: UUID, path: String) -> Bool {
-        LibraryDestination.allCases.contains { self[$0].hasProtectedDraft(folderID: folderID, path: path) }
-    }
-
-    @MainActor mutating func replacePath(folderID: UUID, oldPath: String, newPath: String) {
-        updateEach { $0.replacePath(folderID: folderID, oldPath: oldPath, newPath: newPath) }
     }
 }

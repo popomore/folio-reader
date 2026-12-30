@@ -75,6 +75,16 @@ enum InboxIO {
         }.value
     }
 
+    @discardableResult
+    static func sendToCloudInbox(_ url: URL, connection: CloudConnection) async throws -> URL {
+        try prepare(connection.inbox, connection: connection)
+        let entry = try InboxEntry(url)
+        guard let saved = try await transfer(entry, to: connection.inbox, copy: true, connection: connection, includeAssets: true) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return saved
+    }
+
     static func assetsDirectory(for file: URL) -> URL? {
         guard file.pathExtension.lowercased() == "md" else { return nil }
         let stem = file.deletingPathExtension().lastPathComponent

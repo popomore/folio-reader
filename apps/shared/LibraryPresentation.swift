@@ -2,14 +2,13 @@ import Foundation
 import SwiftUI
 
 enum LibrarySource: String, CaseIterable, Identifiable, Sendable {
-    case all, local, iCloud, readingCopy, webClip
+    case all, local, iCloud, webClip
     var id: String { rawValue }
     var title: String {
         switch self {
         case .all: "All Sources"
         case .local: "On This Device"
-        case .iCloud: "iCloud Originals"
-        case .readingCopy: "Reading Copies"
+        case .iCloud: "iCloud Drive"
         case .webClip: "Web Clips"
         }
     }
