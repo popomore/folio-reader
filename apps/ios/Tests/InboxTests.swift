@@ -149,13 +149,17 @@ final class InboxTests: XCTestCase {
         let entries = try await InboxIO.list(connection.inbox, connection: connection)
         XCTAssertEqual(entries.map(\.name), ["Spec.md"])
 
-        // Sending a colliding copy with reference-style links rewrites both inline and reference definitions.
-        try Data("# Spec\n\n![Diagram][diagram]\n\n[diagram]: Spec.assets/diagram.png\n[angle]: <Spec.assets/diagram.png>\n".utf8).write(to: source)
+        // Sending a colliding copy with inline ./ and reference-style links rewrites all forms.
+        try Data("# Spec\n\n![Rel](./Spec.assets/diagram.png)\n![AngleRel](<./Spec.assets/diagram.png>)\n![Diagram][diagram]\n\n[diagram]: Spec.assets/diagram.png\n[relref]: ./Spec.assets/diagram.png\n[angle]: <Spec.assets/diagram.png>\n[anglerel]: <./Spec.assets/diagram.png>\n".utf8).write(to: source)
         let second = try await InboxIO.sendToCloudInbox(source, connection: connection)
         XCTAssertEqual(second.lastPathComponent, "Spec (2).md")
         let secondText = try String(contentsOf: second, encoding: .utf8)
+        XCTAssertTrue(secondText.contains("![Rel](./Spec%20%282%29.assets/diagram.png)"), secondText)
+        XCTAssertTrue(secondText.contains("![AngleRel](<./Spec (2).assets/diagram.png>)"), secondText)
         XCTAssertTrue(secondText.contains("[diagram]: Spec%20%282%29.assets/diagram.png"), secondText)
+        XCTAssertTrue(secondText.contains("[relref]: ./Spec%20%282%29.assets/diagram.png"), secondText)
         XCTAssertTrue(secondText.contains("[angle]: <Spec (2).assets/diagram.png>"), secondText)
+        XCTAssertTrue(secondText.contains("[anglerel]: <./Spec (2).assets/diagram.png>"), secondText)
         XCTAssertEqual(try Data(contentsOf: connection.inbox.appendingPathComponent("Spec (2).assets/diagram.png")), png)
 
         // Alternate Markdown extensions include companion assets on copy and subsequent Move to Folder when sole owner.
