@@ -26,6 +26,13 @@ cp "$CARGO_TARGET_DIR/$target/$profile/libfolio_bridge.a" "$BUILT_PRODUCTS_DIR/l
 
 mkdir -p .build/ios-resources
 resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+neutts="$(scripts/prepare-neutts "$PLATFORM_NAME")"
+framework="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/NeuTTS.framework"
+ditto "$neutts/NeuTTS.framework" "$BUILT_PRODUCTS_DIR/NeuTTS.framework"
+ditto "$neutts/NeuTTS.framework" "$framework"
+rm -rf "$framework/Headers" "$framework/Modules"
+codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$framework"
+ditto "$neutts/NeuTTSVoices" "$resources/NeuTTSVoices"
 python3 - "$PWD" "$resources" reader.js static-html.js model-viewer.js web-import.js <<'PY'
 import fcntl, hashlib, pathlib, shutil, subprocess, sys
 

@@ -104,6 +104,7 @@ private struct ReaderContent: View {
     @State private var didSend = false
     @State private var sendFolder = false
     @State private var discardRecovered = false
+    @State private var speech = ReadAloud()
     let cloudItem: CloudItem?
     let archiveDepth: Int
     let didOpen: () -> Void
@@ -156,7 +157,7 @@ private struct ReaderContent: View {
                               size: Double(textSize) * preferences.scale, fontStyle: preferences.fontStyle,
                               heading: heading, error: $session.error, follow: follow,
                               initialPosition: session.readingPosition,
-                              revision: session.revision, positionChanged: updatePosition)
+                              revision: session.revision, positionChanged: updatePosition, speech: speech)
                         .id(page.isHTML)
                 } else if opened.document.kind == .model, let file = Core.file(session.path, in: opened.access.root) {
                     ModelReader(file: file)
@@ -175,6 +176,17 @@ private struct ReaderContent: View {
                 } description: { Text(session.error ?? "This file could not be opened.") } actions: {
                     Button("Try Again") { Task { await session.load() } }
                 }
+            }
+            if speech.active {
+                HStack {
+                    Text("NeuTTS Mini 1").font(.footnote.weight(.medium))
+                    Spacer()
+                    ReadAloudPlayback(speech: speech)
+                }
+                .padding(.horizontal, 16)
+                .foregroundStyle(FolioPalette.ink)
+                .background(FolioPalette.surface)
+                .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
             if let error = session.error, session.opened != nil {
                 Text(error)
@@ -226,6 +238,8 @@ private struct ReaderContent: View {
                 }
             }
         }
+        .modifier(ReadAloudPrompts(speech: speech))
+        .onChange(of: session.editing) { _, editing in if editing { speech.stop() } }
         .sheet(isPresented: $settings) { ReadingSettings() }
         .alert("Discard this recovery draft?", isPresented: $discardRecovered) {
             Button("Discard Draft", role: .destructive) { Task { await session.discard() } }
@@ -278,6 +292,7 @@ private struct ReaderContent: View {
             updateProtection()
         }
         .onChange(of: session.revision) { _, _ in
+            speech.stop()
             if session.opened != nil, !session.loading { didOpen() }
         }
         .onDisappear {
@@ -331,6 +346,9 @@ private struct ReaderContent: View {
 
     private var documentActions: some View {
         Menu {
+            if session.opened?.document.canReadAloud == true, !speech.active {
+                Section("NeuTTS Mini 1") { ReadAloudActions(speech: speech) }
+            }
             if session.canEdit {
                 Button("Edit Document", systemImage: "square.and.pencil") { session.beginEditing() }
             }

@@ -103,6 +103,8 @@ def sign(app, output, version, build):
         installers = re.findall(r'([A-F0-9]{40}) "' + INSTALLER + '"', listing)
         if len(installers) != 1:
             raise ValueError("Expected one Mac Installer Distribution identity for Folio")
+        subprocess.run(["codesign", "--force", "--sign", identity, "--keychain", keychain, "--timestamp",
+                        app / "Contents/Frameworks/NeuTTS.framework"], check=True)
         for path, bundle in products(app):
             profile = path / "Contents/embedded.provisionprofile"
             profile.write_bytes(base64.b64decode(profiles[bundle], validate=True))
