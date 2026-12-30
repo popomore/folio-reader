@@ -411,6 +411,8 @@ final class ReaderModel: ObservableObject {
     }
 
     @Published var inboxRevision = UUID()
+    @Published var pastingToInbox = false
+    @Published var inboxPasteRevision = UUID()
     @Published var inboxAccount: String {
         didSet { if !InstanceMode.isSeparate { defaults.set(inboxAccount, forKey: "inboxAccount") } }
     }

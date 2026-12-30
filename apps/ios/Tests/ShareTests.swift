@@ -13,6 +13,60 @@ final class ShareTests: XCTestCase {
     }
     override func tearDown() async throws { try FileManager.default.removeItem(at: base) }
 
+    func testClipboardUsesOneRepresentationAndNeverSchedulesWebImports() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let source = "# Shared Link\n\n<https://example.invalid/article>\n"
+        let rich = NSItemProvider(object: source as NSString)
+        rich.registerDataRepresentation(forTypeIdentifier: UTType.html.identifier, visibility: .all) { completion in
+            completion(Data("<p>Different HTML</p>".utf8), nil)
+            return nil
+        }
+        let link = try XCTUnwrap(URL(string: "https://example.invalid/link"))
+        try await store.paste([rich, NSItemProvider(object: link as NSURL), NSItemProvider(object: "# More" as NSString)],
+                              into: inbox, account: "original-account")
+        XCTAssertTrue(try inbox.pending().isEmpty)
+        let restored = LibraryStore(base: base.appendingPathComponent("App"))
+        XCTAssertEqual(Set(restored.inboxFiles.map(\.name)), ["Clipboard.md", "Clipboard 2.md", "Clipboard Link.md"])
+        XCTAssertTrue(restored.inboxFiles.allSatisfy { $0.webURL == nil && $0.clipState == nil && $0.destination == "original-account" })
+        let note = try XCTUnwrap(restored.inboxFiles.first { $0.name == "Clipboard.md" })
+        XCTAssertEqual(try Data(contentsOf: restored.entry(note).url), Data(source.utf8))
+    }
+
+    func testClipboardCopiesFilesAndKeepsImageBytes() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let source = base.appendingPathComponent("Note.md")
+        try Data("# Original".utf8).write(to: source)
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).pngData { _ in }
+        let image = NSItemProvider(object: "Image caption" as NSString)
+        image.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(png, nil)
+            return nil
+        }
+        try await store.paste([NSItemProvider(object: source as NSURL), image], into: inbox, account: nil)
+        try FileManager.default.removeItem(at: source)
+        let copied = try XCTUnwrap(store.inboxFiles.first { $0.name == "Note.md" })
+        let photo = try XCTUnwrap(store.inboxFiles.first { $0.name == "Clipboard.png" })
+        XCTAssertEqual(try Data(contentsOf: store.entry(copied).url), Data("# Original".utf8))
+        XCTAssertEqual(try Data(contentsOf: store.entry(photo).url), png)
+    }
+
+    func testClipboardFailureDropsTheWholeBatch() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let first = NSItemProvider(object: "First" as NSString)
+        for providers in [[], [first, NSItemProvider(object: " \n" as NSString)], [first, NSItemProvider()]] {
+            do {
+                try await store.paste(providers, into: inbox, account: nil)
+                XCTFail("A failed paste must not publish any files.")
+            } catch {}
+            XCTAssertTrue(try inbox.pending().isEmpty)
+            XCTAssertTrue(store.inboxFiles.isEmpty)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: inbox.files.path))
+        }
+    }
+
     func testProviderFilesRemainReadableAfterTheSourceIsGoneAndReceiptAcknowledgementIsIdempotent() async throws {
         let source = base.appendingPathComponent("Note.md")
         try Data("# Shared Original\n".utf8).write(to: source)

@@ -170,17 +170,33 @@ final class LibraryStore {
         let count: Int
     }
 
+    func paste(_ providers: [NSItemProvider], into inbox: ShareInbox, account: String?) async throws {
+        guard (1...ShareInbox.maximumFiles).contains(providers.count) else {
+            throw ShareInbox.Failure(message: "Copy up to 20 items and try again.")
+        }
+        let stage = try inbox.stage()
+        defer { stage.discard() }
+        for provider in providers {
+            try await InboxPaste.receive(provider, into: stage)
+        }
+        // An activation already processing shares may have taken its snapshot before this paste.
+        _ = try await receiveTask?.value
+        try inbox.commit(stage, account: account, fromClipboard: true)
+        _ = try await receiveShares(in: inbox)
+    }
+
     func receiveShares(in inbox: ShareInbox) async throws -> ReceivedFiles? {
         if let receiveTask { return try await receiveTask.value }
         let task = Task<ReceivedFiles?, Error> { @MainActor in
+            defer { receiveTask = nil }
             let receipts = try inbox.pending()
-            guard let latest = receipts.last else { return nil }
+            guard !receipts.isEmpty else { return nil }
             let before = state
             let folder = try await add(inbox.files, listed: false)
             for receipt in receipts {
                 for name in receipt.names {
                     let path = "\(receipt.directory)/\(name)"
-                    let url = WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(path))
+                    let url = receipt.fromClipboard == true ? nil : WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(path))
                     addLoose(folder, path: path, webURL: url, received: receipt.created, destination: receipt.account,
                              verificationRequired: receipt.verificationRequired == true)
                 }
@@ -189,10 +205,11 @@ final class LibraryStore {
             catch { state = before; throw error }
             // Payloads stay in the app group after their library entries are durable.
             for receipt in receipts { try inbox.acknowledge(receipt) }
-            return ReceivedFiles(folder: folder, path: latest.directory, count: receipts.reduce(0) { $0 + $1.names.count })
+            let shares = receipts.filter { $0.fromClipboard != true }
+            guard let latest = shares.last else { return nil }
+            return ReceivedFiles(folder: folder, path: latest.directory, count: shares.reduce(0) { $0 + $1.names.count })
         }
         receiveTask = task
-        defer { receiveTask = nil }
         return try await task.value
     }
 
