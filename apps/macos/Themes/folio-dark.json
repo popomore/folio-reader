@@ -1,52 +1,52 @@
 {
   "workspace": {
-    "surface": "#171e2b",
-    "line": "#303a4b",
-    "selection": "#233e64",
-    "hover": "#202d41",
-    "focus": "#93bcff",
-    "secondary-text": "#a6b3c8"
+    "surface": "#181615",
+    "line": "#332e2b",
+    "selection": "#3d2d27",
+    "hover": "#292422",
+    "focus": "#dc7c5c",
+    "secondary-text": "#9e968d"
   },
   "editor": {
-    "background": "#151922",
-    "foreground": "#dce3ee",
-    "line-number": "#687387",
-    "active-line-number": "#7fa8e8",
-    "active-line": "#7fa8e814",
-    "cursor": "#7fa8e8",
-    "selection": "#7fa8e838"
+    "background": "#1b1817",
+    "foreground": "#e5dfd8",
+    "line-number": "#756d65",
+    "active-line-number": "#dc7c5c",
+    "active-line": "#dc7c5c16",
+    "cursor": "#dc7c5c",
+    "selection": "#dc7c5c33"
   },
   "editor-syntax": {
-    "comment": "#7c879b",
-    "keyword": "#c49cf5",
-    "string": "#8fd19e",
-    "constant": "#eda47b",
-    "type": "#e5ca8f",
-    "function": "#7fa8e8",
-    "tag": "#7fa8e8",
-    "added": "#8fd19e",
-    "removed": "#eb8694"
+    "comment": "#8c837a",
+    "keyword": "#e09579",
+    "string": "#93c79e",
+    "constant": "#e3b37a",
+    "type": "#d8c48d",
+    "function": "#8ab4d6",
+    "tag": "#8ab4d6",
+    "added": "#93c79e",
+    "removed": "#e58982"
   },
   "reader": {
-    "paper": "#11151d",
-    "ink": "#edf1f8",
-    "muted": "#a6b3c8",
-    "line": "#3b4659",
-    "line-muted": "#303a4b",
-    "inset": "#1e2634",
-    "inline-code": "#93bcff1f",
-    "link": "#93bcff"
+    "paper": "#211e1c",
+    "ink": "#eae5df",
+    "muted": "#9e968d",
+    "line": "#3d3632",
+    "line-muted": "#312c29",
+    "inset": "#2a2523",
+    "inline-code": "#dc7c5c1f",
+    "link": "#dc7c5c"
   },
   "reader-syntax": {
-    "comment": "#7c879b",
-    "keyword": "#f28482",
-    "string": "#9ecbf7",
-    "constant": "#79c0ff",
-    "type": "#c8a4f7",
-    "function": "#7fa8e8",
-    "tag": "#84d993",
-    "added": "#9be3a8",
-    "removed": "#f4b2b0"
+    "comment": "#8c837a",
+    "keyword": "#e5967a",
+    "string": "#98cc9f",
+    "constant": "#e6b87c",
+    "type": "#c9a8e6",
+    "function": "#8eb8da",
+    "tag": "#92cc98",
+    "added": "#9bd4a4",
+    "removed": "#ec928b"
   },
   "typography": {
     "prose": "",

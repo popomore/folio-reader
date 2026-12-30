@@ -67,52 +67,52 @@ enum FolioPalette {
     }
 
     static var paperUIColor: UIColor {
-        uiColor(group: "reader", key: "paper", lightFallback: 0xffffffff, darkFallback: 0x11151dff)
+        uiColor(group: "reader", key: "paper", lightFallback: 0xfcfbf8ff, darkFallback: 0x211e1cff)
     }
 
     static var surfaceUIColor: UIColor {
-        uiColor(group: "workspace", key: "surface", lightFallback: 0xedf3fbff, darkFallback: 0x171e2bff)
+        uiColor(group: "workspace", key: "surface", lightFallback: 0xf3efe9ff, darkFallback: 0x181615ff)
     }
     #endif
 
     static var surface: Color {
-        adaptive(group: "workspace", key: "surface", lightFallback: 0xedf3fbff, darkFallback: 0x171e2bff)
+        adaptive(group: "workspace", key: "surface", lightFallback: 0xf3efe9ff, darkFallback: 0x181615ff)
     }
 
     static var paper: Color {
-        adaptive(group: "reader", key: "paper", lightFallback: 0xffffffff, darkFallback: 0x11151dff)
+        adaptive(group: "reader", key: "paper", lightFallback: 0xfcfbf8ff, darkFallback: 0x211e1cff)
     }
 
     static var inset: Color {
-        adaptive(group: "reader", key: "inset", lightFallback: 0xf1f3f7ff, darkFallback: 0x1e2634ff)
+        adaptive(group: "reader", key: "inset", lightFallback: 0xf2ede5ff, darkFallback: 0x2a2523ff)
     }
 
     static var editorBackground: Color {
-        adaptive(group: "editor", key: "background", lightFallback: 0xf7f8fbff, darkFallback: 0x151922ff)
+        adaptive(group: "editor", key: "background", lightFallback: 0xf5f2ecff, darkFallback: 0x1b1817ff)
     }
 
     static var line: Color {
-        adaptive(group: "workspace", key: "line", lightFallback: 0xd8dfe9ff, darkFallback: 0x303a4bff)
+        adaptive(group: "workspace", key: "line", lightFallback: 0xe5dfd6ff, darkFallback: 0x332e2bff)
     }
 
     static var selection: Color {
-        adaptive(group: "workspace", key: "selection", lightFallback: 0xd3e5ffff, darkFallback: 0x233e64ff)
+        adaptive(group: "workspace", key: "selection", lightFallback: 0xf2e4dcff, darkFallback: 0x3d2d27ff)
     }
 
     static var hover: Color {
-        adaptive(group: "workspace", key: "hover", lightFallback: 0xe6eef9ff, darkFallback: 0x202d41ff)
+        adaptive(group: "workspace", key: "hover", lightFallback: 0xefe9e0ff, darkFallback: 0x292422ff)
     }
 
     static var accent: Color {
-        adaptive(group: "workspace", key: "focus", lightFallback: 0x145ad5ff, darkFallback: 0x93bcffff)
+        adaptive(group: "workspace", key: "focus", lightFallback: 0xa3482eff, darkFallback: 0xdc7c5cff)
     }
 
     static var ink: Color {
-        adaptive(group: "reader", key: "ink", lightFallback: 0x171921ff, darkFallback: 0xedf1f8ff)
+        adaptive(group: "reader", key: "ink", lightFallback: 0x1e1b18ff, darkFallback: 0xeae5dfff)
     }
 
     static var secondaryInk: Color {
-        adaptive(group: "workspace", key: "secondary-text", lightFallback: 0x545f70ff, darkFallback: 0xa6b3c8ff)
+        adaptive(group: "workspace", key: "secondary-text", lightFallback: 0x5f574fff, darkFallback: 0x9e968dff)
     }
 
     static func iconTint(for symbol: String, isDirectory: Bool, scheme: ColorScheme) -> Color {

@@ -16,16 +16,16 @@ enum SharePalette {
         })
     }
 
-    static var surface: Color { adaptive(light: 0xf2f4f8ff, dark: 0x181c24ff) }
-    static var paper: Color { adaptive(light: 0xfcfcfdff, dark: 0x12161dff) }
-    static var inset: Color { adaptive(light: 0xf3f5f9ff, dark: 0x1a202bff) }
-    static var line: Color { adaptive(light: 0xdde2eaff, dark: 0x2b3240ff) }
-    static var accent: Color { adaptive(light: 0x3b5d92ff, dark: 0x7fa8e8ff) }
-    static var ink: Color { adaptive(light: 0x1c2129ff, dark: 0xe6ebf2ff) }
-    static var secondaryInk: Color { adaptive(light: 0x5d6675ff, dark: 0x8d97a8ff) }
-    static var success: Color { adaptive(light: 0x246b4dff, dark: 0x62c496ff) }
-    static var danger: Color { adaptive(light: 0xb23b38ff, dark: 0xeb7d7aff) }
-    static var onAccent: Color { adaptive(light: 0xfcfcfdff, dark: 0x12161dff) }
+    static var surface: Color { adaptive(light: 0xf3efe9ff, dark: 0x181615ff) }
+    static var paper: Color { adaptive(light: 0xfcfbf8ff, dark: 0x211e1cff) }
+    static var inset: Color { adaptive(light: 0xf2ede5ff, dark: 0x2a2523ff) }
+    static var line: Color { adaptive(light: 0xe5dfd6ff, dark: 0x332e2bff) }
+    static var accent: Color { adaptive(light: 0xa3482eff, dark: 0xdc7c5cff) }
+    static var ink: Color { adaptive(light: 0x1e1b18ff, dark: 0xeae5dfff) }
+    static var secondaryInk: Color { adaptive(light: 0x5f574fff, dark: 0x9e968dff) }
+    static var success: Color { adaptive(light: 0x2f6b47ff, dark: 0x73be8cff) }
+    static var danger: Color { adaptive(light: 0xb13830ff, dark: 0xe58982ff) }
+    static var onAccent: Color { adaptive(light: 0xfcfbf8ff, dark: 0x181615ff) }
 }
 
 @MainActor @Observable
