@@ -107,6 +107,7 @@ struct EbookCheck {
         window.title = "Folio EPUB Check"
         try await verifySplitEditorFocus(root: root, window: window)
         try await verifyHTML(in: root, window: window)
+        try await verifyReadAloud(in: root, window: window)
         let parent = ReaderTab(location: FileLocation(root: root, path: "epub3.epub"))
         func reader() -> AnyView {
             AnyView(EbookReader(parent: parent, file: root.appendingPathComponent("epub3.epub"), depth: 0,
@@ -306,6 +307,74 @@ struct EbookCheck {
         try await waitFor({ background.sourceView?.string == updated }, "The background editor did not refresh.")
         try require(model.active === active && window.firstResponder === active.sourceView,
                     "Refreshing a background source editor stole keyboard focus.")
+    }
+
+    @MainActor
+    static func verifyReadAloud(in root: URL, window: NSWindow) async throws {
+        let path = "Article.md"
+        let original = Data("""
+        # 晚间阅读
+
+        Source: <https://example.org/clip>
+
+        傍晚六点，雨终于停了。她把书翻到第十二页。
+
+        ```
+        print("skip")
+        ```
+
+        Read the next page.
+        """.utf8)
+        let file = root.appendingPathComponent(path)
+        try original.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let tab = ReaderTab(location: FileLocation(root: root, path: path))
+        let host = NSHostingView(rootView: TabDocument(tab: tab, appearance: Appearance(),
+            setMediaActivity: { _, _ in }, follow: { _ in }))
+        window.contentView = host
+        defer { window.contentView = nil }
+        tab.load()
+        let web = try await webView(in: host, containing: "晚间阅读")
+        try require(tab.speech.page === web && tab.document?.canReadAloud == true, "Read Aloud has no article.")
+        let text = try await SpeechText.extract(from: web)
+        try require(text == "晚间阅读\n傍晚六点，雨终于停了。她把书翻到第十二页。\nRead the next page.",
+                    "Unexpected speech text: \(text)")
+        // Keep CI offline. For a local playback check, copy just the two weights
+        // into the fixture so the runtime never writes caches beside the originals.
+        if let source = ProcessInfo.processInfo.environment["FOLIO_SPEECH_MODELS"] {
+            let models = SpeechModels(directory: root.appendingPathComponent("Speech"))
+            try FileManager.default.createDirectory(at: models.directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: models.directory) }
+            for name in ["neutts-backbone-q8_0.gguf", "neutts-decoder-q8_0.gguf"] {
+                try FileManager.default.copyItem(at: URL(fileURLWithPath: source).appendingPathComponent(name),
+                                                 to: models.directory.appendingPathComponent(name))
+            }
+            let speech = ReadAloud(models: models)
+            speech.page = web
+            defer { speech.stop() }
+            @MainActor func wait(_ phase: ReadAloud.Phase) async throws {
+                for _ in 0..<400 {
+                    if let message = speech.error { throw CoreError(message: message) }
+                    if speech.phase == phase { return }
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                throw CoreError(message: "Read Aloud did not reach \(phase).")
+            }
+            speech.read(chineseVoice: "lin")
+            try await wait(.playing)
+            speech.togglePause()
+            try await Task.sleep(for: .milliseconds(300))
+            try require(speech.phase == .paused, "Playback did not stay paused.")
+            speech.togglePause()
+            try await wait(.playing)
+            try await wait(.idle)
+            speech.read(chineseVoice: "wei")
+            try await wait(.playing)
+            speech.detach(web)
+            try require(!speech.active && speech.page == nil, "Playback survived page detachment.")
+            print("Verified offline NeuTTS playback, pause, resume, completion and stop.")
+        }
+        try require(try Data(contentsOf: file) == original, "Read Aloud changed the source.")
     }
 
     @MainActor

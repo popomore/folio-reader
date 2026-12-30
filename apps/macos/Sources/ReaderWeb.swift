@@ -156,6 +156,7 @@ struct ReaderWeb: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.tab?.speech.detach(view)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "folioScroll")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "folioReading")
         if coordinator.tab?.web === coordinator {
@@ -192,6 +193,7 @@ struct ReaderWeb: NSViewRepresentable {
             self.colorScheme = colorScheme
             self.theme = theme
             if self.root != root || self.path != path || self.page != page {
+                if let view { tab?.speech.detach(view) }
                 self.root = root
                 self.path = path
                 self.page = page
@@ -247,6 +249,7 @@ struct ReaderWeb: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard navigation == self.navigation else { return }
             pending = false
+            tab?.speech.page = webView
             applyAppearance()
             if let headingID {
                 self.headingID = nil

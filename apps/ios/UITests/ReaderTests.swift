@@ -70,6 +70,50 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
     }
 
+    func testReadAloudMenu() {
+        sample()
+        tapFile("Welcome.md")
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
+        app.buttons["Document Actions"].tap()
+        let read = app.buttons["Read Aloud"]
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        XCTAssertTrue(read.isEnabled)
+        XCTAssertTrue(app.buttons["Chinese Voice"].waitForExistence(timeout: 5))
+        app.buttons["Chinese Voice"].tap()
+        for voice in ["Lin", "Wei", "Jun"] {
+            XCTAssertTrue(app.buttons[voice].waitForExistence(timeout: 5))
+        }
+    }
+
+    func testReadAloudPlaybackOrDownloadPrompt() {
+        sample()
+        tapFile("Welcome.md")
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
+        app.buttons["Document Actions"].tap()
+        let read = app.buttons["Read Aloud"]
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        read.tap()
+        // A fresh simulator must stay offline. With models already installed,
+        // exercise the audio controls against the actual native runtime.
+        let download = app.alerts.buttons["Download and Read"]
+        if download.waitForExistence(timeout: 3) {
+            app.alerts.buttons["Cancel"].tap()
+            XCTAssertTrue(download.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["Stop Reading"].exists)
+            return
+        }
+        let pause = app.buttons["Pause Reading"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 15))
+        pause.tap()
+        let resume = app.buttons["Resume Reading"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        let stop = app.buttons["Stop Reading"]
+        stop.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+    }
+
     func testBrowseMarkdownOutlineAndRelativeLink() {
         sample()
         tapFile("Welcome.md")

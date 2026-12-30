@@ -68,13 +68,14 @@ case "$arch" in
 esac
 
 bundle="$build/$name.app"
+neutts="$(scripts/prepare-neutts macosx)"
 if [[ "$mode" == testflight ]]; then
   swift_flags=(-D FOLIO_TESTFLIGHT)
   command_sources=(apps/macos/CLI/*.swift)
 else
   command_sources=(apps/macos/CLI/Installation.swift)
   sparkle="$(scripts/prepare-sparkle)"
-  swift_flags=(-F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+  swift_flags=(-F "$sparkle" -framework Sparkle)
 fi
 mkdir -p "$build"
 
@@ -99,6 +100,8 @@ cp "$staged/Contents/Resources/"model-viewer.* "$quicklook/Contents/Resources/"
 if [[ "$mode" != testflight ]]; then
   ditto "$sparkle/Sparkle.framework" "$staged/Contents/Frameworks/Sparkle.framework"
 fi
+ditto "$neutts/NeuTTS.framework" "$staged/Contents/Frameworks/NeuTTS.framework"
+ditto "$neutts/NeuTTSVoices" "$staged/Contents/Resources/NeuTTSVoices"
 python3 - "$staged/Contents/Info.plist" "$quicklook/Contents/Info.plist" "$mode" "$name" "$bundle_id" "$version" "$build_number" "$cloud_environment" <<'PLIST'
 import base64
 import os
@@ -156,6 +159,7 @@ xcrun swift apps/macos/icon.swift "$stage/app.iconset"
 iconutil -c icns "$stage/app.iconset" -o "$staged/Contents/Resources/Folio.icns"
 xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
   -import-objc-header apps/macos/Bridge.h "${swift_flags[@]}" \
+  -F "$neutts" -framework NeuTTS -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
   apps/macos/Sources/*.swift apps/shared/*.swift "${command_sources[@]}" "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$staged/Contents/MacOS/Folio"
@@ -247,6 +251,7 @@ if [[ "$mode" != testflight ]]; then
   codesign "${sign[@]}" "$framework"
   codesign "${sign[@]}" "$staged/Contents/Helpers/folio"
 fi
+codesign "${sign[@]}" "$staged/Contents/Frameworks/NeuTTS.framework"
 codesign "${sign[@]}" --entitlements apps/macos/QuickLook/Entitlements.plist "$quicklook"
 if [[ -n "$app_entitlements" ]]; then
   codesign "${sign[@]}" --entitlements "$app_entitlements" "$staged"

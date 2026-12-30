@@ -10,7 +10,7 @@ DIRECTORIES = (
 FILES = {
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".node-version",
     "scripts/prepare-ios", "scripts/prepare-ios-share", "scripts/icloud-environment", "scripts/archive-ios-testflight",
-    "scripts/testflight_sign.py", "scripts/publish_testflight.py",
+    "scripts/testflight_sign.py", "scripts/publish_testflight.py", "scripts/prepare-neutts",
 }
 
 
@@ -28,7 +28,7 @@ def macos_relevant(path):
         "apps/macos/Archive.h", "apps/macos/Bridge.h", "apps/macos/icon.swift", "apps/macos/Info.plist",
         "apps/macos/iCloud.entitlements", "apps/macos/TestFlight.entitlements",
         "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".node-version",
-        "scripts/build-macos", "scripts/icloud-environment", "scripts/macos-version",
+        "scripts/build-macos", "scripts/icloud-environment", "scripts/macos-version", "scripts/prepare-neutts",
         "scripts/testflight_macos.py", "scripts/testflight_sign.py", "scripts/publish_testflight.py",
     }
 
