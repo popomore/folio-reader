@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+case "${1:-}" in
+  macosx) slice=macos ;;
+  iphoneos) slice=ios ;;
+  iphonesimulator) slice=ios-sim ;;
+  *) echo "Usage: scripts/prepare-neutts macosx|iphoneos|iphonesimulator" >&2; exit 2 ;;
+esac
+
+revision=dfd1c3c88297c190f69ca6b7f7b3431373a211fa
+digest=d8c2c17e17c9654a75598278c92441dec6032494f749dca22ce5856e055ca622
+output="$PWD/.build/neutts-$revision/$slice"
+if [[ ! -f "$output/NeuTTS.framework/NeuTTS" || ! -f "$output/NeuTTSVoices/voices.json" ]]; then
+  export PATH="$PATH:$HOME/.local/share/mise/shims"
+  command -v cmake >/dev/null || { echo "Building NeuTTS requires CMake 3.20 or later." >&2; exit 1; }
+  # ICU's configure script needs a path without spaces. Build outside Xcode's
+  # SDK environment because the iOS build also compiles macOS host tools.
+  stage="$(mktemp -d /tmp/folio-neutts.XXXXXXXX)"
+  trap 'rm -rf "$stage"' EXIT
+  curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+    "https://codeload.github.com/neuphonic/neutts/tar.gz/$revision" -o "$stage/source.tar.gz"
+  printf '%s  %s\n' "$digest" "$stage/source.tar.gz" | shasum -a 256 --check >&2
+  tar -xzf "$stage/source.tar.gz" -C "$stage" --strip-components 1
+  (
+    cd "$stage"
+    env -i PATH="$PATH" HOME="$HOME" DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}" \
+      NEUTTS_TELEMETRY_DEFAULT=-1 NEUTTS_TELEMETRY_URL='' \
+      runtime/scripts/build_apple.sh --slices "$slice"
+  ) >&2
+  mkdir -p "$output"
+  ditto "$stage/runtime/build-apple/$slice/NeuTTS.framework" "$output/NeuTTS.framework"
+  ditto "$stage/neutts/voices" "$output/NeuTTSVoices"
+  cp "$stage/THIRD_PARTY_NOTICES.md" "$output/NeuTTSVoices/"
+fi
+# The upstream privacy manifest describes builds that send usage reports.
+# Keep the required-reason APIs and reflect the disabled telemetry above.
+resources="$output/NeuTTS.framework"
+if [[ "$slice" == macos ]]; then resources="$resources/Resources"; fi
+manifest="$resources/PrivacyInfo.xcprivacy"
+if ! grep -q 'Modified by Folio' "$manifest"; then
+  plutil -replace NSPrivacyCollectedDataTypes -json '[]' "$manifest"
+  sed -i '' '1a\
+<!-- Modified by Folio to match the build without telemetry. -->
+' "$manifest"
+  codesign --force --sign - --timestamp=none "$output/NeuTTS.framework" >&2
+fi
+printf '%s\n' "$output"

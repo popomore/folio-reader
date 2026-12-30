@@ -53,6 +53,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     @Published var query = ""
 
     weak var web: ReaderWeb.Coordinator?
+    let speech = ReadAloud()
     private var pendingEditorFocus: (() -> Bool)?
     weak var sourceView: SourceTextView? {
         didSet {

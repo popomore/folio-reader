@@ -596,6 +596,10 @@ private struct DocumentStatus: View {
             }
             if let paneName { Text(paneName + " Pane") }
             if let document = tab.document {
+                if document.canReadAloud, !tab.editing, !tab.loading, tab.loadError == nil {
+                    ArticleSpeechControls(speech: tab.speech, model: model, tabID: tab.id)
+                        .id(tab.id)
+                }
                 Menu {
                     if tab.canEdit {
                         Picker("Document Mode", selection: Binding(get: { tab.mode }, set: { model.setMode($0, for: tab) })) {
@@ -632,5 +636,35 @@ private struct DocumentStatus: View {
         if tab.loadError != nil { return "Unavailable" }
         if tab.dirty { return "Unsaved" }
         return tab.editing ? "Editing" : nil
+    }
+}
+
+private struct ArticleSpeechControls: View {
+    let speech: ReadAloud
+    let model: ReaderModel
+    let tabID: UUID
+    @AppStorage("readAloudChineseVoice") private var voice = "lin"
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if speech.active {
+                ReadAloudPlayback(speech: speech)
+            } else {
+                Menu {
+                    ReadAloudActions(speech: speech)
+                } label: {
+                    Image(systemName: "speaker.wave.2").frame(height: 24)
+                } primaryAction: {
+                    speech.read(chineseVoice: voice)
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("Read Aloud")
+                .help("Read Aloud with NeuTTS Mini 1")
+                .disabled(speech.page == nil)
+            }
+        }
+        .modifier(ReadAloudPrompts(speech: speech))
+        .onChange(of: speech.active) { _, active in model.setMediaActivity(tabID, active: active) }
+        .onDisappear { model.setMediaActivity(tabID, active: false) }
     }
 }
