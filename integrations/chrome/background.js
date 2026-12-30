@@ -1,5 +1,20 @@
 import { mediaClip, mediaTitle, saveClip } from "./clip.js";
 
+const BADGE_COLORS = {
+  saving: "#a3482e",
+  ok: "#3a6b48",
+  error: "#b23a2c",
+};
+
+async function setBadge(tabId, text, color, title) {
+  await chrome.action.setBadgeBackgroundColor({ tabId, color });
+  await chrome.action.setBadgeTextColor?.({ tabId, color: "#fcfbf8" });
+  await chrome.action.setBadgeText({ tabId, text });
+  if (title !== undefined) {
+    await chrome.action.setTitle({ tabId, title });
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   for (const kind of ["image", "video"]) {
     chrome.contextMenus.create({
@@ -13,15 +28,14 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.contextMenus.onClicked.addListener(async ({ menuItemId, srcUrl, pageUrl }, tab) => {
   const tabId = tab.id;
-  await chrome.action.setBadgeText({ tabId, text: "…" });
+  await setBadge(tabId, "…", BADGE_COLORS.saving, "Saving to Folio Inbox…");
   let result;
   try {
     const title = mediaTitle(srcUrl, tab.title || menuItemId);
     const filename = await saveClip(mediaClip(menuItemId, srcUrl, title, pageUrl));
-    result = { text: "✓", message: "Saved " + filename };
+    result = { text: "✓", color: BADGE_COLORS.ok, message: "Saved " + filename };
   } catch (error) {
-    result = { text: "!", message: error.message };
+    result = { text: "!", color: BADGE_COLORS.error, message: error.message };
   }
-  await chrome.action.setBadgeText({ tabId, text: result.text });
-  await chrome.action.setTitle({ tabId, title: result.message });
+  await setBadge(tabId, result.text, result.color, result.message);
 });
