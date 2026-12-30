@@ -170,30 +170,57 @@ final class LibraryStore {
         let count: Int
     }
 
-    func receiveShares(in inbox: ShareInbox) async throws -> ReceivedFiles? {
-        if let receiveTask { return try await receiveTask.value }
+    func paste(_ providers: [NSItemProvider], into inbox: ShareInbox, account: String?) async throws {
+        guard (1...ShareInbox.maximumFiles).contains(providers.count) else {
+            throw ShareInbox.Failure(message: "Copy up to 20 items and try again.")
+        }
+        let stage = try inbox.stage()
+        defer { stage.discard() }
+        for provider in providers {
+            try await InboxPaste.receive(provider, into: stage)
+        }
+        _ = try await receiveShares(in: inbox, paste: (stage, account))
+    }
+
+    func receiveShares(in inbox: ShareInbox, paste: (stage: ShareInbox.Stage, account: String?)? = nil) async throws -> ReceivedFiles? {
+        // A paste needs its own pass. Ordinary receivers may share a navigation result.
+        while let active = receiveTask {
+            if case .success(let files?) = await active.result, paste == nil { return files }
+        }
         let task = Task<ReceivedFiles?, Error> { @MainActor in
-            let receipts = try inbox.pending()
-            guard let latest = receipts.last else { return nil }
-            let before = state
-            let folder = try await add(inbox.files, listed: false)
-            for receipt in receipts {
-                for name in receipt.names {
-                    let path = "\(receipt.directory)/\(name)"
-                    let url = WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(path))
-                    addLoose(folder, path: path, webURL: url, received: receipt.created, destination: receipt.account,
-                             verificationRequired: receipt.verificationRequired == true)
+            defer { receiveTask = nil }
+            if let paste {
+                let receipt = try inbox.commit(paste.stage, account: paste.account, fromClipboard: true)
+                do { return try await register([receipt], in: inbox) }
+                catch {
+                    throw ShareInbox.Failure(message: "Your paste is saved on this device. Reopen Folio to finish adding it to Inbox. \(error.localizedDescription)")
                 }
             }
-            do { try saveState() }
-            catch { state = before; throw error }
-            // Payloads stay in the app group after their library entries are durable.
-            for receipt in receipts { try inbox.acknowledge(receipt) }
-            return ReceivedFiles(folder: folder, path: latest.directory, count: receipts.reduce(0) { $0 + $1.names.count })
+            return try await register(inbox.pending(), in: inbox)
         }
         receiveTask = task
-        defer { receiveTask = nil }
         return try await task.value
+    }
+
+    private func register(_ receipts: [ShareInbox.Receipt], in inbox: ShareInbox) async throws -> ReceivedFiles? {
+        guard !receipts.isEmpty else { return nil }
+        let before = state
+        let folder = try await add(inbox.files, listed: false)
+        for receipt in receipts {
+            for name in receipt.names {
+                let path = "\(receipt.directory)/\(name)"
+                let url = receipt.fromClipboard == true ? nil : WebArticleImporter.sharedURL(at: inbox.files.appendingPathComponent(path))
+                addLoose(folder, path: path, webURL: url, received: receipt.created, destination: receipt.account,
+                         verificationRequired: receipt.verificationRequired == true)
+            }
+        }
+        do { try saveState() }
+        catch { state = before; throw error }
+        // Payloads stay in the app group after their library entries are durable.
+        for receipt in receipts { try inbox.acknowledge(receipt) }
+        let shares = receipts.filter { $0.fromClipboard != true }
+        guard let latest = shares.last else { return nil }
+        return ReceivedFiles(folder: folder, path: latest.directory, count: shares.reduce(0) { $0 + $1.names.count })
     }
 
     var inboxFiles: [LibraryLooseFile] {

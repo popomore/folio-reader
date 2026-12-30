@@ -7,11 +7,19 @@ acceptance.
 
 ## Inbox and folders
 
-**Recent** shows reading history. **Inbox** collects shares on iPhone and iPad
+**Recent** shows reading history. **Inbox** collects pasted items on all devices, shares on iPhone and iPad
 and copies from **Save to Inbox**, file selection, or drag and drop on Mac.
 Opening a Quick Preview alone does not add an Inbox item. **Files** keeps
 long-lived folders and explicitly imported files.
 
+- Choose **File → Paste to Inbox** (Option-Command-V) or click the clipboard
+  in Inbox on Mac. On iPhone and iPad, open **Inbox** and tap **Paste**.
+  Each paste creates a new copy. Changing the clipboard, launching Folio, or
+  returning to the app does not import anything from the clipboard.
+- Copied files keep their names. For pasted text, Folio recognizes Markdown,
+  HTML, SVG, XML, JSON, Vega-Lite, Mermaid and tabular data (CSV or TSV).
+  Other text becomes a plain text file. A single HTTP or HTTPS address becomes
+  a Markdown link. Use the iOS share sheet to import an article instead.
 - Start locally. To send future items to iCloud, turn on **Settings → iCloud → Inbox → Save new files to iCloud** on
   each collecting device. Existing local files stay local. Other devices with
   the same account and build environment can read the iCloud Inbox even if

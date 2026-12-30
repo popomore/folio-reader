@@ -26,6 +26,37 @@ final class LibraryFeatureTests: XCTestCase {
         }
     }
 
+    #if targetEnvironment(simulator)
+    func testPasteCreatesInboxDocumentOnlyOnTap() {
+        let clipboard = UIPasteboard.general
+        clipboard.setItems([["public.utf8-plain-text": "# Clipboard fixture\n"]],
+                           options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+        let revision = clipboard.changeCount
+        defer { if clipboard.changeCount == revision { clipboard.setItems([], options: [.localOnly: true]) } }
+
+        app.launch()
+        destination("Inbox")
+        XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        let paste = app.buttons["paste-to-inbox"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Inbox Is Empty"].exists)
+        paste.tap()
+        let notes = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Clipboard.md'"))
+        XCTAssertTrue(notes.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(notes.count, 1)
+        screenshot("Pasted document in Inbox")
+        app.terminate()
+        app.launch()
+        destination("Inbox")
+        XCTAssertTrue(notes.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(notes.count, 1)
+        notes.firstMatch.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Clipboard fixture"].waitForExistence(timeout: documentTimeout))
+    }
+    #endif
+
     func testMixedInbox() {
         app.launchEnvironment["FOLIO_UI_TEST_MIXED_INBOX"] = "1"
         app.launch()

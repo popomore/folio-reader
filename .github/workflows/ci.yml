@@ -177,6 +177,7 @@ jobs:
           scripts/check-model-preview "$app"
           scripts/check-archive-preview "$app"
           scripts/check-ebook-preview "$app"
+          scripts/check-clipboard-macos "$app"
           xcrun swiftc -swift-version 6 -warnings-as-errors -parse-as-library \
             apps/shared/CloudModels.swift apps/shared/CloudFiles.swift apps/macos/CloudTests/CloudFilesCheck.swift \
             -o "$RUNNER_TEMP/folio-cloud-file-check"

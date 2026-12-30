@@ -18,6 +18,8 @@ struct LibraryView: View {
     @State private var name = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var inboxQuery = ""
+    @State private var inboxPasteRevision = UUID()
+    @State private var pasting = false
     @State private var cloudInbox: [InboxEntry] = []
     @State private var deleting: InboxEntry?
     @State private var deletingFile: LibraryLooseFile?
@@ -506,9 +508,38 @@ struct LibraryView: View {
         .frame(minHeight: 64).contentShape(Rectangle())
     }
 
+    private func pasteToInbox(_ providers: [NSItemProvider]) {
+        perform {
+            pasting = true
+            defer { pasting = false }
+            var root: URL?
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["FOLIO_UI_TEST_LIBRARY"] != nil {
+                root = library.storage.appendingPathComponent("FixtureInbox")
+            }
+            #endif
+            let account = root == nil ? ShareInbox.destination : nil
+            try await library.paste(providers, into: ShareInbox(root: root), account: account)
+            inboxQuery = ""
+            inboxPasteRevision = UUID()
+            await refreshInbox()
+        }
+    }
+
     private var inboxList: some View {
         let items = inboxItems
         return List {
+            // Keep the system paste control outside the navigation bar's visual effects.
+            HStack {
+                PasteButton(supportedContentTypes: ClipboardDocument.types, payloadAction: pasteToInbox)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityLabel("Paste to Inbox")
+                    .accessibilityIdentifier("paste-to-inbox")
+                    .disabled(library.busy)
+                if pasting { ProgressView().accessibilityLabel("Pasting to Inbox") }
+            }
+            .listRowBackground(FolioPalette.paper)
+            .listRowSeparator(.hidden)
             if let syncError {
                 Text(syncError).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
                     .listRowBackground(FolioPalette.paper)
@@ -517,7 +548,7 @@ struct LibraryView: View {
                 FolioEmptyState(
                     inboxQuery.isEmpty ? "Inbox Is Empty" : "No Matching Files",
                     systemImage: inboxQuery.isEmpty ? "tray" : "magnifyingglass",
-                    description: "Choose Folio in the share sheet to save files, text, or web links."
+                    description: "Paste files, images, text, or web links here, or choose Folio in the share sheet."
                 )
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -531,6 +562,7 @@ struct LibraryView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(FolioPalette.paper)
+        .id(inboxPasteRevision)
         .searchable(text: $inboxQuery, prompt: "Search Inbox")
         .refreshable { await cloud.refresh(); await refreshInbox() }
         .alert("Delete \(deleting?.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in

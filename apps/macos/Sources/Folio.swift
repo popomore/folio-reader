@@ -53,6 +53,9 @@ struct Folio: App {
             CommandGroup(replacing: .newItem) {
                 Button("Open…") { model.choose() }.keyboardShortcut("o").disabled(!workspaceFocused)
                 Button("Add Folders…") { model.choose(foldersOnly: true) }.disabled(!workspaceFocused)
+                Button("Paste to Inbox") { model.pasteToInbox() }
+                    .keyboardShortcut("v", modifiers: [.command, .option])
+                    .disabled(!workspaceFocused || model.pastingToInbox)
                 if workspaceFocused {
                     Button("Close Tab", action: model.closeActive)
                         .keyboardShortcut("w").disabled(model.active == nil && !model.showingGit)
