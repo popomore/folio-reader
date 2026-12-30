@@ -4,6 +4,7 @@ import SwiftUI
 struct FolderSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
+    let scrollProxy: ScrollViewProxy
     @State private var keyboardFocus = false
     @State private var cursor: FileLocation?
 
@@ -22,28 +23,26 @@ struct FolderSidebar: View {
 
     var body: some View {
         let visibleRows = rows
-        ScrollViewReader { proxy in
-            LazyVStack(alignment: .leading, spacing: 1) {
-                ForEach(visibleRows) { item in rowView(item).id(item.id) }
-            }
-            .background {
-                FolderKeyTarget(request: model.folderTreeFocus, focused: $keyboardFocus) {
-                    handleKey($0, rows: visibleRows)
-                }
-                .frame(width: 0, height: 0)
-            }
-            .onChange(of: model.active?.location, initial: true) { _, location in
-                if let location { cursor = location; proxy.scrollTo(location) }
-            }
-            .onChange(of: model.folderTreeFocus, initial: true) { _, request in
-                guard request != nil else { return }
-                cursor = visibleRows.first { $0.id == model.active?.location }?.id ?? visibleRows.first?.id
-            }
-            .onChange(of: cursor) { _, row in
-                if let row, keyboardFocus { proxy.scrollTo(row) }
-            }
-            .accessibilityLabel("Folder Tree")
+        LazyVStack(alignment: .leading, spacing: 1) {
+            ForEach(visibleRows) { item in rowView(item).id(item.id) }
         }
+        .background {
+            FolderKeyTarget(request: model.folderTreeFocus, focused: $keyboardFocus) {
+                handleKey($0, rows: visibleRows)
+            }
+            .frame(width: 0, height: 0)
+        }
+        .onChange(of: model.active?.location, initial: true) { _, location in
+            if let location { cursor = location; scrollProxy.scrollTo(location) }
+        }
+        .onChange(of: model.folderTreeFocus, initial: true) { _, request in
+            guard request != nil else { return }
+            cursor = visibleRows.first { $0.id == model.active?.location }?.id ?? visibleRows.first?.id
+        }
+        .onChange(of: cursor) { _, row in
+            if let row, keyboardFocus { scrollProxy.scrollTo(row) }
+        }
+        .accessibilityLabel("Folder Tree")
     }
 
     @ViewBuilder

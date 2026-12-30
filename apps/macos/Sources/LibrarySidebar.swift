@@ -155,8 +155,9 @@ struct LibrarySidebar: View {
             .padding(.top, 10)
             .padding(.bottom, 12)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
                     inboxCard
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -197,7 +198,7 @@ struct LibrarySidebar: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                         } else {
-                            FolderSidebar(model: model, width: width)
+                            FolderSidebar(model: model, width: width, scrollProxy: scrollProxy)
                         }
                     }
 
@@ -207,6 +208,7 @@ struct LibrarySidebar: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
+                }
             }
         }
     }
