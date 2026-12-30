@@ -5,6 +5,7 @@ Usage: folio [--app APP] [--reuse] [open] [--] [PATH ...]
        folio [--app APP] [--reuse] preview [--] [FILE]
        folio supports [--] FILE
        folio [--app APP] install
+       folio [--app APP] install-clipper
        folio [--app APP] --version
        folio --help
 
@@ -12,6 +13,8 @@ Usage: folio [--app APP] [--reuse] [open] [--] [PATH ...]
   preview   Open a file in the preview window. Omit FILE to choose one in Folio.
   supports  Print the recognized type for a file, or exit 1 if unsupported.
   install   Install or repair the Folio link in ~/.local/bin.
+  install-clipper
+            Connect the Chrome extension to this app's local Inbox.
   --app     Use a specific Folio .app bundle. Overrides FOLIO_APP.
   --reuse   Use a running Folio process if available.
   -n, --new-instance
@@ -32,6 +35,7 @@ private struct Failure: Error {
 
 private enum Command: String {
     case open, preview, supports, install
+    case installClipper = "install-clipper"
     case version = "--version"
 }
 
@@ -174,10 +178,12 @@ private func run() async throws {
         }
         guard kind != .other else { throw Failure("Unsupported file type: \(path)") }
         print(kind.rawValue)
-    case .version, .install:
+    case .version, .install, .installClipper:
         guard arguments.isEmpty else { throw Failure("This command takes no paths.", status: 2) }
         let app = try findApp(explicitApp)
-        if command == .version { print(app.version) } else { try install(app) }
+        if command == .version { print(app.version) }
+        else if command == .installClipper { try installClipper(app.url) }
+        else { try install(app) }
     case .open:
         let paths = arguments.isEmpty ? ["."] : Array(arguments)
         let targets = try paths.map { path in
