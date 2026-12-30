@@ -5,7 +5,9 @@ enum InstanceMode {
     static let isSeparate = CommandLine.arguments.contains("--folio-new-instance")
 }
 
+#if !FOLIO_TESTFLIGHT
 @main
+#endif
 struct Folio: App {
     @NSApplicationDelegateAdaptor(FolioDelegate.self) private var delegate
     @StateObject private var model = ReaderModel()

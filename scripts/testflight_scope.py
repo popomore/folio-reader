@@ -23,7 +23,7 @@ def relevant(path):
 def macos_relevant(path):
     if path.endswith((".md", ".mdx")):
         return False
-    return path.startswith(("apps/macos/Sources/", "apps/macos/Resources/", "apps/macos/Themes/",
+    return path.startswith(("apps/macos/Sources/", "apps/macos/Resources/", "apps/macos/Themes/", "apps/macos/CLI/",
                             "apps/macos/QuickLook/", "apps/shared/", "crates/", "renderer/")) or path in {
         "apps/macos/Archive.h", "apps/macos/Bridge.h", "apps/macos/icon.swift", "apps/macos/Info.plist",
         "apps/macos/iCloud.entitlements", "apps/macos/TestFlight.entitlements",

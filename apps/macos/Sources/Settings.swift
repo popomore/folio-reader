@@ -48,7 +48,7 @@ struct Appearance: Equatable {
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
-    enum Page: Hashable { case appearance, iCloud, quickLook, updates }
+    enum Page: Hashable { case appearance, iCloud, quickLook, commandLine, updates }
 
     @Published var page: Page = .appearance
     var openSettings: OpenSettingsAction?
@@ -94,6 +94,8 @@ struct ReaderSettings: View {
                 .tabItem { Label("iCloud", systemImage: "icloud") }.tag(SettingsNavigation.Page.iCloud)
             QuickLookSettings(isSelected: navigation.page == .quickLook)
                 .tabItem { Label("Quick Look", systemImage: "eye") }.tag(SettingsNavigation.Page.quickLook)
+            CommandLineSettings()
+                .tabItem { Label("Command Line", systemImage: "terminal") }.tag(SettingsNavigation.Page.commandLine)
             UpdateSettings(updates: updates)
                 .tabItem { Label("Updates", systemImage: "arrow.clockwise") }.tag(SettingsNavigation.Page.updates)
         }
@@ -181,6 +183,58 @@ struct ReaderSettings: View {
     }
 }
 
+
+private struct CommandLineSettings: View {
+    @State private var installed: URL?
+    @State private var installing = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section("Folio Command Line Tool") {
+                #if FOLIO_TESTFLIGHT
+                Text("Choose a folder on your PATH, such as ~/.local/bin, to install or repair the folio command.")
+                #else
+                Text("Install or repair the link at ~/.local/bin/folio to open files and folders from Terminal.")
+                #endif
+                Button("Install Command Line Tool", action: install)
+                    .disabled(installing)
+                if let error {
+                    Text(error).foregroundStyle(.red)
+                } else if let installed {
+                    Label("Installed at \(installed.path)", systemImage: "checkmark.circle")
+                    Text("Run folio -v in Terminal to check the version. If the command is missing, add the installation folder to your PATH.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func install() {
+        #if FOLIO_TESTFLIGHT
+        guard let directory = chooseCommandDirectory() else { return }
+        #else
+        let directory = folioCommandDirectory
+        #endif
+        installing = true
+        error = nil
+        let app = Bundle.main.bundleURL
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try installFolioCommand(in: app, directory: directory) }
+            }.value
+            switch result {
+            case .success(let link):
+                installed = link
+            case .failure(let failure):
+                installed = nil
+                error = failure.localizedDescription
+            }
+            installing = false
+        }
+    }
+}
 
 private struct UpdateSettings: View {
     @ObservedObject var updates: FolioUpdates

@@ -5,7 +5,7 @@ Usage: folio [--app APP] [--reuse] [open] [--] [PATH ...]
        folio [--app APP] [--reuse] preview [--] [FILE]
        folio supports [--] FILE
        folio [--app APP] install
-       folio [--app APP] --version
+       folio [--app APP] -v, --version
        folio --help
 
   open      Open files or folders in the workspace. Defaults to the current directory.
@@ -39,13 +39,17 @@ private struct BundleInfo {
     let url: URL
     let scheme: String
     let version: String
+    let isTestFlight: Bool
 
     init?(_ url: URL) {
         guard let bundle = Bundle(url: url),
               let scheme = bundle.object(forInfoDictionaryKey: "FolioPreviewScheme") as? String,
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-              FileManager.default.isExecutableFile(atPath: url.appending(path: "Contents/MacOS/Folio").path),
-              FileManager.default.isExecutableFile(atPath: url.appending(path: "Contents/Helpers/folio").path) else { return nil }
+              FileManager.default.isExecutableFile(atPath: url.appending(path: "Contents/MacOS/Folio").path) else { return nil }
+        isTestFlight = bundle.bundleIdentifier == "org.popomore.folio.ios.dev" && scheme == "folio-reader-testflight"
+        guard isTestFlight || FileManager.default.isExecutableFile(atPath: url.appending(path: "Contents/Helpers/folio").path) else {
+            return nil
+        }
         self.url = url
         self.scheme = scheme
         self.version = version
@@ -54,7 +58,11 @@ private struct BundleInfo {
 
 private func resolvePath(_ path: String) -> URL {
     let expanded = (path as NSString).expandingTildeInPath
+    #if FOLIO_TESTFLIGHT
+    let directory = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+    #else
     let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    #endif
     return URL(fileURLWithPath: expanded, relativeTo: directory).standardizedFileURL
 }
 
@@ -62,15 +70,19 @@ private func resolvePath(_ path: String) -> URL {
 private func findApp(_ explicit: String?) throws -> BundleInfo {
     if let location = explicit ?? ProcessInfo.processInfo.environment["FOLIO_APP"] {
         guard let app = BundleInfo(resolvePath(location)) else {
-            throw Failure("No compatible Folio app at \(location). Choose a bundle that includes the folio command.")
+            throw Failure("No compatible Folio app at \(location).")
         }
         return app
     }
 
+    #if FOLIO_TESTFLIGHT
+    if let app = BundleInfo(Bundle.main.bundleURL) { return app }
+    #endif
     let executable = resolvePath(CommandLine.arguments[0]).resolvingSymlinksInPath()
     let enclosing = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     if let app = BundleInfo(enclosing) { return app }
-    for identifier in ["org.popomore.folio", "org.popomore.folio.preview"] {
+    if let installed = BundleInfo(URL(fileURLWithPath: "/Applications/Folio.app")) { return installed }
+    for identifier in ["org.popomore.folio", "org.popomore.folio.ios.dev", "org.popomore.folio.preview"] {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
            let app = BundleInfo(url) { return app }
     }
@@ -80,16 +92,21 @@ private func findApp(_ explicit: String?) throws -> BundleInfo {
 @MainActor
 private func openInFolio(_ app: BundleInfo, targets: [URL], newInstance: Bool) async throws {
     if targets.allSatisfy(\.isFileURL) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         var arguments = ["-a", app.url.path]
         if newInstance { arguments.append("-n") }
         arguments += ["--"] + targets.map(\.path)
         if newInstance { arguments += ["--args", "--folio-new-instance"] }
+        #if FOLIO_TESTFLIGHT
+        // The launcher forwards these arguments without shell evaluation or word splitting.
+        FileHandle.standardOutput.write(Data((["open"] + arguments).joined(separator: "\0").utf8))
+        #else
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         process.arguments = arguments
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw Failure("macOS could not open the target in Folio.") }
+        #endif
         return
     }
 
@@ -112,16 +129,13 @@ private func openInFolio(_ app: BundleInfo, targets: [URL], newInstance: Bool) a
     }
 }
 
-private func install(_ app: BundleInfo) throws {
-    let tool = app.url.appending(path: "Contents/Helpers/folio")
-    let directory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/bin", directoryHint: .isDirectory)
-    let link = try installFolioCommand(tool, in: directory)
-    print(link.path)
-}
-
 @MainActor
 private func run() async throws {
+    #if FOLIO_TESTFLIGHT
+    var arguments = ArraySlice(CommandLine.arguments.dropFirst(3))
+    #else
     var arguments = ArraySlice(CommandLine.arguments.dropFirst())
+    #endif
     var explicitApp: String?
     var command: Command?
     var instanceOverride: Bool?
@@ -141,6 +155,9 @@ private func run() async throws {
             arguments.removeFirst()
         case "--reuse":
             instanceOverride = false
+            arguments.removeFirst()
+        case "-v" where command == nil:
+            command = .version
             arguments.removeFirst()
         default:
             guard command == nil, let selected = Command(rawValue: argument) else { break options }
@@ -177,16 +194,35 @@ private func run() async throws {
     case .version, .install:
         guard arguments.isEmpty else { throw Failure("This command takes no paths.", status: 2) }
         let app = try findApp(explicitApp)
-        if command == .version { print(app.version) } else { try install(app) }
+        if command == .version {
+            print(app.version)
+            return
+        }
+        #if FOLIO_TESTFLIGHT
+        guard let directory = chooseCommandDirectory() else { throw Failure("Installation cancelled.") }
+        print(try installFolioCommand(in: app.url, directory: directory).path)
+        #else
+        if app.isTestFlight && !FileManager.default.isExecutableFile(atPath: app.url.appending(path: "Contents/Resources/folio").path) {
+            let executable = resolvePath(CommandLine.arguments[0]).resolvingSymlinksInPath()
+            print(try installFolioCommand(executable, in: folioCommandDirectory).path)
+        } else {
+            print(try installFolioCommand(in: app.url).path)
+        }
+        #endif
     case .open:
         let paths = arguments.isEmpty ? ["."] : Array(arguments)
         let targets = try paths.map { path in
+            #if FOLIO_TESTFLIGHT
+            guard !path.isEmpty else { throw Failure("Choose a local file or folder.") }
+            return resolvePath(path)
+            #else
             let file = resolvePath(path).resolvingSymlinksInPath()
             guard !path.isEmpty, let properties = try? file.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey]),
                   properties.isRegularFile == true || properties.isDirectory == true else {
                 throw Failure("Choose an accessible local file or folder: \(path)")
             }
             return file
+            #endif
         }
         try await openInFolio(findApp(explicitApp), targets: targets, newInstance: newInstance)
     case .preview:
@@ -196,10 +232,14 @@ private func run() async throws {
         url.scheme = app.scheme
         url.host = "preview"
         if let path = arguments.first {
+            #if FOLIO_TESTFLIGHT
+            let file = resolvePath(path)
+            #else
             let file = resolvePath(path).resolvingSymlinksInPath()
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                 throw Failure("Choose an accessible local file to preview: \(path)")
             }
+            #endif
             url.queryItems = [URLQueryItem(name: "path", value: file.path)]
         }
         guard let target = url.url else { throw Failure("Could not encode the preview URL.") }
@@ -207,10 +247,25 @@ private func run() async throws {
     }
 }
 
-do {
-    try await run()
-} catch {
-    let failure = error as? Failure
-    FileHandle.standardError.write(Data("folio: \(failure?.message ?? error.localizedDescription)\n".utf8))
-    exit(failure?.status ?? 1)
+@main
+struct FolioCommandLine {
+    @MainActor
+    static func main() async {
+        #if FOLIO_TESTFLIGHT
+        if CommandLine.arguments.dropFirst().first != "--folio-cli" {
+            Folio.main()
+            return
+        }
+        guard CommandLine.arguments.count >= 3, CommandLine.arguments[2].hasPrefix("/") else {
+            exit(2)
+        }
+        #endif
+        do {
+            try await run()
+        } catch {
+            let failure = error as? Failure
+            FileHandle.standardError.write(Data("folio: \(failure?.message ?? error.localizedDescription)\n".utf8))
+            exit(failure?.status ?? 1)
+        }
+    }
 }

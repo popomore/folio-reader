@@ -161,6 +161,9 @@ jobs:
           from testflight_macos import check_app
           check_app(Path(".build/testflight/Folio.app"), "1.0.0", "1")
           PY
+          testflight_cli="$PWD/.build/testflight/Folio.app/Contents/Resources/folio"
+          test "$("$testflight_cli" -v)" = "1.0.0"
+          test "$("$testflight_cli" supports README.md)" = markdown
           rustup show active-toolchain
           app="$(scripts/build-macos)"
           info="$app/Contents/Info.plist"
@@ -200,6 +203,8 @@ jobs:
           cli="$app/Contents/Helpers/folio"
           "$cli" --help
           test "$("$cli" --version)" = "$(plutil -extract CFBundleShortVersionString raw "$info")"
+          test "$("$cli" -v)" = "$("$cli" --version)"
+          test "$("$cli" --app "$PWD/.build/testflight/Folio.app" -v)" = "1.0.0"
           test "$("$cli" supports -- "-Notes Pack.ZIP")" = archive
           test "$("$cli" supports "activity.vl.json")" = vega
           test "$("$cli" supports "README")" = text

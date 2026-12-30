@@ -50,8 +50,11 @@ scripts/check-quicklook "$PWD/.build/testflight/Folio.app"
 scripts/check-macos-testflight-access
 ```
 
-This ad hoc app has no distribution credentials. TestFlight handles updates,
-so the sandboxed build omits Sparkle and the command-line helper. Use **Add
+This ad hoc app has no distribution credentials. TestFlight handles updates.
+The sandboxed app handles command-line requests in its main executable.
+**Settings → Command Line** installs a link to the launcher in `Contents/Resources/folio`
+after the user selects a directory. Check `folio -v` and open a fixture from
+Terminal. Quick Preview may request access to a file selected by path. Use **Add
 Folders** to grant access to relative assets. To save a standalone document,
 Folio may ask for its folder so it can replace the original atomically.
 Verify that cancel keeps the draft and approving saves the edit. Use a separate

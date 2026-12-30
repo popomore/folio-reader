@@ -70,7 +70,9 @@ esac
 bundle="$build/$name.app"
 if [[ "$mode" == testflight ]]; then
   swift_flags=(-D FOLIO_TESTFLIGHT)
+  command_sources=(apps/macos/CLI/*.swift)
 else
+  command_sources=(apps/macos/CLI/Installation.swift)
   sparkle="$(scripts/prepare-sparkle)"
   swift_flags=(-F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
 fi
@@ -154,7 +156,7 @@ xcrun swift apps/macos/icon.swift "$stage/app.iconset"
 iconutil -c icns "$stage/app.iconset" -o "$staged/Contents/Resources/Folio.icns"
 xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
   -import-objc-header apps/macos/Bridge.h "${swift_flags[@]}" \
-  apps/macos/Sources/*.swift apps/shared/*.swift "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
+  apps/macos/Sources/*.swift apps/shared/*.swift "${command_sources[@]}" "$CARGO_TARGET_DIR/$target/release/libfolio_bridge.a" \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$staged/Contents/MacOS/Folio"
 xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
@@ -167,6 +169,7 @@ xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-erro
   -o "$quicklook/Contents/MacOS/FolioQuickLook"
 if [[ "$mode" == testflight ]]; then
   app_entitlements=apps/macos/TestFlight.entitlements
+  install -m 755 apps/macos/CLI/folio.zsh "$staged/Contents/Resources/folio"
 else
   xcrun swiftc -swift-version 6 -target "$arch-apple-macosx14.0" -warnings-as-errors -O \
     -Xlinker -dead_strip -import-objc-header apps/macos/Bridge.h \

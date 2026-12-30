@@ -32,7 +32,13 @@ def check_info(path, bundle, version, build):
             raise ValueError(f"Invalid {key} for {bundle}")
     if (any(k.startswith("SU") for k in info) or (contents / "Frameworks/Sparkle.framework").exists()
             or (contents / "Helpers/folio").exists()):
-        raise ValueError("TestFlight cannot include the direct distribution updater or CLI")
+        raise ValueError("TestFlight cannot include the direct distribution updater or native helper")
+    if bundle == BUNDLE:
+        launcher = contents / "Resources/folio"
+        if not launcher.is_file() or launcher.is_symlink() or not os.access(launcher, os.X_OK):
+            raise ValueError("Missing executable Folio command launcher")
+        if launcher.read_bytes() != Path("apps/macos/CLI/folio.zsh").read_bytes():
+            raise ValueError("Unexpected Folio command launcher")
 
 
 def sandbox(bundle):
