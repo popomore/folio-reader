@@ -25,7 +25,9 @@ if [[ ! -f "$output/NeuTTS.framework/NeuTTS" || ! -f "$output/NeuTTSVoices/voice
   tar -xzf "$stage/source.tar.gz" -C "$stage" --strip-components 1
   (
     cd "$stage"
-    env -i PATH="$PATH" HOME="$HOME" DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}" \
+    # Prefer /usr/bin/cc so ICU's host tools get the macOS SDK even when
+    # Xcode puts its unwrapped toolchain binaries first in PATH.
+    env -i PATH="/usr/bin:$PATH" HOME="$HOME" DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}" \
       NEUTTS_TELEMETRY_DEFAULT=-1 NEUTTS_TELEMETRY_URL='' \
       runtime/scripts/build_apple.sh --slices "$slice"
   ) >&2
