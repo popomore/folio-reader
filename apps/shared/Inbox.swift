@@ -85,18 +85,31 @@ enum InboxIO {
         return saved
     }
 
-    private static let markdownCopyExtensions: Set<String> = ["md", "markdown", "mdown", "mkd"]
+    private static let markdownExtensions: Set<String> = ["md", "markdown", "mdown", "mkd"]
 
-    static func assetsDirectory(for file: URL, allowAllMarkdownExtensions: Bool = false) -> URL? {
-        let ext = file.pathExtension.lowercased()
-        guard allowAllMarkdownExtensions ? markdownCopyExtensions.contains(ext) : ext == "md" else { return nil }
+    static func assetsDirectory(for file: URL) -> URL? {
+        guard markdownExtensions.contains(file.pathExtension.lowercased()) else { return nil }
         let stem = file.deletingPathExtension().lastPathComponent
         guard !stem.isEmpty else { return nil }
         return file.deletingLastPathComponent().appendingPathComponent("\(stem).assets", isDirectory: true)
     }
 
-    private static func existingAssetsDirectory(for file: URL, in root: URL?, allowAllMarkdownExtensions: Bool = false) throws -> URL? {
-        guard let candidate = assetsDirectory(for: file, allowAllMarkdownExtensions: allowAllMarkdownExtensions),
+    private static func hasSameStemMarkdownSibling(for file: URL) -> Bool {
+        let directory = file.deletingLastPathComponent()
+        let stem = file.deletingPathExtension().lastPathComponent
+        let fileName = file.lastPathComponent
+        guard !stem.isEmpty,
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return false }
+        return entries.contains { name in
+            guard name != fileName else { return false }
+            let candidate = URL(fileURLWithPath: name)
+            return markdownExtensions.contains(candidate.pathExtension.lowercased())
+                && candidate.deletingPathExtension().lastPathComponent.compare(stem, options: [.caseInsensitive]) == .orderedSame
+        }
+    }
+
+    private static func existingAssetsDirectory(for file: URL, in root: URL?) throws -> URL? {
+        guard let candidate = assetsDirectory(for: file),
               FileManager.default.fileExists(atPath: candidate.path) else { return nil }
         let values = try candidate.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink != true else { return nil }
@@ -137,11 +150,13 @@ enum InboxIO {
                     }
                     let sourceRoot = entry.account != nil ? connection?.inbox : nil
                     // A paste authorizes copying only the files supplied by the pasteboard.
-                    // Widen Markdown extension matching only on copy so move/delete cannot claim another same-stem file's assets.
-                    let sourceAssets = try includeAssets ? existingAssetsDirectory(for: source, in: sourceRoot, allowAllMarkdownExtensions: copy) : nil
+                    // If another same-stem Markdown sibling shares the .assets directory, keep the source assets intact
+                    // on delete (and copy rather than move them on relocation) so the sibling does not lose its images.
+                    let sharedAssetsWithSibling = !copy && hasSameStemMarkdownSibling(for: source)
+                    let sourceAssets = try includeAssets ? existingAssetsDirectory(for: source, in: sourceRoot) : nil
                     guard let target else {
                         guard !copy else { throw CloudFailure.unsafe }
-                        if let sourceAssets {
+                        if let sourceAssets, !sharedAssetsWithSibling {
                             let stagedAssets = sourceAssets.deletingLastPathComponent()
                                 .appendingPathComponent(".\(sourceAssets.lastPathComponent).deleting-\(UUID().uuidString)", isDirectory: true)
                             try manager.moveItem(at: sourceAssets, to: stagedAssets)
@@ -168,13 +183,13 @@ enum InboxIO {
                     var url = original
                     var suffix = 2
                     while manager.fileExists(atPath: url.path)
-                            || (sourceAssets != nil && assetsDirectory(for: url, allowAllMarkdownExtensions: copy).map { manager.fileExists(atPath: $0.path) } == true) {
+                            || (sourceAssets != nil && assetsDirectory(for: url).map { manager.fileExists(atPath: $0.path) } == true) {
                         let ext = original.pathExtension
                         let name = original.deletingPathExtension().lastPathComponent + " (\(suffix))"
                         url = target.appendingPathComponent(ext.isEmpty ? name : name + "." + ext)
                         suffix += 1
                     }
-                    let destAssets = sourceAssets != nil ? assetsDirectory(for: url, allowAllMarkdownExtensions: copy) : nil
+                    let destAssets = sourceAssets != nil ? assetsDirectory(for: url) : nil
                     let rewrittenData: Data?
                     if let sourceAssets, let destAssets,
                        sourceAssets.lastPathComponent != destAssets.lastPathComponent {
@@ -216,8 +231,12 @@ enum InboxIO {
                         }
                     } else {
                         if let sourceAssets, let destAssets {
-                            try manager.moveItem(at: sourceAssets, to: destAssets)
-                            coordinator.item(at: sourceAssets, didMoveTo: destAssets)
+                            if sharedAssetsWithSibling {
+                                try manager.copyItem(at: sourceAssets, to: destAssets)
+                            } else {
+                                try manager.moveItem(at: sourceAssets, to: destAssets)
+                                coordinator.item(at: sourceAssets, didMoveTo: destAssets)
+                            }
                         }
                         do {
                             try manager.moveItem(at: source, to: url)
@@ -230,10 +249,13 @@ enum InboxIO {
                                 try? manager.moveItem(at: url, to: source)
                                 coordinator.item(at: url, didMoveTo: source)
                             }
-                            if let sourceAssets, let destAssets,
-                               manager.fileExists(atPath: destAssets.path), !manager.fileExists(atPath: sourceAssets.path) {
-                                try? manager.moveItem(at: destAssets, to: sourceAssets)
-                                coordinator.item(at: destAssets, didMoveTo: sourceAssets)
+                            if let sourceAssets, let destAssets {
+                                if sharedAssetsWithSibling {
+                                    try? manager.removeItem(at: destAssets)
+                                } else if manager.fileExists(atPath: destAssets.path), !manager.fileExists(atPath: sourceAssets.path) {
+                                    try? manager.moveItem(at: destAssets, to: sourceAssets)
+                                    coordinator.item(at: destAssets, didMoveTo: sourceAssets)
+                                }
                             }
                             throw error
                         }

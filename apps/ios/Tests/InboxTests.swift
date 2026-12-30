@@ -158,7 +158,7 @@ final class InboxTests: XCTestCase {
         XCTAssertTrue(secondText.contains("[angle]: <Spec (2).assets/diagram.png>"), secondText)
         XCTAssertEqual(try Data(contentsOf: connection.inbox.appendingPathComponent("Spec (2).assets/diagram.png")), png)
 
-        // Alternate Markdown extensions include companion assets on copy without claiming a sibling .md file's assets on delete.
+        // Alternate Markdown extensions include companion assets on copy and subsequent Move to Folder when sole owner.
         let markdownSource = project.appendingPathComponent("Guide.markdown")
         try FileManager.default.createDirectory(at: project.appendingPathComponent("Guide.assets"), withIntermediateDirectories: true)
         try png.write(to: project.appendingPathComponent("Guide.assets/photo.png"))
@@ -167,9 +167,18 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(copiedMarkdown.lastPathComponent, "Guide.markdown")
         XCTAssertEqual(try Data(contentsOf: connection.inbox.appendingPathComponent("Guide.assets/photo.png")), png)
 
-        // Deleting Guide.markdown from Inbox must not delete Guide.assets if a same-stem .md owns it.
+        try await cloud.refreshFolders(creating: "Guides")
+        let guidesFolder = try XCTUnwrap(cloud.sharedFolders.first(where: { $0.lastPathComponent == "Guides" }))
+        let movedMarkdownURL = try await InboxIO.transfer(InboxEntry(copiedMarkdown, account: connection.account), to: guidesFolder, connection: connection)
+        let movedMarkdown = try XCTUnwrap(movedMarkdownURL)
+        XCTAssertEqual(movedMarkdown.lastPathComponent, "Guide.markdown")
+        XCTAssertEqual(try Data(contentsOf: guidesFolder.appendingPathComponent("Guide.assets/photo.png")), png)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: connection.inbox.appendingPathComponent("Guide.assets").path))
+
+        // Deleting Guide.markdown from Inbox must not delete Guide.assets if a same-stem .md sibling shares it.
+        let secondCopy = try await InboxIO.sendToCloudInbox(markdownSource, connection: connection)
         try Data("# Sibling\n".utf8).write(to: connection.inbox.appendingPathComponent("Guide.md"))
-        _ = try await InboxIO.transfer(InboxEntry(copiedMarkdown, account: connection.account), to: nil, connection: connection)
+        _ = try await InboxIO.transfer(InboxEntry(secondCopy, account: connection.account), to: nil, connection: connection)
         XCTAssertTrue(FileManager.default.fileExists(atPath: connection.inbox.appendingPathComponent("Guide.assets/photo.png").path))
     }
 }
