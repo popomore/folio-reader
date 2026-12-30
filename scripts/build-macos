@@ -84,7 +84,7 @@ quicklook="$staged/Contents/PlugIns/FolioQuickLook.appex"
 mkdir -p "$staged/Contents/"{MacOS,Resources,Frameworks,Helpers} "$stage/app.iconset"
 mkdir -p "$quicklook/Contents/"{MacOS,Resources}
 
-rustup run "$rust_version" cargo build --locked --release --target "$target" -p folio-bridge >&2
+rustup run --install "$rust_version" cargo build --locked --release --target "$target" -p folio-bridge >&2
 npm ci --prefix renderer --ignore-scripts --no-audit --no-fund >&2
 npm run --prefix renderer build -- "$staged/Contents/Resources" >&2
 ditto apps/macos/Resources "$staged/Contents/Resources"

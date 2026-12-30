@@ -153,8 +153,15 @@ jobs:
       - name: Build and verify macOS
         run: &verify-macos |
           xcodebuild -version
-          rustup show active-toolchain
           node --version
+          # Exercise the same first Rust invocation as a fresh TestFlight runner.
+          FOLIO_VERSION=1.0.0 FOLIO_BUILD=1 scripts/build-macos testflight
+          PYTHONPATH=scripts python3 - <<'PY'
+          from pathlib import Path
+          from testflight_macos import check_app
+          check_app(Path(".build/testflight/Folio.app"), "1.0.0", "1")
+          PY
+          rustup show active-toolchain
           app="$(scripts/build-macos)"
           info="$app/Contents/Info.plist"
           preview="$app/Contents/PlugIns/FolioQuickLook.appex/Contents/Info.plist"
@@ -229,12 +236,6 @@ jobs:
           npm run check --prefix renderer
           npm test --prefix renderer
           scripts/check-consumer
-          FOLIO_VERSION=1.0.0 FOLIO_BUILD=1 scripts/build-macos testflight
-          PYTHONPATH=scripts python3 - <<'PY'
-          from pathlib import Path
-          from testflight_macos import check_app
-          check_app(Path(".build/testflight/Folio.app"), "1.0.0", "1")
-          PY
   ios:
     name: ${{ needs.changes.outputs.combined-apple == 'true' && 'macOS + iOS' || 'iOS' }}
     needs: changes
