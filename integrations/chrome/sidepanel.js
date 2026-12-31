@@ -44,7 +44,9 @@ const statusText = document.querySelector("#sp-status");
 const openSavedBtn = document.querySelector("#sp-open-saved");
 
 let page = null;
+let loadGeneration = 0;
 let cachedMarkdown = "";
+let cachedMarkdownPageKey = "";
 let settings;
 let destinations = [{ id: "local", label: "Inbox · On This Mac", kind: "inbox" }];
 let activeTab = "page";
@@ -204,9 +206,12 @@ async function refreshClips() {
 }
 
 async function loadPage() {
+  const generation = ++loadGeneration;
   setStatus("info", "");
   cachedMarkdown = "";
+  cachedMarkdownPageKey = "";
   const inspected = await inspectActiveTab();
+  if (generation !== loadGeneration) return;
   if (inspected.restricted) {
     page = null;
     spBody.hidden = true;
@@ -214,27 +219,32 @@ async function loadPage() {
     spRestricted.hidden = false;
     return;
   }
-  spRestricted.hidden = false;
   spRestricted.hidden = true;
   spBody.hidden = false;
   spFoot.hidden = activeTab === "clips";
 
-  page = inspected.page;
-  titleInput.value = page.title.trim() || new URL(page.url).hostname;
-  hostEl.textContent = new URL(page.url).hostname;
+  const loadedPage = inspected.page;
+  const loadedPageKey = `${loadedPage.tabId}:${loadedPage.url}`;
+  page = loadedPage;
+  titleInput.value = loadedPage.title.trim() || new URL(loadedPage.url).hostname;
+  hostEl.textContent = new URL(loadedPage.url).hostname;
 
   allMedia = [
-    ...(page.image || []).map((m) => ({ ...m, kind: "image" })),
-    ...(page.video || []).map((m) => ({ ...m, kind: "video" })),
+    ...(loadedPage.image || []).map((m) => ({ ...m, kind: "image" })),
+    ...(loadedPage.video || []).map((m) => ({ ...m, kind: "video" })),
   ];
   renderMediaGrid();
   updateSaveButton("idle");
 
   mdPreview.textContent = "Extracting clean Markdown preview…";
   try {
-    cachedMarkdown = await extractArticleMarkdown(page);
+    const extracted = await extractArticleMarkdown(loadedPage);
+    if (generation !== loadGeneration) return;
+    cachedMarkdown = extracted;
+    cachedMarkdownPageKey = loadedPageKey;
     mdPreview.textContent = cachedMarkdown.slice(0, 2400) || "(Empty article body)";
   } catch (error) {
+    if (generation !== loadGeneration) return;
     mdPreview.textContent = error.message;
   }
 }
@@ -303,6 +313,8 @@ saveBtn.addEventListener("click", async () => {
   if (saving || !page) return;
   // Snapshot page, selection, and choices before any async work so tab switches or panel refreshes cannot mutate the batch.
   const snapshotPage = { ...page };
+  const snapshotPageKey = `${snapshotPage.tabId}:${snapshotPage.url}`;
+  const snapshotMarkdown = (cachedMarkdown && cachedMarkdownPageKey === snapshotPageKey) ? cachedMarkdown : "";
   const snapshotTab = activeTab;
   const snapshotFormat = activeFormat;
   const snapshotPdfLayout = pdfLayout;
@@ -378,9 +390,7 @@ saveBtn.addEventListener("click", async () => {
       if (!reply?.ok) throw new Error(reply?.error || "Could not save PDF.");
       setStatus("ok", "Saved " + reply.filename, { filename: reply.filename, destination: destId });
     } else {
-      const body = (page?.url === snapshotPage.url && cachedMarkdown)
-        ? cachedMarkdown
-        : (await extractArticleMarkdown(snapshotPage));
+      const body = snapshotMarkdown || (await extractArticleMarkdown(snapshotPage));
       const markdown = "# " + name.replace(/[\\`*_[<>\]]/g, "\\$&") + "\n\n" + body + "\n";
       const payload = { title: name, markdown, source: snapshotPage.url };
       if (snapshotOfflineAssets === false) payload.offlineAssets = false;

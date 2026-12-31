@@ -11,21 +11,34 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function captureVisibleTabThrottled(windowId) {
+async function assertTabActive(tabId, windowId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || !tab.active || tab.windowId !== windowId) {
+    throw new Error("Long screenshot canceled because the source tab is no longer active.");
+  }
+}
+
+function captureVisibleTabThrottled(windowId, tabId) {
   const run = async () => {
     const waitMs = Math.max(0, MIN_CAPTURE_INTERVAL_MS - (Date.now() - lastCaptureStartMs));
     if (waitMs > 0) await sleep(waitMs);
+    await assertTabActive(tabId, windowId);
     lastCaptureStartMs = Date.now();
+    let dataUrl;
     try {
-      return await chrome.tabs.captureVisibleTab(windowId, { format: "png" });
+      dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: "png" });
     } catch (error) {
       if (String(error?.message || error).includes("MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND")) {
         await sleep(650);
+        await assertTabActive(tabId, windowId);
         lastCaptureStartMs = Date.now();
-        return chrome.tabs.captureVisibleTab(windowId, { format: "png" });
+        dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: "png" });
+      } else {
+        throw error;
       }
-      throw error;
     }
+    await assertTabActive(tabId, windowId);
+    return dataUrl;
   };
   const next = captureChain.then(run, run);
   captureChain = next.catch(() => {});
@@ -125,6 +138,7 @@ export function mediaClip(kind, url, title, source, destination) {
 }
 
 export async function captureLongImage(tabId, windowId, format = "png") {
+  await assertTabActive(tabId, windowId);
   const [{ result: metrics }] = await chrome.scripting.executeScript({
     target: { tabId },
     func: () => ({
@@ -156,6 +170,7 @@ export async function captureLongImage(tabId, windowId, format = "png") {
 
   try {
     for (let i = 0; i < uniqueOffsets.length; i++) {
+      await assertTabActive(tabId, windowId);
       const y = uniqueOffsets[i];
       await chrome.scripting.executeScript({
         target: { tabId },
@@ -176,11 +191,14 @@ export async function captureLongImage(tabId, windowId, format = "png") {
         },
       });
       await sleep(140);
-      const dataUrl = await captureVisibleTabThrottled(windowId);
+      const dataUrl = await captureVisibleTabThrottled(windowId, tabId);
       const blob = await (await fetch(dataUrl)).blob();
       const bitmap = await createImageBitmap(blob);
       bitmaps.push({ y, bitmap });
     }
+  } catch (error) {
+    for (const { bitmap } of bitmaps) bitmap.close();
+    throw error;
   } finally {
     await chrome.scripting.executeScript({
       target: { tabId },

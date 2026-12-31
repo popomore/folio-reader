@@ -11,6 +11,14 @@ export const DEFAULT_SETTINGS = {
 
 const SETTINGS_KEY = "folioClipperSettings";
 const CLIPS_KEY = "folioClipperSessionClips";
+let settingsChain = Promise.resolve();
+let clipsChain = Promise.resolve();
+
+function serialize(chainGetter, chainSetter, task) {
+  const next = chainGetter().then(task, task);
+  chainSetter(next.catch(() => {}));
+  return next;
+}
 
 function storageArea() {
   return globalThis.chrome?.storage?.local;
@@ -27,14 +35,20 @@ export async function loadSettings() {
   }
 }
 
-export async function saveSettings(patch) {
-  const current = await loadSettings();
-  const next = { ...current, ...patch };
-  const area = storageArea();
-  if (area) {
-    await area.set({ [SETTINGS_KEY]: next }).catch(() => {});
-  }
-  return next;
+export function saveSettings(patch) {
+  return serialize(
+    () => settingsChain,
+    (next) => { settingsChain = next; },
+    async () => {
+      const current = await loadSettings();
+      const next = { ...current, ...patch };
+      const area = storageArea();
+      if (area) {
+        await area.set({ [SETTINGS_KEY]: next }).catch(() => {});
+      }
+      return next;
+    },
+  );
 }
 
 export async function loadSessionClips() {
@@ -48,14 +62,20 @@ export async function loadSessionClips() {
   }
 }
 
-export async function recordSessionClip(entry) {
-  const existing = await loadSessionClips();
-  const next = [{ ...entry, savedAt: Date.now() }, ...existing].slice(0, 20);
-  const area = storageArea();
-  if (area) {
-    await area.set({ [CLIPS_KEY]: next }).catch(() => {});
-  }
-  return next;
+export function recordSessionClip(entry) {
+  return serialize(
+    () => clipsChain,
+    (next) => { clipsChain = next; },
+    async () => {
+      const existing = await loadSessionClips();
+      const next = [{ ...entry, savedAt: Date.now() }, ...existing].slice(0, 20);
+      const area = storageArea();
+      if (area) {
+        await area.set({ [CLIPS_KEY]: next }).catch(() => {});
+      }
+      return next;
+    },
+  );
 }
 
 export function applyTheme(theme) {
