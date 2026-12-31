@@ -40,20 +40,35 @@ jobs:
           FOLIO_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, subprocess
+          import hashlib, json, os, re, subprocess
           tag = os.environ['FOLIO_TAG']
-          sha = subprocess.check_output(['git', 'rev-list', '-n', '1', f'refs/tags/{tag}'], text=True).strip()
+          manifest_path = '.release/units/folio.json'
+          if subprocess.check_output(['git', 'cat-file', '-t', f'refs/tags/{tag}'], text=True).strip() != 'tag':
+              raise SystemExit(f'Expected an annotated tag for {tag}')
+          sha = subprocess.check_output(['git', 'rev-parse', f'refs/tags/{tag}^{{commit}}'], text=True).strip()
+          if os.environ.get('GITHUB_EVENT_NAME') == 'push' and sha != os.environ.get('GITHUB_SHA'):
+              raise SystemExit(f'Tag {tag} does not match event commit SHA')
+          manifest_bytes = subprocess.check_output(['git', 'show', f'{sha}:{manifest_path}'])
+          manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+          unit = json.loads(manifest_bytes)
+          prefix = unit.get('tag_prefix', 'v')
+          m = re.fullmatch(rf'{re.escape(prefix)}(\d+\.\d+\.\d+-preview\.[1-9]\d*)', tag)
+          if not m or unit.get('prerelease') != 'preview':
+              raise SystemExit(f'Invalid folio preview semantic tag: {tag}')
+          expected_version = m.group(1)
+          branch = unit.get('branch') or 'main'
+          subprocess.check_call(['git', 'merge-base', '--is-ancestor', sha, f'refs/remotes/origin/{branch}'])
           body = subprocess.check_output(['git', 'for-each-ref', '--format=%(contents)', f'refs/tags/{tag}'], text=True).strip()
           plan = json.loads(body)
-          manifest_bytes = subprocess.check_output(['git', 'show', f'{sha}:.release/units/folio.json'])
-          manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
-          if (plan.get('kind') != 'semantic-release' or plan.get('unit') != 'folio'
-              or plan.get('tag') != tag or plan.get('source_sha') != sha
-              or plan.get('manifest_sha') != manifest_sha
-              or plan.get('channel') not in ('preview', 'prerelease')):
+          if (plan.get('kind') != 'semantic-release' or plan.get('unit') != unit['unit']
+              or plan.get('repository') != os.environ['GITHUB_REPOSITORY']
+              or plan.get('tag') != tag or plan.get('version') != expected_version
+              or plan.get('channel') != 'prerelease' or plan.get('source_sha') != sha
+              or plan.get('manifest_sha') != manifest_sha or plan.get('manifest_path') != manifest_path
+              or plan.get('type') not in (None, unit.get('type'))):
               raise SystemExit(f'Invalid folio preview release tag annotation for {tag}')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-              out.write(f"tag={tag}\nsource-sha={sha}\nversion={plan['version']}\nchannel={plan['channel']}\n")
+              out.write(f"tag={tag}\nsource-sha={sha}\nversion={expected_version}\nchannel=prerelease\n")
           PY
       - id: source
         if: ${{ !contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.') }}
