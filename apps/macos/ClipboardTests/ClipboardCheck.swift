@@ -82,6 +82,17 @@ struct ClipboardCheck {
         guard let tab = model.active, tab.canEdit else { throw CoreError(message: "Cannot open the draft fixture.") }
         tab.setMode(.source)
         tab.draft = "Unsaved"
+        try Data().write(to: root.appendingPathComponent("Background.md"))
+        model.open(FileLocation(root: root, path: "Background.md"), editOnOpen: true)
+        guard let background = model.active else { throw CoreError(message: "Missing new tab.") }
+        model.activate(tab, in: .left)
+        for _ in 0..<500 where background.loading { try await Task.sleep(for: .milliseconds(10)) }
+        let backgroundView = SourceTextView(frame: .zero)
+        background.sourceView = backgroundView
+        try require(model.active === tab && tab.dirty && background.mode == .source &&
+                    backgroundView.shouldFocusOnAttach?() == false, "Background load lost source mode or stole focus.")
+        model.close(background, in: .left)
+
         let text = "# 记录\n\nFirst paragraph.\n"
         let rich = item(text)
         rich.setString("<p>Different text</p>", forType: .html)

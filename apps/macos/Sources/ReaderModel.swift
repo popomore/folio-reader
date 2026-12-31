@@ -455,7 +455,6 @@ final class ReaderModel: ObservableObject {
     var active: ReaderTab? { groups[focusedPane]?.active }
 
     func setMode(_ mode: ReaderMode, for tab: ReaderTab) {
-        guard active === tab else { return }
         tab.setMode(mode) { [weak self, weak tab] in
             guard let tab else { return false }
             return self?.active === tab && tab.mode == mode && !tab.defaultSourceMode
