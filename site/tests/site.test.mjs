@@ -252,7 +252,7 @@ for (const [locale, format, file, path, alternatePath, language] of formatPages)
 
 test("crawl resources include all localized production pages without trailing slashes", async () => {
   const sitemap = await read("sitemap.xml");
-  assert.equal((await read("_redirects")).trim(), "/zh/ /zh 301");
+  const redirects = (await read("_redirects")).trim().split(/\r?\n/).sort();
   const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
   assert.deepEqual(locations, [
     origin + "/",
@@ -262,6 +262,17 @@ test("crawl resources include all localized production pages without trailing sl
     origin + "/pdf",
     origin + "/zh/pdf",
   ]);
+  assert.deepEqual(
+    redirects,
+    locations
+      .slice(1)
+      .map((url) => {
+        const { pathname } = new URL(url);
+        return `${pathname}/ ${pathname} 301`;
+      })
+      .sort(),
+    "every non-root sitemap page needs a permanent redirect that removes the trailing slash",
+  );
   assert.ok(locations.every((url) => url === origin + "/" || !url.endsWith("/")));
   assert.equal((sitemap.match(/hreflang="zh-CN"/g) ?? []).length, 6);
   assert.match(await read("robots.txt"), /User-agent: \*\s+Allow: \//);
