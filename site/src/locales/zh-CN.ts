@@ -25,7 +25,14 @@ export const messages = {
     formatsTitle: "能打开哪些文件？",
     formatsNote: "Mac 预览版支持这些格式。图片、音频和视频的兼容性取决于 macOS 的解码支持。",
     formatsList: [
-      { icon: "document", name: "文档", formats: "Markdown、PDF、静态 HTML、RTF" },
+      {
+        icon: "document",
+        name: "Markdown",
+        formats: ".md、.markdown、.mdown、.mkd",
+        href: "/zh/markdown",
+      },
+      { icon: "document", name: "PDF", formats: ".pdf", href: "/zh/pdf" },
+      { icon: "document", name: "其他文档", formats: "静态 HTML、RTF" },
       { icon: "code", name: "代码与文本", formats: "UTF-8 文本与源码文件" },
       { icon: "table", name: "表格", formats: "CSV、TSV" },
       { icon: "diagram", name: "图表", formats: "Mermaid、Vega-Lite" },
@@ -94,5 +101,130 @@ export const messages = {
     title: "未找到页面",
     description: "未找到页面，请返回首页。",
     home: "中文首页",
+  },
+  formatGuides: {
+    markdown: {
+      slug: "markdown",
+      title: "Mac Markdown 阅读器｜Folio",
+      description:
+        "在 Mac 上阅读、编辑和对照本地 Markdown。Folio 支持大纲、分栏、Finder 快速查看，也能用命令打开智能体生成的报告。",
+      eyebrow: "Mac Markdown 阅读器",
+      headline: "把 Markdown 放回项目里读。",
+      intro:
+        "直接打开文件或项目文件夹，一边参考、一边修改；无需移动文件，即可在排版阅读与源码之间切换。",
+      benefitsTitle: "实用的 Markdown 工作区",
+      benefits: [
+        {
+          title: "排版阅读",
+          body: "以安静的文档视图阅读标题、列表、表格、链接、代码块和本地图片。",
+        },
+        { title: "大纲与分栏", body: "按标题跳转长文，也能把两个项目文件并排打开。" },
+        { title: "原地编辑", body: "切换到源码或源码与实时预览，做完小修改后直接保存回原文件。" },
+        {
+          title: "快速查看与命令行",
+          body: "从 Finder、终端、Raycast 或智能体预览 Markdown，不必再启动另一套编辑流程。",
+        },
+      ],
+      workflowTitle: "打开 Markdown 文件",
+      workflow: [
+        {
+          title: "打开项目",
+          body: "按 ⌘O 选择 Markdown 文件或文件夹。Folio 原地读取，不需要导入。",
+        },
+        { title: "选择视图", body: "点击文件类型，在阅读、源码、源码与实时预览之间切换。" },
+        {
+          title: "随处预览",
+          body: "运行 folio preview Report.md 打开浮窗；也可在 Finder 选中文件后按空格键。",
+        },
+      ],
+      detailsTitle: "Markdown 支持范围",
+      details: [
+        { term: "文件扩展名", description: ".md、.markdown、.mdown、.mkd" },
+        { term: "编辑", description: "Mac 版可以编辑并保存 UTF-8 Markdown。" },
+        { term: "本地内容", description: "相对链接和图片从已打开的项目文件夹解析。" },
+        {
+          term: "Finder 预览",
+          description: "在「系统设置 → 通用 → 登录项与扩展 → 快速查看」中启用 Folio。",
+        },
+      ],
+      faqTitle: "Markdown 常见问题",
+      faq: [
+        {
+          question: "Folio 能替代代码编辑器吗？",
+          answer:
+            "Folio 适合阅读和小幅修改。重构、自动格式化和跨项目代码修改仍建议使用代码编辑器。",
+        },
+        {
+          question: "可以对照两个 Markdown 文件吗？",
+          answer: "可以。打开分栏后，在两边分别选择文件；左右两侧的标签页彼此独立。",
+        },
+        {
+          question: "智能体能用 Folio 打开报告吗？",
+          answer:
+            "可以。安装随应用提供的 folio 命令或智能体技能，即可把保存好的 Markdown 报告打开为浮窗或工作区。",
+        },
+      ],
+      relatedLabel: "也支持",
+      relatedTitle: "用 Folio 打开 PDF",
+    },
+    pdf: {
+      slug: "pdf",
+      title: "支持分栏的 Mac PDF 阅读器｜Folio",
+      description:
+        "在 Mac 上把本地 PDF 与 Markdown、代码或笔记并排打开。Folio 用文件夹组织项目，支持分栏、标签页、命令预览和分享。",
+      eyebrow: "Mac PDF 阅读器",
+      headline: "让 PDF 留在工作现场。",
+      intro:
+        "从项目文件夹直接打开本地 PDF，把它放在笔记或代码旁边，在相关文件之间切换，无需复制导入。",
+      benefitsTitle: "在项目中阅读 PDF",
+      benefits: [
+        {
+          title: "原生 PDF 视图",
+          body: "在 Folio 工作区或浮动预览中，用系统 PDF 渲染器阅读本地文档。",
+        },
+        { title: "分栏与标签页", body: "把 PDF 资料放在 Markdown、源码、表格或另一份文档旁边。" },
+        {
+          title: "保留文件夹上下文",
+          body: "在同一工作区浏览附近的项目文件，不必把副本导入独立资料库。",
+        },
+        { title: "打开与分享", body: "从终端启动 PDF、复制文件路径，或使用 macOS 分享菜单。" },
+      ],
+      workflowTitle: "打开 PDF 文件",
+      workflow: [
+        {
+          title: "打开文件或文件夹",
+          body: "按 ⌘O 选择 PDF，或打开它所在的项目文件夹，继续浏览相关文件。",
+        },
+        { title: "安排工作区", body: "打开分栏，一边选择 PDF，另一边放笔记、代码或数据。" },
+        {
+          title: "使用浮动预览",
+          body: "运行 folio preview Reference.pdf，把文档放在其他应用旁边，同时保留原工作区。",
+        },
+      ],
+      detailsTitle: "PDF 支持范围",
+      details: [
+        { term: "文件扩展名", description: ".pdf" },
+        { term: "渲染", description: "Mac 版使用系统原生 PDF 渲染器。" },
+        { term: "编辑", description: "Folio 中的 PDF 为只读格式。" },
+        { term: "存储", description: "文件保留在原本的本地文件夹中，无需导入。" },
+      ],
+      faqTitle: "PDF 常见问题",
+      faq: [
+        {
+          question: "Folio 能编辑或批注 PDF 吗？",
+          answer: "不能。Folio 中的 PDF 为只读。批注、填写表单或调整页面请使用专用 PDF 编辑器。",
+        },
+        {
+          question: "可以一边看 PDF 一边写 Markdown 吗？",
+          answer: "可以。PDF 放一栏，Markdown 放另一栏；两侧都能独立使用标签页。",
+        },
+        {
+          question: "Folio 会上传 PDF 吗？",
+          answer: "不会。Folio 原地打开本地文件，只有当你主动选择分享操作时才会发送文件。",
+        },
+      ],
+      relatedLabel: "也支持",
+      relatedTitle: "用 Folio 阅读和编辑 Markdown",
+    },
   },
 };
