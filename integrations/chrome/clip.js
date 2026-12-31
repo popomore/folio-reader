@@ -2,6 +2,35 @@ const HOST_NAME = "org.popomore.folio.clipper";
 const MESSAGE_LIMIT = 4 * 1024 * 1024;
 const DIRECT_BINARY_LIMIT = 2_000_000;
 const CHUNK_BYTES = 1_500_000;
+// Chrome enforces MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND (2/sec); serialize & space calls safely.
+const MIN_CAPTURE_INTERVAL_MS = 580;
+let captureChain = Promise.resolve();
+let lastCaptureStartMs = 0;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function captureVisibleTabThrottled(windowId) {
+  const run = async () => {
+    const waitMs = Math.max(0, MIN_CAPTURE_INTERVAL_MS - (Date.now() - lastCaptureStartMs));
+    if (waitMs > 0) await sleep(waitMs);
+    lastCaptureStartMs = Date.now();
+    try {
+      return await chrome.tabs.captureVisibleTab(windowId, { format: "png" });
+    } catch (error) {
+      if (String(error?.message || error).includes("MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND")) {
+        await sleep(650);
+        lastCaptureStartMs = Date.now();
+        return chrome.tabs.captureVisibleTab(windowId, { format: "png" });
+      }
+      throw error;
+    }
+  };
+  const next = captureChain.then(run, run);
+  captureChain = next.catch(() => {});
+  return next;
+}
 
 function bytesToBase64(bytes) {
   let binary = "";
@@ -146,8 +175,8 @@ export async function captureLongImage(tabId, windowId, format = "png") {
           }
         },
       });
-      await new Promise((resolve) => setTimeout(resolve, 140));
-      const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: "png" });
+      await sleep(140);
+      const dataUrl = await captureVisibleTabThrottled(windowId);
       const blob = await (await fetch(dataUrl)).blob();
       const bitmap = await createImageBitmap(blob);
       bitmaps.push({ y, bitmap });

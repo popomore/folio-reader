@@ -301,30 +301,42 @@ openSavedBtn.addEventListener("click", async () => {
 
 saveBtn.addEventListener("click", async () => {
   if (saving || !page) return;
+  // Snapshot page, selection, and choices before any async work so tab switches or panel refreshes cannot mutate the batch.
+  const snapshotPage = { ...page };
+  const snapshotTab = activeTab;
+  const snapshotFormat = activeFormat;
+  const snapshotPdfLayout = pdfLayout;
+  const snapshotLongFormat = longFormat;
+  const snapshotOfflineAssets = settings.offlineAssets;
+  const snapshotMediaItems = [...selectedMedia]
+    .map((idx) => allMedia[idx])
+    .filter(Boolean)
+    .map((item) => ({ ...item }));
+
+  if (snapshotTab === "media" && !snapshotMediaItems.length) return;
+
   saving = true;
   updateSaveButton("saving");
   const destId = destSelect.value;
   const destLabel = destSelect.selectedOptions[0]?.textContent || "Inbox";
-  const name = titleInput.value.trim() || new URL(page.url).hostname;
+  const name = titleInput.value.trim() || new URL(snapshotPage.url).hostname;
 
   try {
-    if (activeTab === "media") {
-      const indices = [...selectedMedia];
+    if (snapshotTab === "media") {
       let savedCount = 0;
       let lastFile = null;
-      for (const idx of indices) {
-        const item = allMedia[idx];
+      for (const item of snapshotMediaItems) {
         const mTitle = mediaTitle(item.url, item.label || name);
         const reply = await runtimeSend({
           type: "clip:run",
           job: {
-            tabId: page.tabId,
-            windowId: page.windowId,
+            tabId: snapshotPage.tabId,
+            windowId: snapshotPage.windowId,
             kind: item.kind,
             title: mTitle,
             destination: destId,
             destLabel,
-            payload: mediaClip(item.kind, item.url, mTitle, page.url, destId),
+            payload: mediaClip(item.kind, item.url, mTitle, snapshotPage.url, destId),
           },
         });
         if (!reply?.ok) throw new Error(reply?.error || "Could not save media.");
@@ -332,33 +344,33 @@ saveBtn.addEventListener("click", async () => {
         lastFile = { filename: reply.filename, destination: destId };
       }
       setStatus("ok", `Saved ${savedCount} media file${savedCount > 1 ? "s" : ""}`, lastFile);
-    } else if (activeFormat === "longshot") {
+    } else if (snapshotFormat === "longshot") {
       const reply = await runtimeSend({
         type: "clip:run",
         job: {
-          tabId: page.tabId,
-          windowId: page.windowId,
+          tabId: snapshotPage.tabId,
+          windowId: snapshotPage.windowId,
           kind: "longshot",
           title: name,
-          format: longFormat,
+          format: snapshotLongFormat,
           destination: destId,
           destLabel,
         },
       });
       if (!reply?.ok) throw new Error(reply?.error || "Could not capture long screenshot.");
       setStatus("ok", "Saved " + reply.filename, { filename: reply.filename, destination: destId });
-    } else if (activeFormat === "pdf") {
-      const html = await extractPrintableHtml(page);
+    } else if (snapshotFormat === "pdf") {
+      const html = await extractPrintableHtml(snapshotPage);
       const reply = await runtimeSend({
         type: "clip:run",
         job: {
-          tabId: page.tabId,
-          windowId: page.windowId,
+          tabId: snapshotPage.tabId,
+          windowId: snapshotPage.windowId,
           kind: "pdf",
           title: name,
           html,
-          layout: pdfLayout,
-          source: page.url,
+          layout: snapshotPdfLayout,
+          source: snapshotPage.url,
           destination: destId,
           destLabel,
         },
@@ -366,16 +378,18 @@ saveBtn.addEventListener("click", async () => {
       if (!reply?.ok) throw new Error(reply?.error || "Could not save PDF.");
       setStatus("ok", "Saved " + reply.filename, { filename: reply.filename, destination: destId });
     } else {
-      const body = cachedMarkdown || (await extractArticleMarkdown(page));
+      const body = (page?.url === snapshotPage.url && cachedMarkdown)
+        ? cachedMarkdown
+        : (await extractArticleMarkdown(snapshotPage));
       const markdown = "# " + name.replace(/[\\`*_[<>\]]/g, "\\$&") + "\n\n" + body + "\n";
-      const payload = { title: name, markdown, source: page.url };
-      if (settings.offlineAssets === false) payload.offlineAssets = false;
+      const payload = { title: name, markdown, source: snapshotPage.url };
+      if (snapshotOfflineAssets === false) payload.offlineAssets = false;
       if (destId !== "local") payload.destination = destId;
       const reply = await runtimeSend({
         type: "clip:run",
         job: {
-          tabId: page.tabId,
-          windowId: page.windowId,
+          tabId: snapshotPage.tabId,
+          windowId: snapshotPage.windowId,
           kind: "article",
           title: name,
           destination: destId,

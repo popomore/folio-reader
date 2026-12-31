@@ -85,27 +85,38 @@ enum ClipperValidation {
 
 @MainActor
 enum ClipperStorage {
-    static func iCloudInboxDirectory() -> URL? {
-        let candidate = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Mobile Documents/iCloud~org~popomore~folio/Documents/Inbox", isDirectory: true)
-        guard let values = try? candidate.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-              values.isDirectory == true, values.isSymbolicLink != true else {
+    static func iCloudInboxDirectory(for bundle: Bundle) -> URL? {
+        guard let environment = bundle.object(forInfoDictionaryKey: "FolioCloudEnvironment") as? String,
+              ["Development", "Production"].contains(environment) else {
             return nil
         }
-        return candidate
+        let container = (bundle.object(forInfoDictionaryKey: "FolioCloudContainer") as? String)
+            .flatMap { $0.isEmpty ? nil : $0 } ?? "iCloud.org.popomore.folio"
+        let folderName = container.replacingOccurrences(of: ".", with: "~")
+        let base = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents", isDirectory: true)
+        var current = base
+        for component in [folderName, "Documents", "Inbox", environment] {
+            current.appendPathComponent(component, isDirectory: true)
+            guard let values = try? current.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink != true else {
+                return nil
+            }
+        }
+        return current
     }
 
-    static func availableDestinations(identifier: String) -> [ClipperDestination] {
+    static func availableDestinations(for bundle: Bundle) -> [ClipperDestination] {
         var list = [ClipperDestination(id: "local", label: "Inbox · On This Mac", kind: "inbox")]
-        if iCloudInboxDirectory() != nil {
+        if iCloudInboxDirectory(for: bundle) != nil {
             list.append(ClipperDestination(id: "icloud", label: "iCloud Inbox", kind: "icloud"))
         }
         return list
     }
 
-    static func targetDirectory(for destination: String?, identifier: String) throws -> (id: String, url: URL) {
+    static func targetDirectory(for destination: String?, bundle: Bundle, identifier: String) throws -> (id: String, url: URL) {
         if destination == "icloud" {
-            guard let cloud = iCloudInboxDirectory() else {
+            guard let cloud = iCloudInboxDirectory(for: bundle) else {
                 throw CocoaError(.fileNoSuchFile)
             }
             return ("icloud", cloud)
@@ -287,7 +298,8 @@ enum ClipperHost {
         let request = try JSONDecoder().decode(BrowserClipRequest.self, from: read(Int(size)))
         let app = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard let identifier = Bundle(url: app)?.bundleIdentifier,
+        guard let bundle = Bundle(url: app),
+              let identifier = bundle.bundleIdentifier,
               ["org.popomore.folio", "org.popomore.folio.preview", "org.popomore.folio.update-qa"].contains(identifier) else {
             throw CocoaError(.fileNoSuchFile)
         }
@@ -295,22 +307,22 @@ enum ClipperHost {
         switch request.action {
         case "ping":
             return ClipperReply(ok: true, bundle: identifier,
-                                destinations: ClipperStorage.availableDestinations(identifier: identifier))
+                                destinations: ClipperStorage.availableDestinations(for: bundle))
         case "open":
-            let target = try ClipperStorage.targetDirectory(for: request.destination, identifier: identifier)
+            let target = try ClipperStorage.targetDirectory(for: request.destination, bundle: bundle, identifier: identifier)
             let name = request.filename ?? ""
             try ClipperStorage.openClip(filename: name, in: target.url, appURL: app)
             return ClipperReply(ok: true, filename: name, destination: target.id)
         case "stage":
-            let target = try ClipperStorage.targetDirectory(for: request.destination, identifier: identifier)
+            let target = try ClipperStorage.targetDirectory(for: request.destination, bundle: bundle, identifier: identifier)
             try ClipperStorage.stageChunk(request, in: target.url)
             return ClipperReply(ok: true)
         case "commit":
-            let target = try ClipperStorage.targetDirectory(for: request.destination, identifier: identifier)
+            let target = try ClipperStorage.targetDirectory(for: request.destination, bundle: bundle, identifier: identifier)
             let name = try ClipperStorage.commitUpload(request, in: target.url)
             return ClipperReply(filename: name, destination: request.destination != nil ? target.id : nil)
         case nil, "clip":
-            let target = try ClipperStorage.targetDirectory(for: request.destination, identifier: identifier)
+            let target = try ClipperStorage.targetDirectory(for: request.destination, bundle: bundle, identifier: identifier)
             let name = try await ClipperStorage.saveClip(request, in: target.url)
             return ClipperReply(filename: name, destination: request.destination != nil ? target.id : nil)
         default:

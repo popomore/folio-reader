@@ -91,9 +91,11 @@ with tempfile.TemporaryDirectory() as home:
         data = json.dumps(payload, ensure_ascii=False).encode()
         return send(struct.pack("=I", len(data)) + data)
 
+    # Parent Documents/Inbox without FolioCloudEnvironment must not be advertised as an iCloud Inbox destination.
+    (Path(home) / "Library/Mobile Documents/iCloud~org~popomore~folio/Documents/Inbox").mkdir(parents=True)
     ping = raw_request({"action": "ping"})
     assert ping.get("ok") is True and ping.get("bundle") == bundle
-    assert any(d["id"] == "local" for d in ping.get("destinations", []))
+    assert [d["id"] for d in ping.get("destinations", [])] == ["local"]
 
     direct_png = raw_request({
         "title": "Long Capture",
@@ -111,12 +113,42 @@ with tempfile.TemporaryDirectory() as home:
     assert (inbox / "Chunked Shot.png").read_bytes() == image
     assert not list(inbox.glob(".clip-upload-*"))
 
+    tall_html = "<!doctype html><html><body><h1>Printed Report</h1>" + ("<p style='margin:32px 0'>Paragraph line for A4 pagination verification.</p>" * 40) + "</body></html>"
     pdf_reply = raw_request({
         "title": "Printed Report",
-        "pdf": {"html": "<!doctype html><html><body><h1>Printed Report</h1><p>Offline PDF body.</p></body></html>", "layout": "a4"},
+        "pdf": {"html": tall_html, "layout": "a4"},
     })
     assert pdf_reply == {"filename": "Printed Report.pdf"}
-    assert (inbox / "Printed Report.pdf").read_bytes().startswith(b"%PDF-")
+    pdf_path = inbox / "Printed Report.pdf"
+    assert pdf_path.read_bytes().startswith(b"%PDF-")
+
+    single_reply = raw_request({
+        "title": "Single Report",
+        "pdf": {"html": tall_html, "layout": "single"},
+    })
+    assert single_reply == {"filename": "Single Report.pdf"}
+    single_path = inbox / "Single Report.pdf"
+    assert single_path.read_bytes().startswith(b"%PDF-")
+
+    # Verify A4 produces multiple A4-sized pages while Single produces 1 continuous page.
+    pdf_check = subprocess.run(
+        [
+            "swift", "-e",
+            f"""import Foundation; import CoreGraphics
+            func inspect(_ p: String) -> (Int, Double, Double) {{
+                let doc = CGPDFDocument(URL(fileURLWithPath: p) as CFURL)!
+                let box = doc.page(at: 1)!.getBoxRect(.mediaBox)
+                return (doc.numberOfPages, Double(box.width), Double(box.height))
+            }}
+            let a4 = inspect({json.dumps(str(pdf_path))})
+            let single = inspect({json.dumps(str(single_path))})
+            assert(a4.0 >= 2 && abs(a4.1 - 595.2) < 2 && abs(a4.2 - 841.8) < 2, "Expected paginated A4, got \\(a4)")
+            assert(single.0 == 1 && single.2 > 1000, "Expected single continuous page, got \\(single)")
+            """,
+        ],
+        check=True,
+    )
+    assert pdf_check.returncode == 0
 
     assert "error" in raw_request({"action": "open", "filename": "../escape.md"})
     assert "error" in raw_request({"action": "open", "filename": "nonexistent.md"})

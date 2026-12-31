@@ -1,9 +1,14 @@
 import AppKit
+import CoreGraphics
 import Foundation
 @preconcurrency import WebKit
 
 @MainActor
 final class PDFRenderer: NSObject, WKNavigationDelegate {
+    private static let a4Width: CGFloat = 595.2
+    private static let a4Height: CGFloat = 841.8
+    private static let a4Margin: CGFloat = 36
+
     private var continuation: CheckedContinuation<Void, any Error>?
 
     static func render(html: String, baseURL: URL?, layout: String) async throws -> Data {
@@ -14,8 +19,9 @@ final class PDFRenderer: NSObject, WKNavigationDelegate {
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.websiteDataStore = .nonPersistent()
 
-        let pageWidth: CGFloat = layout == "a4" ? 595.2 : 840
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: pageWidth, height: 1120), configuration: config)
+        let isA4 = layout == "a4"
+        let contentWidth: CGFloat = isA4 ? (a4Width - 2 * a4Margin) : 840
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: contentWidth, height: 1120), configuration: config)
         let renderer = PDFRenderer()
         webView.navigationDelegate = renderer
 
@@ -26,12 +32,62 @@ final class PDFRenderer: NSObject, WKNavigationDelegate {
             }
         }
 
-        let pdfConfig = WKPDFConfiguration()
-        let data = try await webView.pdf(configuration: pdfConfig)
-        guard data.starts(with: Data("%PDF-".utf8)) else {
+        let rawPDF = try await webView.pdf(configuration: WKPDFConfiguration())
+        guard rawPDF.starts(with: Data("%PDF-".utf8)) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        return data
+        guard isA4 else {
+            return rawPDF
+        }
+        return try paginateToA4(rawPDF)
+    }
+
+    private static func paginateToA4(_ continuousPDF: Data) throws -> Data {
+        guard let provider = CGDataProvider(data: continuousPDF as CFData),
+              let sourceDocument = CGPDFDocument(provider),
+              let sourcePage = sourceDocument.page(at: 1) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let sourceBox = sourcePage.getBoxRect(.mediaBox)
+        let printableWidth = a4Width - 2 * a4Margin
+        let printableHeight = a4Height - 2 * a4Margin
+        guard sourceBox.width > 0, sourceBox.height > 0 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let scale = min(1, printableWidth / sourceBox.width)
+        let scaledHeight = sourceBox.height * scale
+        let pageCount = max(1, Int(ceil(scaledHeight / printableHeight)))
+
+        let output = NSMutableData()
+        var mediaBox = CGRect(x: 0, y: 0, width: a4Width, height: a4Height)
+        guard let consumer = CGDataConsumer(data: output as CFMutableData),
+              let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+
+        let clipRect = CGRect(x: a4Margin, y: a4Margin, width: printableWidth, height: printableHeight)
+        for index in 0..<pageCount {
+            context.beginPDFPage(nil)
+            context.saveGState()
+            context.clip(to: clipRect)
+            // PDF coordinates start at bottom-left; align top of page 0 to top of printable rect and step downward.
+            let sliceTopFromTop = CGFloat(index) * printableHeight
+            let translateY = a4Height - a4Margin - scaledHeight + sliceTopFromTop
+            context.translateBy(x: a4Margin - sourceBox.minX * scale, y: translateY - sourceBox.minY * scale)
+            context.scaleBy(x: scale, y: scale)
+            context.drawPDFPage(sourcePage)
+            context.restoreGState()
+            context.endPDFPage()
+        }
+        context.closePDF()
+
+        let result = output as Data
+        guard result.starts(with: Data("%PDF-".utf8)) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return result
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
