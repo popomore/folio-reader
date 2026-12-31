@@ -70,12 +70,18 @@ struct BrowserMedia: Decodable {
         case .video:
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
-            guard let header = try handle.read(upToCount: 12), header.count == 12,
-                  header[4..<8] == Data("ftyp".utf8) else {
+            guard let header = try handle.read(upToCount: 12), header.count == 12 else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            if header[8..<12] == Data("qt  ".utf8) { return "mov" }
-            return header[8..<12] == Data("M4V ".utf8) ? "m4v" : "mp4"
+            let atom = header[4..<8]
+            if atom == Data("ftyp".utf8) {
+                if header[8..<12] == Data("qt  ".utf8) { return "mov" }
+                return header[8..<12] == Data("M4V ".utf8) ? "m4v" : "mp4"
+            }
+            if atom == Data("moov".utf8) || atom == Data("mdat".utf8) || atom == Data("wide".utf8) || atom == Data("free".utf8) {
+                return "mov"
+            }
+            throw CocoaError(.fileReadCorruptFile)
         }
     }
 }

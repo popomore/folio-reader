@@ -95,9 +95,9 @@ const views = [
         <p>{copy.formatsNote}</p>
       </div>
       <dl class="fo-formats">
-        {copy.formatsList.map(({ icon, name, formats }) => (
+        {copy.formatsList.map(({ icon, name, formats, href }) => (
           <div>
-            <dt><Icon name={icon} size={20} />{name}</dt>
+            <dt><Icon name={icon} size={20} />{href ? <a href={href}>{name}</a> : name}</dt>
             <dd>{formats}</dd>
           </div>
         ))}

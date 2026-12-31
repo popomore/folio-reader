@@ -35,11 +35,41 @@ jobs:
           persist-credentials: false
       - id: preview_source
         if: contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.')
-        uses: popomore/github-actions/release-source@4ed0c8c92780e2b5d2a527e45677ee242aadd4dd # github-actions PR #24
-        with:
-          manifest: .release/units/folio.json
-          tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
-          dry-run: ${{ github.event_name != 'push' }}
+        name: Resolve annotated preview release tag
+        env:
+          FOLIO_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re, subprocess
+          tag = os.environ['FOLIO_TAG']
+          manifest_path = '.release/units/folio.json'
+          if subprocess.check_output(['git', 'cat-file', '-t', f'refs/tags/{tag}'], text=True).strip() != 'tag':
+              raise SystemExit(f'Expected an annotated tag for {tag}')
+          sha = subprocess.check_output(['git', 'rev-parse', f'refs/tags/{tag}^{{commit}}'], text=True).strip()
+          if os.environ.get('GITHUB_EVENT_NAME') == 'push' and sha != os.environ.get('GITHUB_SHA'):
+              raise SystemExit(f'Tag {tag} does not match event commit SHA')
+          manifest_bytes = subprocess.check_output(['git', 'show', f'{sha}:{manifest_path}'])
+          manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+          unit = json.loads(manifest_bytes)
+          prefix = unit.get('tag_prefix', 'v')
+          m = re.fullmatch(rf'{re.escape(prefix)}((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-preview\.[1-9][0-9]*)', tag)
+          if not m or unit.get('prerelease') != 'preview':
+              raise SystemExit(f'Invalid folio preview semantic tag: {tag}')
+          expected_version = m.group(1)
+          branch = unit.get('branch') or 'main'
+          subprocess.check_call(['git', 'merge-base', '--is-ancestor', sha, f'refs/remotes/origin/{branch}'])
+          body = subprocess.check_output(['git', 'for-each-ref', '--format=%(contents)', f'refs/tags/{tag}'], text=True).strip()
+          plan = json.loads(body)
+          if (plan.get('kind') != 'semantic-release' or plan.get('unit') != unit['unit']
+              or plan.get('repository') != os.environ['GITHUB_REPOSITORY']
+              or plan.get('tag') != tag or plan.get('version') != expected_version
+              or plan.get('channel') != 'prerelease' or plan.get('source_sha') != sha
+              or plan.get('manifest_sha') != manifest_sha or plan.get('manifest_path') != manifest_path
+              or plan.get('type') not in (None, unit.get('type'))):
+              raise SystemExit(f'Invalid folio preview release tag annotation for {tag}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"tag={tag}\nsource-sha={sha}\nversion={expected_version}\nchannel=prerelease\n")
+          PY
       - id: source
         if: ${{ !contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.') }}
         name: Validate the release tag and source
@@ -53,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$CHANNEL" in
-            prerelease|timestamp)
+            preview|prerelease|timestamp)
               echo "target=testflight" >> "$GITHUB_OUTPUT"
               echo "environment=folio-ios-preview" >> "$GITHUB_OUTPUT"
               ;;

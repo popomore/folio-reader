@@ -74,7 +74,8 @@ final class ReaderTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(share.frame.height, 44)
         XCTAssertFalse(app.buttons["Edit Document"].exists)
         app.buttons["Reading Appearance"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reading Appearance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["reset-appearance"].exists)
     }
 
     func testReadAloudMenu() {

@@ -1,99 +1,132 @@
-import { mediaClip, mediaTitle, saveClip } from "./clip.js";
+import { mediaClip, mediaTitle } from "./clip.js";
+import { applyTheme, loadSettings } from "./settings.js";
+import {
+  bindSettingsPanel,
+  destIconId,
+  extractArticleMarkdown,
+  extractPrintableHtml,
+  inspectActiveTab,
+  populateDestinations,
+  runtimeSend,
+  setIcon,
+} from "./ui-shared.js";
 
+const viewMain = document.querySelector("#view-main");
+const viewSettings = document.querySelector("#view-settings");
 const clipBody = document.querySelector("#clip-body");
 const restrictedBody = document.querySelector("#restricted-body");
 const restrictedMessage = document.querySelector("#restricted-message");
-const sourceRow = document.querySelector("#source-row");
-const sourceUrl = document.querySelector("#source-url");
+const modes = document.querySelector("#modes");
 const title = document.querySelector("#title");
-const titleCounter = document.querySelector("#title-counter");
-const modes = document.querySelector("fieldset");
-const modeBar = document.querySelector(".mode-bar");
-const modeCount = document.querySelector("#mode-count");
-const files = document.querySelector("#media-files");
+const sourceHost = document.querySelector("#source-host");
+const modeMetaIc = document.querySelector("#mode-meta-ic");
+const modeMetaText = document.querySelector("#mode-meta-text");
 const contextBox = document.querySelector("#context-box");
-const noteArticle = document.querySelector("#note-article");
 const previewSelection = document.querySelector("#preview-selection");
 const previewLink = document.querySelector("#preview-link");
 const mediaBlock = document.querySelector("#media-block");
 const mediaThumbImg = document.querySelector("#media-thumb-img");
-const mediaThumbImageIcon = document.querySelector("#media-thumb-image-icon");
-const mediaThumbVideoIcon = document.querySelector("#media-thumb-video-icon");
+const mediaThumbIc = document.querySelector("#media-thumb-ic");
 const mediaName = document.querySelector("#media-name");
 const mediaSub = document.querySelector("#media-sub");
+const files = document.querySelector("#media-files");
+const destination = document.querySelector("#destination");
+const destIcon = document.querySelector("#dest-icon");
 const save = document.querySelector("#save");
 const saveSpinner = document.querySelector("#save-spinner");
-const saveCheck = document.querySelector("#save-check");
+const saveIcon = document.querySelector("#save-icon");
 const saveLabel = document.querySelector("#save-label");
 const statusBanner = document.querySelector("#status-banner");
-const status = document.querySelector("#status");
+const statusText = document.querySelector("#status");
+const btnOpenSaved = document.querySelector("#btn-open-saved");
 const installChip = document.querySelector("#install-chip");
 const copyCmd = document.querySelector("#copy-cmd");
+const copyCmdIc = document.querySelector("#copy-cmd-ic");
 
-const limit = 4 * 1024 * 1024;
 let page;
-let pageTitle;
+let pageTitle = "";
+let pageMedia = [];
+let settings;
+let destinations = [{ id: "local", label: "Inbox · On This Mac", kind: "inbox" }];
 let saving = false;
 let thumbToken = 0;
+let lastSaved = null;
 
 function enable(enabled, saveEnabled = enabled) {
-  title.disabled = modes.disabled = files.disabled = !enabled;
+  title.disabled = modes.disabled = files.disabled = destination.disabled = !enabled;
   save.disabled = !saveEnabled;
 }
 
-function updateCounter() {
-  const length = title.value.length;
-  titleCounter.textContent = length > 180 ? `${length}/240` : "";
-}
-
-function setStatus(kind, message) {
-  status.textContent = message || "";
+function setStatus(kind, message, savedFile = null) {
+  statusText.textContent = message || "";
   statusBanner.hidden = !message;
   statusBanner.className = "status-banner " + kind;
   installChip.hidden = !(kind === "err" && message && message.includes("folio install-clipper"));
+  lastSaved = savedFile;
+  btnOpenSaved.hidden = !savedFile;
 }
 
-function setSaveState(state) {
+function currentMode() {
+  return modes.querySelector(":checked")?.value || "article";
+}
+
+function setSaveButton(state) {
+  const mode = currentMode();
   save.classList.toggle("is-saved", state === "saved");
   saveSpinner.hidden = state !== "saving";
-  saveCheck.hidden = state !== "saved";
-  saveLabel.textContent =
-    state === "saving" ? "Saving…" :
-    state === "saved" ? "Saved to Inbox" :
-    state === "retry" ? "Retry Save" :
-    "Save to Inbox";
+  saveIcon.hidden = state === "saving";
+  if (state === "saving") {
+    saveLabel.textContent =
+      mode === "pdf" ? "Rendering PDF…" :
+      mode === "longshot" ? "Capturing…" : "Saving…";
+    return;
+  }
+  if (state === "saved") {
+    setIcon(saveIcon, "i-check");
+    saveLabel.textContent = "Saved";
+    return;
+  }
+  if (state === "retry") {
+    setIcon(saveIcon, "i-retry");
+    saveLabel.textContent = "Retry Save";
+    return;
+  }
+  const destShort = destination.value === "icloud" ? "iCloud Inbox" : "Inbox";
+  if (mode === "pdf") {
+    setIcon(saveIcon, "i-pdf");
+    saveLabel.textContent = "Save PDF to " + destShort;
+  } else if (mode === "longshot") {
+    setIcon(saveIcon, "i-longshot");
+    saveLabel.textContent = "Save Long Image";
+  } else {
+    setIcon(saveIcon, destIconId(destination.value));
+    saveLabel.textContent = "Save to " + destShort;
+  }
 }
 
-function showRestricted(message) {
-  clipBody.hidden = true;
-  restrictedBody.hidden = false;
-  if (message) restrictedMessage.textContent = message;
-}
-
-function updateMediaPreview(kind, media) {
-  const selected = media[files.selectedIndex] || media[0];
+function updateMediaPreview() {
+  const selected = pageMedia[files.selectedIndex] || pageMedia[0];
   if (!selected) return;
-  const fallback = mediaTitle(selected.url, kind + " " + (files.selectedIndex + 1));
+  const fallback = mediaTitle(selected.url, selected.kind + " " + (files.selectedIndex + 1));
   mediaName.textContent = selected.label || fallback;
   mediaSub.textContent = selected.url.replace(/^https?:\/\//i, "");
   title.value = mediaTitle(selected.url, page.title);
-  updateCounter();
 
   mediaThumbImg.hidden = true;
-  mediaThumbImageIcon.hidden = kind !== "image";
-  mediaThumbVideoIcon.hidden = kind !== "video";
+  mediaThumbIc.hidden = false;
+  setIcon(mediaThumbIc, selected.kind === "video" ? "i-video" : "i-image");
 
   const token = ++thumbToken;
-  if (kind === "image" && /^https?:\/\//i.test(selected.url)) {
+  if (selected.kind === "image" && /^https?:\/\//i.test(selected.url)) {
     mediaThumbImg.onload = () => {
       if (token !== thumbToken) return;
-      mediaThumbImageIcon.hidden = true;
+      mediaThumbIc.hidden = true;
       mediaThumbImg.hidden = false;
     };
     mediaThumbImg.onerror = () => {
       if (token !== thumbToken) return;
       mediaThumbImg.hidden = true;
-      mediaThumbImageIcon.hidden = false;
+      mediaThumbIc.hidden = false;
     };
     mediaThumbImg.src = selected.url;
   } else {
@@ -102,51 +135,112 @@ function updateMediaPreview(kind, media) {
 }
 
 function showMode() {
-  const kind = modes.querySelector(":checked").value;
-  const media = kind === "image" || kind === "video" ? page[kind] : [];
-  files.replaceChildren(...media.map(({ url, label }, index) =>
-    new Option(`${index + 1}. ${label || mediaTitle(url, kind + " " + (index + 1))}`, url)));
-  files.hidden = media.length < 2;
+  if (!page) return;
+  const kind = currentMode();
+  const isMedia = kind === "media";
+  files.replaceChildren(...(isMedia ? pageMedia : []).map(({ url, label, kind: mKind }, index) =>
+    new Option(`${index + 1}. [${mKind === "video" ? "Video" : "Image"}] ${label || mediaTitle(url, mKind + " " + (index + 1))}`, url)));
+  files.hidden = !isMedia || pageMedia.length < 2;
 
-  contextBox.hidden = false;
-  noteArticle.hidden = kind !== "article";
+  const hasContext = kind === "selection" || kind === "link" || isMedia;
+  contextBox.hidden = !hasContext;
   previewSelection.hidden = kind !== "selection";
   previewLink.hidden = kind !== "link";
-  mediaBlock.hidden = !(kind === "image" || kind === "video");
-  modeCount.textContent = media.length ? `${media.length} ${kind}${media.length > 1 ? "s" : ""} found` : "";
+  mediaBlock.hidden = !isMedia;
 
-  if (kind === "image" || kind === "video") {
-    updateMediaPreview(kind, media);
-  } else {
+  if (kind === "article") {
     title.value = pageTitle;
-    updateCounter();
-    if (kind === "selection") {
-      previewSelection.textContent = page.selection;
-    } else if (kind === "link") {
-      previewLink.textContent = "Source: <" + page.url + ">";
-    }
+    setIcon(modeMetaIc, "i-assets");
+    modeMetaText.textContent = settings.offlineAssets !== false ? "Offline .assets" : "Markdown only";
+  } else if (kind === "pdf") {
+    title.value = pageTitle;
+    setIcon(modeMetaIc, "i-pdf");
+    modeMetaText.textContent = settings.pdfLayout === "single" ? "Vector PDF · Single" : "Vector PDF · A4";
+  } else if (kind === "longshot") {
+    title.value = pageTitle;
+    setIcon(modeMetaIc, "i-longshot");
+    modeMetaText.textContent = settings.longImageFormat === "webp" ? "Full-page WebP" : "Full-page PNG";
+  } else if (kind === "selection") {
+    title.value = pageTitle;
+    setIcon(modeMetaIc, "i-quote");
+    modeMetaText.textContent = "Selection";
+    previewSelection.textContent = page.selection;
+  } else if (kind === "link") {
+    title.value = pageTitle;
+    setIcon(modeMetaIc, "i-link");
+    modeMetaText.textContent = "Bookmark .md";
+    previewLink.textContent = "Source: <" + page.url + ">";
+  } else {
+    setIcon(modeMetaIc, "i-image");
+    modeMetaText.textContent = `${pageMedia.length} item${pageMedia.length > 1 ? "s" : ""}`;
+    updateMediaPreview();
   }
+  setSaveButton("idle");
 }
 
+function showRestricted(message) {
+  clipBody.hidden = true;
+  restrictedBody.hidden = false;
+  if (message) restrictedMessage.textContent = message;
+}
+
+const settingsController = bindSettingsPanel(viewSettings, {
+  onSettingsChange(next) {
+    settings = next;
+    populateDestinations(destination, destIcon, destinations, settings.destination);
+    showMode();
+  },
+  onHostChecked(reply) {
+    if (reply?.destinations?.length) {
+      destinations = reply.destinations;
+      populateDestinations(destination, destIcon, destinations, settings.destination);
+      settingsController.refreshControls(destinations);
+    }
+  },
+});
+
+document.querySelector("#btn-open-settings").addEventListener("click", () => {
+  viewMain.hidden = true;
+  viewSettings.hidden = false;
+  settingsController.refreshControls(destinations);
+  settingsController.probeHost();
+});
+
+document.querySelector("#btn-settings-back").addEventListener("click", () => {
+  viewSettings.hidden = true;
+  viewMain.hidden = false;
+});
+
+document.querySelector("#btn-open-sidepanel").addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.windowId && chrome.sidePanel?.open) {
+    await chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+    window.close();
+  }
+});
+
 modes.addEventListener("change", () => {
-  setSaveState("idle");
   save.disabled = false;
   setStatus("info", "");
   showMode();
 });
 
 files.addEventListener("change", () => {
-  const kind = modes.querySelector(":checked").value;
-  setSaveState("idle");
   save.disabled = false;
-  updateMediaPreview(kind, page[kind] || []);
+  setSaveButton("idle");
+  updateMediaPreview();
+});
+
+destination.addEventListener("change", () => {
+  setIcon(destIcon, destIconId(destination.value));
+  save.disabled = false;
+  setSaveButton("idle");
 });
 
 title.addEventListener("input", () => {
-  updateCounter();
   if (save.classList.contains("is-saved")) {
-    setSaveState("idle");
     save.disabled = false;
+    setSaveButton("idle");
   }
 });
 
@@ -159,90 +253,14 @@ title.addEventListener("keydown", (event) => {
 
 copyCmd.addEventListener("click", () => {
   navigator.clipboard?.writeText("folio install-clipper").catch(() => {});
-  copyCmd.textContent = "Copied";
-  setTimeout(() => { copyCmd.textContent = "Copy"; }, 1400);
+  setIcon(copyCmdIc, "i-check");
+  setTimeout(() => setIcon(copyCmdIc, "i-copy"), 1400);
 });
 
-async function capture() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.url || !/^https?:\/\//i.test(tab.url)) {
-    showRestricted("Open an HTTP or HTTPS web page to clip articles, selections, links, images, or videos to Folio Inbox.");
-    return;
-  }
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: () => {
-      function media(selector) {
-        const items = new Map();
-        for (const node of document.querySelectorAll(selector)) {
-          const url = node.currentSrc || node.src || node.querySelector("source")?.src;
-          if (!url || items.has(url)) continue;
-          items.set(url, { url, label: node.alt || node.title || "" });
-          if (items.size === 100) break;
-        }
-        return [...items.values()];
-      }
-      return {
-        url: location.href,
-        title: document.title,
-        selection: getSelection()?.toString().trim(),
-        image: media("img"),
-        video: media("video"),
-      };
-    },
-  });
-  page = { ...result, tabId: tab.id };
-  pageTitle = page.title.trim() || new URL(page.url).hostname;
-  sourceUrl.textContent = page.url.replace(/^https?:\/\//i, "");
-  sourceRow.title = page.url;
-  sourceRow.hidden = false;
-
-  for (const kind of ["selection", "image", "video"]) {
-    const option = modes.querySelector('[value="' + kind + '"]');
-    option.parentElement.hidden = !page[kind]?.length;
-    if (kind === "selection" && page.selection) option.checked = true;
-  }
-  const visibleModes = modeBar.querySelectorAll(".mode-option:not([hidden])").length;
-  modeBar.classList.toggle("compact", visibleModes >= 5);
-  showMode();
-
-  const badge = await chrome.action.getBadgeText({ tabId: tab.id });
-  const badgeTitle = badge ? await chrome.action.getTitle({ tabId: tab.id }) : "";
-  setStatus(badge === "!" ? "err" : badge === "✓" ? "ok" : "info", badgeTitle);
-  if (badge) {
-    await chrome.action.setBadgeText({ tabId: tab.id, text: "" });
-    await chrome.action.setTitle({ tabId: tab.id, title: "Clip to Folio" });
-  }
-  enable(true);
-}
-
-async function article() {
-  const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: page.tabId },
-    args: [page.url, limit],
-    func: (url, maximum) => {
-      if (location.href !== url) return null;
-      if (location.hostname === "mp.weixin.qq.com" &&
-          document.getElementById("js_verify") && !document.getElementById("js_content")) {
-        return { verification: true };
-      }
-      const copy = document.cloneNode(true);
-      copy.querySelectorAll("script,style,link,iframe,object,embed,form,input,button,noscript,template")
-        .forEach(node => node.remove());
-      const html = copy.documentElement.outerHTML;
-      return { html: html.length > maximum ? "" : html, base: document.baseURI };
-    },
-  });
-  if (result === null) throw new Error("The page changed. Reopen the clipper.");
-  if (result.verification) throw new Error("Complete verification on the page before saving.");
-  if (!result.html || new TextEncoder().encode(result.html).length > limit) {
-    throw new Error("This page is too large. Try Selection or Link.");
-  }
-  await import("./web-import.js");
-  const base = /^https?:\/\//i.test(result.base) ? result.base : page.url;
-  const markdown = await globalThis.FolioWebImport(result.html, base, page.url, true);
-  return markdown.slice(markdown.indexOf("\n") + 1).trim();
-}
+btnOpenSaved.addEventListener("click", async () => {
+  if (!lastSaved) return;
+  await runtimeSend({ type: "clip:open", filename: lastSaved.filename, destination: lastSaved.destination }).catch(() => {});
+});
 
 save.addEventListener("click", async () => {
   if (saving) return;
@@ -254,36 +272,133 @@ save.addEventListener("click", async () => {
   }
   saving = true;
   enable(false);
-  setSaveState("saving");
-  const mode = modes.querySelector(":checked").value;
-  setStatus("info", mode === "article"
-    ? "Extracting article and downloading offline images…"
-    : "Writing clip to local Folio Inbox…");
+  setSaveButton("saving");
+  const mode = currentMode();
+  const destId = destination.value;
+  const destLabel = destination.selectedOptions[0]?.textContent || "Inbox";
+  setStatus("info",
+    mode === "pdf" ? "Rendering webpage to vector PDF…" :
+    mode === "longshot" ? "Scrolling & stitching full-page screenshot…" :
+    mode === "article" ? "Extracting article and offline images…" :
+    "Writing clip to Folio…");
+
   try {
-    let message;
-    if (mode === "image" || mode === "video") {
-      message = mediaClip(mode, files.value, name, page.url);
+    let job;
+    if (mode === "longshot") {
+      job = {
+        tabId: page.tabId,
+        windowId: page.windowId,
+        kind: "longshot",
+        title: name,
+        format: settings.longImageFormat,
+        destination: destId,
+        destLabel,
+      };
+    } else if (mode === "pdf") {
+      const html = await extractPrintableHtml(page);
+      job = {
+        tabId: page.tabId,
+        windowId: page.windowId,
+        kind: "pdf",
+        title: name,
+        html,
+        layout: settings.pdfLayout,
+        source: page.url,
+        destination: destId,
+        destLabel,
+      };
+    } else if (mode === "media") {
+      const selected = pageMedia[files.selectedIndex] || pageMedia[0];
+      if (!selected) throw new Error("No media selected.");
+      job = {
+        tabId: page.tabId,
+        windowId: page.windowId,
+        kind: selected.kind,
+        title: name,
+        destination: destId,
+        destLabel,
+        payload: mediaClip(selected.kind, selected.url, name, page.url, destId),
+      };
     } else {
       const source = "Source: <" + page.url + ">";
-      const body = mode === "article" ? await article() :
-        mode === "selection" ? source + "\n\n" + page.selection.replace(/[\\`*_[<>\]#|~]/g, "\\$&") : source;
+      const body = mode === "article"
+        ? await extractArticleMarkdown(page)
+        : mode === "selection"
+          ? source + "\n\n" + page.selection.replace(/[\\`*_[<>\]#|~]/g, "\\$&")
+          : source;
       const markdown = "# " + name.replace(/[\\`*_[<>\]]/g, "\\$&") + "\n\n" + body + "\n";
-      message = { title: name, markdown };
-      if (mode === "article") message.source = page.url;
+      const payload = { title: name, markdown };
+      if (mode === "article") {
+        payload.source = page.url;
+        if (settings.offlineAssets === false) payload.offlineAssets = false;
+      }
+      if (destId !== "local") payload.destination = destId;
+      job = {
+        tabId: page.tabId,
+        windowId: page.windowId,
+        kind: mode,
+        title: name,
+        destination: destId,
+        destLabel,
+        payload,
+      };
     }
-    const savedName = await saveClip(message);
-    setStatus("ok", "Saved " + savedName);
-    setSaveState("saved");
+
+    const reply = await runtimeSend({ type: "clip:run", job });
+    if (!reply?.ok) throw new Error(reply?.error || "Folio could not save this clip.");
+    setStatus("ok", "Saved " + reply.filename, { filename: reply.filename, destination: destId });
+    setSaveButton("saved");
     enable(true, false);
   } catch (error) {
     setStatus("err", error.message);
-    setSaveState("retry");
+    setSaveButton("retry");
     enable(true);
   } finally {
     saving = false;
   }
 });
 
-capture().catch(() => {
+async function init() {
+  settings = await loadSettings();
+  applyTheme(settings.theme);
+
+  const pingPromise = runtimeSend({ type: "clip:ping" }).catch(() => null);
+  const inspected = await inspectActiveTab();
+  if (inspected.restricted) {
+    showRestricted();
+    return;
+  }
+
+  page = inspected.page;
+  pageTitle = page.title.trim() || new URL(page.url).hostname;
+  sourceHost.textContent = new URL(page.url).hostname;
+  pageMedia = [
+    ...(page.image || []).map((m) => ({ ...m, kind: "image" })),
+    ...(page.video || []).map((m) => ({ ...m, kind: "video" })),
+  ];
+
+  const optSel = document.querySelector("#opt-selection");
+  optSel.hidden = !page.selection;
+  if (page.selection) optSel.querySelector("input").checked = true;
+  document.querySelector("#opt-media").hidden = !pageMedia.length;
+
+  const ping = await pingPromise;
+  if (ping?.ok && ping.destinations?.length) {
+    destinations = ping.destinations;
+  }
+  populateDestinations(destination, destIcon, destinations, settings.destination);
+  showMode();
+
+  const badge = await chrome.action.getBadgeText({ tabId: page.tabId }).catch(() => "");
+  const badgeTitle = badge ? await chrome.action.getTitle({ tabId: page.tabId }).catch(() => "") : "";
+  setStatus(badge === "!" ? "err" : badge === "✓" ? "ok" : "info", badgeTitle);
+  if (badge) {
+    await chrome.action.setBadgeText({ tabId: page.tabId, text: "" }).catch(() => {});
+    await chrome.action.setTitle({ tabId: page.tabId, title: "Clip to Folio" }).catch(() => {});
+  }
+  enable(true);
+}
+
+init().catch(() => {
   showRestricted("Chrome couldn’t read this page. Try another web page.");
 });

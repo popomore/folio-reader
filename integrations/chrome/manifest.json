@@ -1,13 +1,20 @@
 {
   "manifest_version": 3,
   "name": "Clip to Folio",
-  "version": "1.1.0",
-  "description": "Save articles, selected text, links, images and videos to the local Folio Inbox on your Mac.",
+  "version": "1.2.0",
+  "description": "Save articles, PDFs, long screenshots, quotes, links, images and videos to your local Folio Inbox on Mac.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt6ZmbTxGRspVIsunWV7qpT8YeJm6rmaxogG4yVMcsjgoMnOrJJU32Nx3Gb0qzeps6/kkbfPr+HzYNdsPckndjMoSI8fW3GX+Wu9+j4UE5p+1Yrnl2bFsW4+oHrHoX5I5ebwGcGKfIZMAzwx5c/65At8sHJytJ0xRsXpve/mlPeQRoe2iUZHPVbNsWE6xB7Zv/X0m03I+fOPPJ4rYYQcf4tJywACNNXSMpGI6PHRmYrZTeWckHXxTJ8BOLcVB6J0mCyGGyLKiQVHQxzF62koAo3u/SWB6qD1rfpiQ1f4NEZr5x9XzZ0SjOkZC+42YfURi9YYmyQDpjo2cv3Y0x1CFywIDAQAB",
-  "permissions": ["activeTab", "scripting", "nativeMessaging", "contextMenus"],
+  "permissions": ["activeTab", "scripting", "nativeMessaging", "contextMenus", "sidePanel", "storage"],
   "background": { "service_worker": "background.js", "type": "module" },
+  "side_panel": { "default_path": "sidepanel.html" },
   "action": {
     "default_title": "Clip to Folio",
     "default_popup": "popup.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+F" },
+      "description": "Open Clip to Folio"
+    }
   }
 }

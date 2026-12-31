@@ -6,21 +6,31 @@ import './site.css';
 interface Props {
   product: Product;
   locale: Locale;
+  page?: {
+    title: string;
+    description: string;
+    path: string;
+    alternatePath: string;
+  };
 }
 
-const { product, locale } = Astro.props;
+const { product, locale, page } = Astro.props;
 const copy = product.copy[locale];
 const isChinese = locale === 'zh';
 const home = isChinese ? '/zh' : '/';
 const origin = Astro.site!;
-const canonical = new URL(home, origin).href;
+const canonical = new URL(page?.path ?? home, origin).href;
 const imageUrl = new URL(product.hero.src, origin).href;
+const title = page?.title ?? copy.title;
+const description = page?.description ?? copy.description;
+const englishPath = page ? (isChinese ? page.alternatePath : page.path) : '/';
+const chinesePath = page ? (isChinese ? page.path : page.alternatePath) : '/zh';
 const application = {
   '@type': 'SoftwareApplication',
   '@id': new URL('/#app', origin).href,
   name: product.name,
-  url: canonical,
-  description: copy.description,
+  url: new URL(home, origin).href,
+  description: page ? product.copy[locale].description : description,
   inLanguage: isChinese ? 'zh-CN' : 'en',
   operatingSystem: 'macOS 14 or later',
   processorRequirements: 'Apple Silicon',
@@ -43,9 +53,19 @@ const website = {
   inLanguage: ['en', 'zh-CN'],
   about: { '@id': application['@id'] },
 };
+const webPage = page ? {
+  '@type': 'WebPage',
+  '@id': `${canonical}#webpage`,
+  url: canonical,
+  name: title,
+  description,
+  inLanguage: isChinese ? 'zh-CN' : 'en',
+  isPartOf: { '@id': website['@id'] },
+  about: { '@id': application['@id'] },
+} : undefined;
 const structuredData = {
   '@context': 'https://schema.org',
-  '@graph': [website, application],
+  '@graph': [website, application, ...(webPage ? [webPage] : [])],
 };
 ---
 
@@ -54,20 +74,20 @@ const structuredData = {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>{copy.title}</title>
+    <title>{title}</title>
     <meta name="robots" content="max-image-preview:large" />
-    <meta name="description" content={copy.description} />
+    <meta name="description" content={description} />
     <meta name="theme-color" content="#fcf9f2" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="en" href={new URL('/', origin).href} />
-    <link rel="alternate" hreflang="zh-CN" href={new URL('/zh', origin).href} />
-    <link rel="alternate" hreflang="x-default" href={new URL('/', origin).href} />
+    <link rel="alternate" hreflang="en" href={new URL(englishPath, origin).href} />
+    <link rel="alternate" hreflang="zh-CN" href={new URL(chinesePath, origin).href} />
+    <link rel="alternate" hreflang="x-default" href={new URL(englishPath, origin).href} />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={product.name} />
-    <meta property="og:title" content={copy.title} />
-    <meta property="og:description" content={copy.description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:locale" content={isChinese ? 'zh_CN' : 'en_US'} />
     <meta property="og:locale:alternate" content={isChinese ? 'en_US' : 'zh_CN'} />
@@ -76,8 +96,8 @@ const structuredData = {
     <meta property="og:image:height" content={String(product.hero.height)} />
     <meta property="og:image:alt" content={copy.imageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={copy.title} />
-    <meta name="twitter:description" content={copy.description} />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={imageUrl} />
     <meta name="twitter:image:alt" content={copy.imageAlt} />
     <script is:inline type="application/ld+json" set:html={JSON.stringify(structuredData).replaceAll('<', '\\u003c')} />

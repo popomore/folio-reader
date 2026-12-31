@@ -8,6 +8,7 @@ struct HeadingTarget: Equatable {
 
 struct ReaderWeb: UIViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.folioColorPalette) private var colorPalette
     let access: FolderAccess
     let path: String
     let page: ReaderPage
@@ -95,13 +96,30 @@ struct ReaderWeb: UIViewRepresentable {
             return theme
         }
 
+        private func readerColors() -> [String: String] {
+            var colors = theme.readerVariables
+            if scheme == "light", owner.colorPalette == .slate {
+                colors["--paper"] = "#fcfcfd"
+                colors["--ink"] = "#1c2129"
+                colors["--muted"] = "#5a6373"
+                colors["--line"] = "#dde2ea"
+                colors["--line-muted"] = "#e8edf5"
+                colors["--inset"] = "#f3f5f9"
+                colors["--inline-code"] = "#33589214"
+                colors["--link"] = "#335892"
+            }
+            return colors
+        }
+
         private func appearance(in view: WKWebView) {
             guard !owner.page.isHTML else { return }
-            let next = "\(scheme)/\(owner.size)/\(owner.fontStyle.rawValue)"
+            let next = "\(scheme)/\(owner.colorPalette.rawValue)/\(owner.size)/\(owner.fontStyle.rawValue)"
             guard style != next else { return }
             style = next
+            view.backgroundColor = FolioPalette.paperUIColor
+            view.scrollView.backgroundColor = FolioPalette.paperUIColor
             view.callAsyncJavaScript("window.folioAppearance(scheme, size, 700, font, colors)", arguments: [
-                "scheme": scheme, "size": owner.size, "font": owner.fontStyle.rawValue, "colors": theme.readerVariables
+                "scheme": scheme, "size": owner.size, "font": owner.fontStyle.rawValue, "colors": readerColors()
             ], in: nil, in: .page)
         }
 
