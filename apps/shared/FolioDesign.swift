@@ -5,10 +5,29 @@ import AppKit
 import UIKit
 #endif
 
+enum FolioColorPalette: String, CaseIterable, Identifiable, Sendable {
+    case warm
+    case slate
+    var id: String { rawValue }
+}
+
+private struct FolioColorPaletteKey: EnvironmentKey {
+    static let defaultValue: FolioColorPalette = .warm
+}
+
+extension EnvironmentValues {
+    var folioColorPalette: FolioColorPalette {
+        get { self[FolioColorPaletteKey.self] }
+        set { self[FolioColorPaletteKey.self] = newValue }
+    }
+}
+
 @MainActor
 enum FolioPalette {
+    static var activePalette: FolioColorPalette = .warm
+
     #if os(macOS)
-    private static func adaptive(group: String, key: String, lightFallback: UInt32, darkFallback: UInt32) -> Color {
+    private static func adaptive(group: String, key: String, lightFallback: UInt32, darkFallback: UInt32, slateFallback: UInt32? = nil) -> Color {
         let light = nsColor(rgba: ThemeStore.shared[.light][group][key]?.rgba ?? lightFallback)
         let dark = nsColor(rgba: ThemeStore.shared[.dark][group][key]?.rgba ?? darkFallback)
         return Color(nsColor: makeDynamicNSColor(light: light, dark: dark))
@@ -41,8 +60,14 @@ enum FolioPalette {
         return theme
     }()
 
-    private static func uiColor(group: String, key: String, lightFallback: UInt32, darkFallback: UInt32) -> UIColor {
-        let light = uiColor(rgba: bundledLight[group][key]?.rgba ?? lightFallback)
+    private static func uiColor(group: String, key: String, lightFallback: UInt32, darkFallback: UInt32, slateFallback: UInt32? = nil) -> UIColor {
+        let lightRGBA: UInt32
+        if activePalette == .slate, let slateFallback {
+            lightRGBA = slateFallback
+        } else {
+            lightRGBA = bundledLight[group][key]?.rgba ?? lightFallback
+        }
+        let light = uiColor(rgba: lightRGBA)
         let dark = uiColor(rgba: bundledDark[group][key]?.rgba ?? darkFallback)
         return makeDynamicUIColor(light: light, dark: dark)
     }
@@ -53,8 +78,8 @@ enum FolioPalette {
         }
     }
 
-    private static func adaptive(group: String, key: String, lightFallback: UInt32, darkFallback: UInt32) -> Color {
-        Color(uiColor: uiColor(group: group, key: key, lightFallback: lightFallback, darkFallback: darkFallback))
+    private static func adaptive(group: String, key: String, lightFallback: UInt32, darkFallback: UInt32, slateFallback: UInt32? = nil) -> Color {
+        Color(uiColor: uiColor(group: group, key: key, lightFallback: lightFallback, darkFallback: darkFallback, slateFallback: slateFallback))
     }
 
     private static func uiColor(rgba: UInt32) -> UIColor {
@@ -67,52 +92,80 @@ enum FolioPalette {
     }
 
     static var paperUIColor: UIColor {
-        uiColor(group: "reader", key: "paper", lightFallback: 0xfcfbf8ff, darkFallback: 0x211e1cff)
+        uiColor(group: "reader", key: "paper", lightFallback: 0xfcfbf8ff, darkFallback: 0x211e1cff, slateFallback: 0xfcfcfdff)
     }
 
     static var surfaceUIColor: UIColor {
-        uiColor(group: "workspace", key: "surface", lightFallback: 0xf3efe9ff, darkFallback: 0x181615ff)
+        uiColor(group: "workspace", key: "surface", lightFallback: 0xf3efe9ff, darkFallback: 0x181615ff, slateFallback: 0xf2f4f8ff)
     }
     #endif
 
     static var surface: Color {
-        adaptive(group: "workspace", key: "surface", lightFallback: 0xf3efe9ff, darkFallback: 0x181615ff)
+        adaptive(group: "workspace", key: "surface", lightFallback: 0xf3efe9ff, darkFallback: 0x181615ff, slateFallback: 0xf2f4f8ff)
     }
 
     static var paper: Color {
-        adaptive(group: "reader", key: "paper", lightFallback: 0xfcfbf8ff, darkFallback: 0x211e1cff)
+        adaptive(group: "reader", key: "paper", lightFallback: 0xfcfbf8ff, darkFallback: 0x211e1cff, slateFallback: 0xfcfcfdff)
     }
 
     static var inset: Color {
-        adaptive(group: "reader", key: "inset", lightFallback: 0xf2ede5ff, darkFallback: 0x2a2523ff)
+        adaptive(group: "reader", key: "inset", lightFallback: 0xf2ede5ff, darkFallback: 0x2a2523ff, slateFallback: 0xf3f5f9ff)
     }
 
     static var editorBackground: Color {
-        adaptive(group: "editor", key: "background", lightFallback: 0xf5f2ecff, darkFallback: 0x1b1817ff)
+        adaptive(group: "editor", key: "background", lightFallback: 0xf5f2ecff, darkFallback: 0x1b1817ff, slateFallback: 0xf6f8fbff)
     }
 
     static var line: Color {
-        adaptive(group: "workspace", key: "line", lightFallback: 0xe5dfd6ff, darkFallback: 0x332e2bff)
+        adaptive(group: "workspace", key: "line", lightFallback: 0xe5dfd6ff, darkFallback: 0x332e2bff, slateFallback: 0xdde2eaff)
     }
 
     static var selection: Color {
-        adaptive(group: "workspace", key: "selection", lightFallback: 0xf2e4dcff, darkFallback: 0x3d2d27ff)
+        adaptive(group: "workspace", key: "selection", lightFallback: 0xf2e4dcff, darkFallback: 0x3d2d27ff, slateFallback: 0xe1e8f3ff)
     }
 
     static var hover: Color {
-        adaptive(group: "workspace", key: "hover", lightFallback: 0xefe9e0ff, darkFallback: 0x292422ff)
+        adaptive(group: "workspace", key: "hover", lightFallback: 0xefe9e0ff, darkFallback: 0x292422ff, slateFallback: 0xe8edf5ff)
     }
 
     static var accent: Color {
-        adaptive(group: "workspace", key: "focus", lightFallback: 0xa3482eff, darkFallback: 0xdc7c5cff)
+        adaptive(group: "workspace", key: "focus", lightFallback: 0xa3482eff, darkFallback: 0xdc7c5cff, slateFallback: 0x335892ff)
     }
 
     static var ink: Color {
-        adaptive(group: "reader", key: "ink", lightFallback: 0x1e1b18ff, darkFallback: 0xeae5dfff)
+        adaptive(group: "reader", key: "ink", lightFallback: 0x1e1b18ff, darkFallback: 0xeae5dfff, slateFallback: 0x1c2129ff)
     }
 
     static var secondaryInk: Color {
-        adaptive(group: "workspace", key: "secondary-text", lightFallback: 0x5f574fff, darkFallback: 0x9e968dff)
+        adaptive(group: "workspace", key: "secondary-text", lightFallback: 0x5f574fff, darkFallback: 0x9e968dff, slateFallback: 0x5a6373ff)
+    }
+
+    static var warningBackground: Color {
+        adaptive(group: "semantic", key: "warn-bg", lightFallback: 0xfbf1e6ff, darkFallback: 0x2b211aff, slateFallback: 0xfcf4e8ff)
+    }
+
+    static var warningBorder: Color {
+        adaptive(group: "semantic", key: "warn-border", lightFallback: 0xdfb791ff, darkFallback: 0x63442fff, slateFallback: 0xe2c091ff)
+    }
+
+    static var warningInk: Color {
+        adaptive(group: "semantic", key: "warn-ink", lightFallback: 0x945b12ff, darkFallback: 0xe6ac56ff, slateFallback: 0x9b5d12ff)
+    }
+
+    static var infoBackground: Color {
+        adaptive(group: "semantic", key: "info-bg", lightFallback: 0xf6ece6ff, darkFallback: 0x2a201bff, slateFallback: 0xedf3fcff)
+    }
+
+    static var infoBorder: Color {
+        adaptive(group: "semantic", key: "info-border", lightFallback: 0xdfc0b2ff, darkFallback: 0x5d3e32ff, slateFallback: 0xc3d5eeff)
+    }
+
+    static var addedInk: Color {
+        adaptive(group: "semantic", key: "added", lightFallback: 0x27694aff, darkFallback: 0x73c499ff, slateFallback: 0x236b48ff)
+    }
+
+    static var removedInk: Color {
+        adaptive(group: "semantic", key: "removed", lightFallback: 0xb13830ff, darkFallback: 0xe6766eff, slateFallback: 0xb8353eff)
     }
 
     static func iconTint(for symbol: String, isDirectory: Bool, scheme: ColorScheme) -> Color {
@@ -140,20 +193,49 @@ enum FolioPalette {
     }
 }
 
+struct FolioLogoMark: View {
+    @Environment(\.folioColorPalette) private var colorPalette
+    var size: CGFloat = 22
+
+    var body: some View {
+        let _ = colorPalette
+        let scale = size / 24.0
+        ZStack {
+            RoundedRectangle(cornerRadius: 2.75 * scale, style: .continuous)
+                .strokeBorder(FolioPalette.ink, lineWidth: max(1.2, 1.65 * scale))
+                .frame(width: 16 * scale, height: 18.5 * scale)
+            Path { path in
+                path.move(to: CGPoint(x: 13.5 * scale, y: 2.75 * scale))
+                path.addLine(to: CGPoint(x: 13.5 * scale, y: 10.5 * scale))
+                path.addLine(to: CGPoint(x: 15.75 * scale, y: 8.85 * scale))
+                path.addLine(to: CGPoint(x: 18.0 * scale, y: 10.5 * scale))
+                path.addLine(to: CGPoint(x: 18.0 * scale, y: 2.75 * scale))
+                path.closeSubpath()
+            }
+            .fill(FolioPalette.accent)
+            Path { path in
+                path.move(to: CGPoint(x: 7.5 * scale, y: 13.75 * scale))
+                path.addLine(to: CGPoint(x: 14.5 * scale, y: 13.75 * scale))
+                path.move(to: CGPoint(x: 7.5 * scale, y: 17.0 * scale))
+                path.addLine(to: CGPoint(x: 12.0 * scale, y: 17.0 * scale))
+            }
+            .stroke(FolioPalette.ink.opacity(0.55), style: StrokeStyle(lineWidth: max(1.0, 1.5 * scale), lineCap: .round))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 struct FolioWordmark: View {
+    @Environment(\.folioColorPalette) private var colorPalette
     var compact = false
 
     var body: some View {
-        HStack(spacing: compact ? 6 : 9) {
-            Image(systemName: "book")
-                #if os(macOS)
-                .symbolVariant(.fill)
-                #endif
-                .font(.system(size: compact ? 15 : 23, weight: .medium))
-                .foregroundStyle(FolioPalette.accent)
-                .accessibilityHidden(true)
+        let _ = colorPalette
+        HStack(spacing: compact ? 6 : 8) {
+            FolioLogoMark(size: compact ? 18 : 25)
             Text("Folio")
-                .font(.system(size: compact ? 17 : 27, weight: .bold, design: .serif))
+                .font(.system(size: compact ? 17 : 26, weight: .bold, design: .serif))
                 .foregroundStyle(FolioPalette.ink)
                 .lineLimit(1)
         }
@@ -232,6 +314,7 @@ struct FolioFileIcon: View {
     enum Style { case compact, badge }
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.folioColorPalette) private var colorPalette
     let name: String
     let kind: FileKind?
     var isDirectory = false
@@ -240,6 +323,7 @@ struct FolioFileIcon: View {
     var style: Style = .compact
 
     var body: some View {
+        let _ = colorPalette
         let symbol = resolvedSymbol
         let tint = FolioPalette.iconTint(for: symbol, isDirectory: isDirectory, scheme: scheme)
         switch style {
@@ -302,10 +386,12 @@ struct FolioFileIcon: View {
 }
 
 struct FolioBadge: View {
+    @Environment(\.folioColorPalette) private var colorPalette
     let text: String
     var prominent = false
 
     var body: some View {
+        let _ = colorPalette
         Text(text)
             .font(.system(size: 10.5, weight: .semibold))
             .monospacedDigit()
