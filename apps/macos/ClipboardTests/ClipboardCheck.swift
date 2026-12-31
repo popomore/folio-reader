@@ -17,6 +17,21 @@ struct ClipboardCheck {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? manager.removeItem(at: root) }
+        func application(_ name: String, identifier: String) throws -> URL {
+            let url = root.appendingPathComponent(name + ".app", isDirectory: true)
+            try manager.createDirectory(at: url.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            let plist = try PropertyListEncoder().encode(["CFBundleIdentifier": identifier, "CFBundlePackageType": "APPL"])
+            try plist.write(to: url.appendingPathComponent("Contents/Info.plist"))
+            return url
+        }
+        let own = try application("Folio", identifier: "example.folio")
+        let ownCopy = try application("Folio Copy", identifier: "example.folio")
+        let first = try application("Editor", identifier: "example.editor")
+        let preferred = try application("Preferred", identifier: "example.editor")
+        let other = try application("Other", identifier: "example.other")
+        let apps = OpenWithMenu.applications([own, first, ownCopy, other, preferred, first],
+                                             current: own, defaultApplication: preferred)
+        try require(apps == [preferred, other], "Open With should exclude this app and group copies by bundle ID.")
         let cloud = try CloudFixture.library(storage: root, device: "Clipboard Test")
         await cloud.refresh()
         guard cloud.testOnly, let connection = cloud.inboxConnection else {
