@@ -35,12 +35,26 @@ jobs:
           persist-credentials: false
       - id: preview_source
         if: contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.')
-        uses: popomore/github-actions/release-apple@d982904d13d55fc3be6da58c160058473c8fa76f # github-actions PR #27
-        with:
-          platform: ios
-          manifest: .release/units/folio.json
-          tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
-          dry-run: 'true'
+        name: Resolve annotated preview release tag
+        env:
+          FOLIO_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          tag = os.environ['FOLIO_TAG']
+          sha = subprocess.check_output(['git', 'rev-list', '-n', '1', f'refs/tags/{tag}'], text=True).strip()
+          body = subprocess.check_output(['git', 'for-each-ref', '--format=%(contents)', f'refs/tags/{tag}'], text=True).strip()
+          plan = json.loads(body)
+          manifest_bytes = subprocess.check_output(['git', 'show', f'{sha}:.release/units/folio.json'])
+          manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+          if (plan.get('kind') != 'semantic-release' or plan.get('unit') != 'folio'
+              or plan.get('tag') != tag or plan.get('source_sha') != sha
+              or plan.get('manifest_sha') != manifest_sha
+              or plan.get('channel') not in ('preview', 'prerelease')):
+              raise SystemExit(f'Invalid folio preview release tag annotation for {tag}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write(f"tag={tag}\nsource-sha={sha}\nversion={plan['version']}\nchannel={plan['channel']}\n")
+          PY
       - id: source
         if: ${{ !contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.') }}
         name: Validate the release tag and source

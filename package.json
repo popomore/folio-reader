@@ -11,8 +11,8 @@
   },
   "devDependencies": {
     "@actions/expressions": "0.3.62",
-    "@popomore/github-actions": "https://github.com/popomore/github-actions/archive/4305c22a84f26869061caa2e6284396e4cba4ca5.tar.gz",
-    "@popomore/merge-tools": "https://github.com/popomore/github-actions/archive/4305c22a84f26869061caa2e6284396e4cba4ca5.tar.gz",
+    "@popomore/github-actions": "https://github.com/popomore/github-actions/archive/d982904d13d55fc3be6da58c160058473c8fa76f.tar.gz",
+    "@popomore/merge-tools": "https://github.com/popomore/github-actions/archive/d982904d13d55fc3be6da58c160058473c8fa76f.tar.gz",
     "@semantic-release/commit-analyzer": "13.0.1",
     "@semantic-release/release-notes-generator": "14.1.1",
     "conventional-changelog-conventionalcommits": "9.3.1",
