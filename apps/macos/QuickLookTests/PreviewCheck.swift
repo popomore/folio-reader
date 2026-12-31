@@ -59,7 +59,7 @@ struct PreviewCheck {
         let markdown = try html("Notes.MDOWN", "\u{FEFF}# 快速查看\n\n- [x] Sample", root: root, resources: resources)
         try require(markdown.contains("<h1 id=") && markdown.contains("快速查看") && !markdown.contains("\u{FEFF}"),
                     "Markdown extensions must have rendered headings with BOM removed.")
-        try require(markdown.contains("--paper:#ffffff;") && markdown.contains("--paper:#11151d;"),
+        try require(markdown.contains("--paper:#fcfbf8;") && markdown.contains("--paper:#211e1c;"),
                     "Quick Look should render the bundled light and dark colors.")
         let lua = try html("module.lua", "local count = 42", root: root, resources: resources)
         try require(lua.contains("syntax-keyword") && lua.contains("syntax-constant"),
@@ -180,7 +180,7 @@ struct PreviewCheck {
         let store = ThemeStore(bundle: app, directory: directory)
         let originalLight = store[.light]
         let originalDark = store[.dark]
-        try require(store.problems.isEmpty && originalLight["reader"]["paper"]?.hex == "#ffffff",
+        try require(store.problems.isEmpty && originalLight["reader"]["paper"]?.hex == "#fcfbf8",
                     "A missing theme folder must use the bundled palette without an error.")
         for mode in ThemeMode.allCases {
             let quickLookTheme = try FolioTheme.read(FolioTheme.bundledURL(for: mode, in: resources))
@@ -232,6 +232,12 @@ struct PreviewCheck {
                     migrated == customData && preserved == customData &&
                     !FileManager.default.fileExists(atPath: legacyLight.path),
                     "Opening the theme folder should move the legacy file when the new filename is free.")
+
+        try store.resetToDefaults()
+        try require(store.problems.isEmpty && store[.light] == originalLight && store[.dark] == originalDark &&
+                    !FileManager.default.fileExists(atPath: file.path) &&
+                    !FileManager.default.fileExists(atPath: legacyDark.path),
+                    "Resetting themes should remove custom overrides and restore bundled palettes.")
     }
 
     private static func html(_ name: String, _ source: String, root: URL, resources: Bundle) throws -> String {

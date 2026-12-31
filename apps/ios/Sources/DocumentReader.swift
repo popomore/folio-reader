@@ -101,8 +101,8 @@ private struct ReaderContent: View {
     @State private var heading: HeadingTarget?
     @State private var export: PreviewFile?
     @State private var exporting = false
-    @State private var didSend = false
-    @State private var sendFolder = false
+    @State private var sendingToInbox = false
+    @State private var sendNotice: String?
     @State private var discardRecovered = false
     @State private var speech = ReadAloud()
     let cloudItem: CloudItem?
@@ -196,21 +196,10 @@ private struct ReaderContent: View {
                     .background(FolioPalette.surface)
                     .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
-            if session.readOnly, cloudItem?.storage == .copy {
-                HStack(spacing: 6) {
-                    Image(systemName: "icloud").font(.caption).foregroundStyle(FolioPalette.accent)
-                    Text("iCloud reading copy. Edit the original file to make changes.")
-                        .font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(FolioPalette.surface)
-                .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
-            }
-            if didSend, let notice = cloud?.notice {
+            if let sendNotice {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill").font(.caption).foregroundStyle(FolioPalette.accent)
-                    Text(notice).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
+                    Text(sendNotice).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,13 +233,7 @@ private struct ReaderContent: View {
         .alert("Discard this recovery draft?", isPresented: $discardRecovered) {
             Button("Discard Draft", role: .destructive) { Task { await session.discard() } }
             Button("Cancel", role: .cancel) { }
-        } message: { Text("The saved reading copy will be kept.") }
-        .confirmationDialog("Read this folder on your other devices?", isPresented: $sendFolder, titleVisibility: .visible) {
-            Button("Add Folder with Assets") { send(folder: true) }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("A reading copy of the selected folder and its visible files will be added to iCloud. The original folder will be kept.")
-        }
+        } message: { Text("The saved file will be kept.") }
         .sheet(isPresented: $outline) {
             NavigationStack {
                 List(session.opened?.document.preview?.headings ?? []) { item in
@@ -311,15 +294,6 @@ private struct ReaderContent: View {
         .onChange(of: session.saving) { _, saving in
             updateProtection()
         }
-        .userActivity(CloudEnvironment.activityType,
-            isActive: sharedItem.map { cloud?.canContinue($0) == true } == true && session.opened != nil && cloud?.testOnly != true) { activity in
-            if let item = sharedItem {
-                var position = session.readingPosition
-                position.path = session.path
-                CloudContinuation.configure(activity, item: item, position: position,
-                    folder: item.storage == .linked ? session.opened?.access.root : nil)
-            }
-        }
     }
 
     private var readingTools: some View {
@@ -353,14 +327,10 @@ private struct ReaderContent: View {
                 Button("Edit Document", systemImage: "square.and.pencil") { session.beginEditing() }
             }
             if let cloud, !session.readOnly {
-                Section("Read on Other Devices") {
-                    if let opened = session.opened, FileManager.default.isUbiquitousItem(at: opened.access.root.appendingPathComponent(session.path)) {
-                        Button("Link iCloud Original", systemImage: "icloud") { send(folder: false) }
-                    } else {
-                        Button("Create Reading Copy", systemImage: "icloud.and.arrow.up") { send(folder: false) }
-                        Button("Add Folder with Assets", systemImage: "folder.badge.plus") { sendFolder = true }
-                    }
-                }.disabled(!cloud.available || cloud.sharing || session.opened == nil || session.hasChanges)
+                Button("Send to iCloud Inbox", systemImage: "tray.and.arrow.up") {
+                    sendToCloudInbox()
+                }
+                .disabled(!cloud.available || sendingToInbox || session.opened == nil || session.hasChanges)
             }
             Button("Reload Document", systemImage: "arrow.clockwise") { Task { await session.load() } }
                 .disabled(session.loading)
@@ -393,15 +363,18 @@ private struct ReaderContent: View {
         if let sharedItem { cloud?.recordPosition(sharedItem.identity, position: position) }
     }
 
-    private func send(folder: Bool) {
-        guard let cloud, let opened = session.opened else { return }
+    private func sendToCloudInbox() {
+        guard let cloud, let opened = session.opened,
+              let file = Core.file(session.path, in: opened.access.root) else { return }
+        sendingToInbox = true
         Task {
+            defer { sendingToInbox = false }
             do {
-                session.sharedItem = try await cloud.send(root: opened.access.root, path: session.path, folder: folder,
-                                                         position: session.readingPosition)
-                didSend = true
-            }
-            catch { session.error = error.localizedDescription }
+                if !cloud.available { await cloud.refresh() }
+                guard let connection = cloud.inboxConnection else { throw CloudFailure.unavailable }
+                let saved = try await InboxIO.sendToCloudInbox(file, connection: connection)
+                sendNotice = "Sent \(saved.lastPathComponent) to iCloud Inbox."
+            } catch { session.error = error.localizedDescription }
         }
     }
 }

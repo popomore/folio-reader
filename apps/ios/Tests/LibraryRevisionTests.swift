@@ -53,17 +53,17 @@ final class LibraryRevisionTests: XCTestCase {
         XCTAssertEqual(copy.historyItem?.identity, item.identity)
     }
 
-    func testSourceAndDownloadFiltersComposeWithoutMergingOriginalsAndCopies() {
+    func testSourceAndDownloadFiltersComposeAcrossSources() {
         var filter = LibraryFilter()
-        filter.source = .readingCopy
+        filter.source = .iCloud
         filter.downloadedOnly = true
         XCTAssertFalse(filter.includes(.local, downloaded: true, name: "same.md"))
-        XCTAssertFalse(filter.includes(.readingCopy, downloaded: false, name: "same.md"))
-        XCTAssertTrue(filter.includes(.readingCopy, downloaded: true, name: "same.md"))
+        XCTAssertFalse(filter.includes(.iCloud, downloaded: false, name: "same.md"))
+        XCTAssertTrue(filter.includes(.iCloud, downloaded: true, name: "same.md"))
         filter.query = "other"
-        XCTAssertFalse(filter.includes(.readingCopy, downloaded: true, name: "same.md"))
+        XCTAssertFalse(filter.includes(.iCloud, downloaded: true, name: "same.md"))
         filter = LibraryFilter()
-        XCTAssertTrue(filter.includes(.iCloud, downloaded: false, name: "same.md"))
+        XCTAssertTrue(filter.includes(.webClip, downloaded: false, name: "same.md"))
     }
 
     func testSharedWebLinkSurvivesFailureAndRetrySavesArticleLocally() async throws {

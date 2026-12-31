@@ -24,8 +24,10 @@ struct ShareFileActions: View {
         if let url = location.url {
             ShareLink(item: url) { Label("Share File…", systemImage: "square.and.arrow.up") }
             if !readOnly {
-                Button("Read on Other Devices", systemImage: "icloud") { model.sendToCloud(location) }
-                    .disabled(!model.cloud.available || model.cloud.sharing)
+                Button("Send to iCloud Inbox", systemImage: "tray.and.arrow.up") {
+                    model.sendToCloudInbox(location)
+                }
+                .disabled(!model.cloud.available || model.sendingToCloudInbox)
             }
         }
     }

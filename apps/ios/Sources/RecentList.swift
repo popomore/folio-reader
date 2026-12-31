@@ -174,9 +174,7 @@ private struct RecentStorageIcon: View {
 
     var body: some View {
         ZStack {
-            if item?.storage == .copy {
-                Image(systemName: "person.2").accessibilityLabel("Shared reading copy")
-            } else if item != nil || managed || source == .iCloud {
+            if item != nil || managed || source == .iCloud {
                 Image(systemName: "icloud").accessibilityLabel("iCloud Drive")
             } else if source == .local {
                 Image(systemName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")

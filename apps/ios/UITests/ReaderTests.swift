@@ -38,14 +38,21 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
         app.terminate()
         app.launch()
+        let resume = app.buttons["continue-reading"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertTrue(resume.label.contains("Field Notes.md"))
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(app.staticTexts["Folio"].exists)
+            XCTAssertFalse(app.tabBars.firstMatch.exists)
+        }
+        let openRecent = app.buttons["open-recent"]
+        XCTAssertTrue(openRecent.waitForExistence(timeout: 5))
+        openRecent.tap()
         let notes = app.buttons["recent-Field Notes.md"]
         let welcome = app.buttons["recent-Welcome.md"]
         XCTAssertTrue(notes.waitForExistence(timeout: 10))
         XCTAssertTrue(welcome.exists)
         XCTAssertTrue(notes.label.contains("On This Device"))
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            XCTAssertTrue(app.staticTexts["Folio"].exists)
-        }
         XCTAssertTrue(app.staticTexts["TODAY"].exists)
         screenshot("Recently Read")
         let search = app.textFields["Search recent"]
@@ -137,15 +144,14 @@ final class ReaderTests: XCTestCase {
         } else {
             XCUIDevice.shared.orientation = .landscapeLeft
             defer { XCUIDevice.shared.orientation = .portrait }
-            let folders = app.staticTexts["Files"].firstMatch
+            let folders = app.navigationBars["Reading Project"].firstMatch
             XCTAssertTrue(folders.waitForExistence(timeout: 5))
-            XCTAssertTrue(folders.isHittable)
             XCTAssertTrue(app.webViews.staticTexts["Field Notes"].exists)
             let reader = app.webViews.firstMatch
-            XCTAssertGreaterThan(reader.frame.minX, folders.frame.maxX)
+            XCTAssertGreaterThanOrEqual(reader.frame.minX, folders.frame.maxX)
             XCTAssertTrue(reader.isHittable)
             let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            landscape.name = "iPad wide sidebar preserves the reading page"
+            landscape.name = "iPad 2-column sidebar preserves the reading page"
             landscape.lifetime = .keepAlways
             add(landscape)
         }
@@ -265,7 +271,7 @@ final class ReaderTests: XCTestCase {
         screenshot("Dark reading settings")
         app.buttons["Done"].tap()
         selectFolders()
-        tap(app.staticTexts["Reading Project"].firstMatch)
+        tap(app.buttons["folder-Reading Project"])
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
         screenshot("Dark reader")
@@ -274,18 +280,14 @@ final class ReaderTests: XCTestCase {
     private func sample() {
         app.launch()
         selectFolders()
-        tap(app.staticTexts["Reading Project"].firstMatch)
+        tap(app.buttons["folder-Reading Project"])
         XCTAssertTrue(app.navigationBars["Reading Project"].waitForExistence(timeout: 10))
     }
 
     private func selectFolders() {
-        if app.tabBars.buttons["Files"].exists { app.tabBars.buttons["Files"].tap() }
-        else {
-            let folders = app.staticTexts["Files"].firstMatch
-            if !folders.exists || !folders.isHittable {
-                if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
-            }
-            if app.staticTexts["Files"].firstMatch.exists { app.staticTexts["Files"].firstMatch.tap() }
+        let project = app.buttons["folder-Reading Project"]
+        if !project.exists || !project.isHittable {
+            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
         }
     }
 
