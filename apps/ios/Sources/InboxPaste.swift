@@ -23,7 +23,7 @@ enum InboxPaste {
             let files = try manager.contentsOfDirectory(at: stage.directory, includingPropertiesForKeys: nil)
             var remaining = false
             for file in files {
-                if InboxIO.containsPaste(try InboxEntry(file), among: candidates) {
+                if InboxIO.containsPaste(try InboxEntry(file), originalName: stage.originalName(for: file), among: candidates) {
                     try manager.removeItem(at: file)
                 } else { remaining = true }
             }

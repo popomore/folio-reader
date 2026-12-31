@@ -95,6 +95,23 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(store.inboxFiles.count, 2)
     }
 
+    func testBatchPasteChecksTheNameBeforeStagingAddsANumber() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        try await store.paste([NSItemProvider(object: "Alpha" as NSString)], into: inbox, account: nil)
+        let batch = ["Beta", "Alpha"].map { NSItemProvider(object: $0 as NSString) }
+        let skipped = try await store.paste(batch, into: inbox, account: nil)
+        XCTAssertEqual(skipped, 1)
+        let contents = try store.inboxFiles.map { try String(contentsOf: store.entry($0).url, encoding: .utf8) }
+        XCTAssertEqual(contents.sorted(), ["Alpha", "Beta"])
+
+        let numbered = base.appendingPathComponent("Clipboard 2.txt")
+        try Data("Alpha".utf8).write(to: numbered)
+        let distinct = try await store.paste([NSItemProvider(object: numbered as NSURL)], into: inbox, account: nil)
+        XCTAssertEqual(distinct, 0, "A real number in a file name must not be stripped.")
+        XCTAssertEqual(store.inboxFiles.count, 3)
+    }
+
     func testRepeatedPastesSkipOnlyMatchingContentInTheSameDestination() async throws {
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let app = base.appendingPathComponent("App")

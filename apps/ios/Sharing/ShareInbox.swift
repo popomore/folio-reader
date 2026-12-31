@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct ShareInbox: Sendable {
     static let group = "group.org.popomore.folio.ios.dev"
@@ -163,6 +164,12 @@ struct ShareInbox: Sendable {
     struct Stage: Sendable {
         let id: UUID
         let directory: URL
+        // Provider callbacks share a stage. Only names changed by staging need a mapping.
+        private let originalNames = OSAllocatedUnfairLock(initialState: [String: String]())
+
+        func originalName(for file: URL) -> String {
+            originalNames.withLock { $0[file.lastPathComponent] ?? file.lastPathComponent }
+        }
 
         func discard() { try? FileManager.default.removeItem(at: directory) }
 
@@ -255,6 +262,7 @@ struct ShareInbox: Sendable {
                 candidate = "\(url.deletingPathExtension().lastPathComponent) \(suffix)\(url.pathExtension.isEmpty ? "" : ".\(url.pathExtension)")"
                 suffix += 1
             }
+            if candidate != name { originalNames.withLock { [candidate] in $0[candidate] = name } }
             return directory.appendingPathComponent(candidate)
         }
 

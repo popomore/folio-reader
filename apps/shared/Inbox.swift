@@ -92,12 +92,13 @@ enum InboxIO {
     }
 
     // Check the actual saved bytes so editing or removing a paste makes the original eligible again.
-    static func containsPaste(_ source: InboxEntry, among candidates: [URL]) -> Bool {
-        let stem = source.url.deletingPathExtension().lastPathComponent
-        let ext = source.url.pathExtension
+    static func containsPaste(_ source: InboxEntry, originalName: String? = nil, among candidates: [URL]) -> Bool {
+        let filename = originalName ?? source.name
+        let stem = (filename as NSString).deletingPathExtension
+        let ext = (filename as NSString).pathExtension
         let manager = FileManager.default
         return candidates.contains { url in
-            if url.lastPathComponent != source.name {
+            if url.lastPathComponent != filename {
                 // iOS staging adds " 2", while Inbox transfers add " (2)".
                 let name = url.deletingPathExtension().lastPathComponent
                 let prefix = stem + " "
