@@ -35,11 +35,12 @@ jobs:
           persist-credentials: false
       - id: preview_source
         if: contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.')
-        uses: popomore/github-actions/release-source@4ed0c8c92780e2b5d2a527e45677ee242aadd4dd # github-actions PR #24
+        uses: popomore/github-actions/release-apple@d982904d13d55fc3be6da58c160058473c8fa76f # github-actions PR #27
         with:
+          platform: ios
           manifest: .release/units/folio.json
           tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
-          dry-run: ${{ github.event_name != 'push' }}
+          dry-run: 'true'
       - id: source
         if: ${{ !contains(github.event_name == 'push' && github.ref_name || inputs.tag, '-preview.') }}
         name: Validate the release tag and source
@@ -53,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$CHANNEL" in
-            prerelease|timestamp)
+            preview|prerelease|timestamp)
               echo "target=testflight" >> "$GITHUB_OUTPUT"
               echo "environment=folio-ios-preview" >> "$GITHUB_OUTPUT"
               ;;
