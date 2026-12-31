@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 enum InstanceMode { static let isSeparate = true }
 
@@ -17,6 +18,21 @@ struct ClipboardCheck {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? manager.removeItem(at: root) }
+        func application(_ name: String, identifier: String) throws -> URL {
+            let url = root.appendingPathComponent(name + ".app", isDirectory: true)
+            try manager.createDirectory(at: url.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            let plist = try PropertyListEncoder().encode(["CFBundleIdentifier": identifier, "CFBundlePackageType": "APPL"])
+            try plist.write(to: url.appendingPathComponent("Contents/Info.plist"))
+            return url
+        }
+        let own = try application("Folio", identifier: "example.folio")
+        let ownCopy = try application("Folio Copy", identifier: "example.folio")
+        let first = try application("Editor", identifier: "example.editor")
+        let preferred = try application("Preferred", identifier: "example.editor")
+        let other = try application("Other", identifier: "example.other")
+        let apps = OpenWithMenu.applications([own, first, ownCopy, other, preferred, first],
+                                             current: own, defaultApplication: preferred)
+        try require(apps == [preferred, other], "Open With should exclude this app and group copies by bundle ID.")
         let cloud = try CloudFixture.library(storage: root, device: "Clipboard Test")
         await cloud.refresh()
         guard cloud.testOnly, let connection = cloud.inboxConnection else {
@@ -46,6 +62,14 @@ struct ClipboardCheck {
             return result
         }
 
+        board.clearContents()
+        try require(board.writeObjects([item("Only a suggestion")]), "Cannot seed private clipboard.")
+        model.detectInboxClipboard(board)
+        try require(model.inboxClipboard.suggestion == "Text on clipboard" && !model.sidebar,
+                    "Clipboard detection should only suggest a paste.")
+        try require(!manager.fileExists(atPath: inbox.appendingPathComponent("Clipboard.txt").path),
+                    "Detection saved a file before paste.")
+
         var blockedRestart = false
         try await paste([item("   ")], failing: true) { blockedRestart = model.hasUpdateActivity }
         try require(blockedRestart && !model.hasUpdateActivity, "Only an active paste should block an update restart.")
@@ -59,13 +83,29 @@ struct ClipboardCheck {
         guard let tab = model.active, tab.canEdit else { throw CoreError(message: "Cannot open the draft fixture.") }
         tab.setMode(.source)
         tab.draft = "Unsaved"
+        try Data().write(to: root.appendingPathComponent("Background.md"))
+        model.open(FileLocation(root: root, path: "Background.md"), editOnOpen: true)
+        guard let background = model.active else { throw CoreError(message: "Missing new tab.") }
+        model.activate(tab, in: .left)
+        for _ in 0..<500 where background.loading { try await Task.sleep(for: .milliseconds(10)) }
+        let backgroundView = SourceTextView(frame: .zero)
+        background.sourceView = backgroundView
+        try require(model.active === tab && tab.dirty && background.mode == .source &&
+                    backgroundView.shouldFocusOnAttach?() == false, "Background load lost source mode or stole focus.")
+        model.close(background, in: .left)
+
         let text = "# 记录\n\nFirst paragraph.\n"
         let rich = item(text)
         rich.setString("<p>Different text</p>", forType: .html)
         try await paste([rich]) { model.pasteToInbox(from: board) }
         try require(model.sidebar && model.libraryDestination == .inbox, "Paste did not reveal Inbox.")
+        model.detectInboxClipboard(board)
+        try require(model.inboxClipboard.suggestion == nil, "Pasted content was suggested again.")
         try require(model.active === tab && tab.dirty && tab.draft == "Unsaved", "Paste changed an open draft.")
         try await paste([item("# Second")])
+        for _ in 0..<3 { try await paste([item("# Second")]) }
+        try require(model.inboxClipboard.notice == "Already in Inbox", "Repeated paste did not report a duplicate.")
+        try require(try manager.contentsOfDirectory(atPath: inbox.path).count == 2, "Repeated paste duplicated a numbered file.")
         try require(try Data(contentsOf: inbox.appendingPathComponent("Clipboard.md")) == Data(text.utf8), "Original text changed.")
         try require(try String(contentsOf: inbox.appendingPathComponent("Clipboard (2).md"), encoding: .utf8) == "# Second", "Name collision.")
 
@@ -76,6 +116,8 @@ struct ClipboardCheck {
         image.setData(png, forType: .png)
         image.setString("https://example.com", forType: .URL)
         try await paste([file, image])
+        try await paste([item(source.absoluteString, .fileURL), item("# Second")])
+        try require(model.inboxClipboard.notice == "Skipped 2 duplicates", "Repeated file and text paste was not skipped.")
         try require(try Data(contentsOf: source) == original && Data(contentsOf: inbox.appendingPathComponent("Notes #1.md")) == original,
                     "Pasting a file must copy it and keep its name.")
         try require(try Data(contentsOf: inbox.appendingPathComponent("Clipboard.png")) == png, "Image bytes changed.")
@@ -96,6 +138,62 @@ struct ClipboardCheck {
         try require(model.error?.contains("Saved 1 of 2") == true, "A partial copy must report the saved count.")
         try require(try Data(contentsOf: inbox.appendingPathComponent("Clipboard.txt")) == Data("Keep this".utf8),
                     "A failed transfer removed a successful copy.")
-        print("Verified explicit paste, drafts, text, collisions, file and image representations, failed batches, and isolated Inbox destinations.")
+        func create(_ name: String) async throws -> ReaderTab {
+            model.error = nil
+            model.createInboxFile(name)
+            try require(model.hasUpdateActivity, "Creation must block an update restart.")
+            for _ in 0..<500 where model.creatingInboxFile || model.active?.loading == true {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard let active = model.active, active.editing, active.canEdit, active.draft.isEmpty,
+                  !model.creatingInboxFile, model.error == nil else {
+                throw CoreError(message: model.error ?? "The new file did not open for editing.")
+            }
+            return active
+        }
+        let note = try await create("Notes #1")
+        try require(note.title == "Notes #1 (2).md" && tab.dirty, "Creation overwrote the original or lost a draft.")
+        let url = inbox.appendingPathComponent(note.title)
+        note.draft = "# New content"
+        let listed = try await InboxIO.list(inbox)
+        guard let listedNote = listed.first(where: { $0.name == note.title }) else {
+            throw CoreError(message: "Created file does not appear in Inbox.")
+        }
+        do {
+            try await model.relocateInboxEntry(listedNote, to: nil)
+            throw CoreError(message: "Deleted an unsaved draft.")
+        } catch CloudFailure.protectedDraft {}
+        try require(note.save(), "Cannot save new Inbox document.")
+        try require(try String(contentsOf: url, encoding: .utf8) == note.draft, "Saved file did not match the draft.")
+        let editor = SourceTextView(frame: .zero)
+        note.sourceView = editor
+        note.isRelocating = true
+        try require(!editor.isEditable && !note.canEdit, "The moving file still accepts edits.")
+        let reattached = SourceTextView(frame: .zero)
+        note.sourceView = reattached
+        try require(!reattached.isEditable, "Reattaching the editor bypassed the move lock.")
+        note.isRelocating = false
+
+        var locks: [Bool] = []
+        let observation = note.$isRelocating.sink { locks.append($0) }
+        do {
+            // The entry listed before saving now has a stale size.
+            try await model.relocateInboxEntry(listedNote, to: root)
+            throw CoreError(message: "Moved a stale entry.")
+        } catch CloudFailure.message {}
+        observation.cancel()
+        try require(locks == [false, true, false] && reattached.isEditable && note.canEdit && model.relocatingInboxURLs.isEmpty,
+                    "A failed move did not protect and then restore the editor.")
+        try await model.relocateInboxEntry(InboxEntry(listedNote.url), to: nil)
+        try require(!manager.fileExists(atPath: url.path) && model.active !== note && !model.recent.contains { $0.name == note.title },
+                    "Confirmed delete left the file, tab or recent item behind.")
+        try require(try Data(contentsOf: inbox.appendingPathComponent("Notes #1.md")) == original, "Removed the wrong file.")
+        model.inboxAccount = connection.account
+        let cloudNote = try await create("New.txt")
+        let cloudURL = connection.inbox.appendingPathComponent("New.txt")
+        try require(cloudNote.location.url == cloudURL, "New file ignored its iCloud destination.")
+        try await model.relocateInboxEntry(InboxEntry(cloudURL, account: connection.account), to: nil)
+        try require(!manager.fileExists(atPath: cloudURL.path), "iCloud file was not deleted.")
+        print("Verified Inbox detection, explicit paste, creation, editing, saving, deletion, drafts, collisions, and isolated destinations.")
     }
 }

@@ -83,6 +83,75 @@ final class ShareTests: XCTestCase {
         XCTAssertTrue(try inbox.pending().isEmpty)
     }
 
+    func testPastingOneItemAgainFindsItsNumberedCopyFromABatch() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let batch = ["Alpha", "Beta"].map { NSItemProvider(object: $0 as NSString) }
+        try await store.paste(batch, into: inbox, account: nil)
+        XCTAssertEqual(Set(store.inboxFiles.map(\.name)), ["Clipboard.txt", "Clipboard 2.txt"])
+
+        let skipped = try await store.paste([NSItemProvider(object: "Beta" as NSString)], into: inbox, account: nil)
+        XCTAssertEqual(skipped, 1)
+        XCTAssertEqual(store.inboxFiles.count, 2)
+    }
+
+    func testBatchPasteChecksTheNameBeforeStagingAddsANumber() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        try await store.paste([NSItemProvider(object: "Alpha" as NSString)], into: inbox, account: nil)
+        let batch = ["Beta", "Alpha"].map { NSItemProvider(object: $0 as NSString) }
+        let skipped = try await store.paste(batch, into: inbox, account: nil)
+        XCTAssertEqual(skipped, 1)
+        let contents = try store.inboxFiles.map { try String(contentsOf: store.entry($0).url, encoding: .utf8) }
+        XCTAssertEqual(contents.sorted(), ["Alpha", "Beta"])
+
+        let numbered = base.appendingPathComponent("Clipboard 2.txt")
+        try Data("Alpha".utf8).write(to: numbered)
+        let distinct = try await store.paste([NSItemProvider(object: numbered as NSURL)], into: inbox, account: nil)
+        XCTAssertEqual(distinct, 0, "A real number in a file name must not be stripped.")
+        XCTAssertEqual(store.inboxFiles.count, 3)
+    }
+
+    func testRepeatedPastesSkipOnlyMatchingContentInTheSameDestination() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let app = base.appendingPathComponent("App")
+        let store = LibraryStore(base: app)
+        let tasks = (1...3).map { _ in
+            Task { @MainActor in
+                try await store.paste([NSItemProvider(object: "Hello" as NSString)], into: inbox, account: nil)
+            }
+        }
+        var skipped = 0
+        for task in tasks { skipped += try await task.value }
+        XCTAssertEqual(skipped, 2)
+        XCTAssertEqual(store.inboxFiles.count, 1)
+        let restored = LibraryStore(base: app)
+        let original = try XCTUnwrap(restored.inboxFiles.first)
+        let mixed = try await restored.paste([NSItemProvider(object: "Hello" as NSString),
+                                              NSItemProvider(object: "# New" as NSString)], into: inbox, account: nil)
+        XCTAssertEqual(mixed, 1)
+        XCTAssertEqual(restored.inboxFiles.count, 2)
+        try Data("World".utf8).write(to: restored.entry(original).url)
+        let changed = try await restored.paste([NSItemProvider(object: "Hello" as NSString)], into: inbox, account: nil)
+        XCTAssertEqual(changed, 0)
+        XCTAssertEqual(restored.inboxFiles.count, 3)
+        let copy = try XCTUnwrap(restored.inboxFiles.first)
+        _ = try await restored.relocate(restored.entry(copy), file: copy, to: nil, connection: nil) { false }
+        let again = try await restored.paste([NSItemProvider(object: "Hello" as NSString)], into: inbox, account: nil)
+        XCTAssertEqual(again, 0)
+        let cloud = try CloudFixture.library(storage: base.appendingPathComponent("Cloud"), device: "Phone")
+        await cloud.refresh()
+        let connection = try XCTUnwrap(cloud.inboxConnection)
+        let other = try await restored.paste([NSItemProvider(object: "Hello" as NSString)], into: inbox,
+                                              account: connection.account, connection: connection)
+        XCTAssertEqual(other, 0)
+        _ = try await restored.syncInbox(connection) { _ in false }
+        let remote = try await restored.paste([NSItemProvider(object: "Hello" as NSString)], into: inbox,
+                                               account: connection.account, connection: connection)
+        XCTAssertEqual(remote, 1)
+        XCTAssertTrue(try inbox.pending().isEmpty)
+    }
+
     func testCommittedPasteRecoversOnceWithoutTriggeringShareNavigation() async throws {
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let store = LibraryStore(base: base.appendingPathComponent("App"))

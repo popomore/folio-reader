@@ -32,7 +32,14 @@ export const messages = {
     formatsNote:
       "The Mac preview reads these formats. Image, audio, and video support depends on the decoders in macOS.",
     formatsList: [
-      { icon: "document", name: "Documents", formats: "Markdown, PDF, static HTML, RTF" },
+      {
+        icon: "document",
+        name: "Markdown",
+        formats: ".md, .markdown, .mdown, .mkd",
+        href: "/markdown",
+      },
+      { icon: "document", name: "PDF", formats: ".pdf", href: "/pdf" },
+      { icon: "document", name: "Other documents", formats: "Static HTML, RTF" },
       { icon: "code", name: "Code & text", formats: "UTF-8 text and source files" },
       { icon: "table", name: "Tables", formats: "CSV, TSV" },
       { icon: "diagram", name: "Diagrams", formats: "Mermaid, Vega-Lite" },
@@ -102,5 +109,160 @@ export const messages = {
     title: "Page not found",
     description: "Page not found. Please return to the homepage.",
     home: "English homepage",
+  },
+  formatGuides: {
+    markdown: {
+      slug: "markdown",
+      title: "Markdown reader for Mac | Folio",
+      description:
+        "Read, edit and compare local Markdown files on Mac. Folio adds an outline, split panes, Finder Quick Look and a command for agent-generated reports.",
+      eyebrow: "Markdown reader for Mac",
+      headline: "Read Markdown in context.",
+      intro:
+        "Open a file or its project folder, keep a reference beside your draft, and switch between rendered Markdown and source without moving the file.",
+      benefitsTitle: "A practical Markdown workspace",
+      benefits: [
+        {
+          title: "Rendered reading",
+          body: "Read headings, lists, tables, links, code blocks and local images in a quiet document view.",
+        },
+        {
+          title: "Outline and split panes",
+          body: "Jump through long documents by heading, or keep two project files open side by side.",
+        },
+        {
+          title: "Edit the original",
+          body: "Switch to source or source with live preview, make a small change, and save it back to the same local file.",
+        },
+        {
+          title: "Quick Look and CLI",
+          body: "Preview Markdown from Finder, the terminal, Raycast or an agent without opening a second editor workflow.",
+        },
+      ],
+      workflowTitle: "Open a Markdown file",
+      workflow: [
+        {
+          title: "Open the project",
+          body: "Press ⌘O and choose a Markdown file or folder. Folio reads it in place; no import is required.",
+        },
+        {
+          title: "Choose the view",
+          body: "Use the file-type control to switch between reading, source, and source with live preview.",
+        },
+        {
+          title: "Preview from anywhere",
+          body: "Run folio preview Report.md for a floating window, or select the file in Finder and press Space.",
+        },
+      ],
+      detailsTitle: "Markdown support",
+      details: [
+        { term: "File extensions", description: ".md, .markdown, .mdown and .mkd" },
+        { term: "Editing", description: "UTF-8 Markdown can be edited and saved on Mac." },
+        {
+          term: "Local content",
+          description: "Relative links and images resolve from the opened project folder.",
+        },
+        {
+          term: "Finder preview",
+          description:
+            "Enable Folio under System Settings → General → Login Items & Extensions → Quick Look.",
+        },
+      ],
+      faqTitle: "Markdown questions",
+      faq: [
+        {
+          question: "Does Folio replace my code editor?",
+          answer:
+            "Folio is designed for reading and small edits. Keep your editor for refactors, formatting automation and project-wide code changes.",
+        },
+        {
+          question: "Can I compare two Markdown files?",
+          answer:
+            "Yes. Open a split pane, then choose a file in each pane. Tabs remain independent on both sides.",
+        },
+        {
+          question: "Can an AI agent open its report in Folio?",
+          answer:
+            "Yes. Install the bundled folio command or agent skill, then open a saved Markdown report in a floating preview or the workspace.",
+        },
+      ],
+      relatedLabel: "Also supported",
+      relatedTitle: "Open PDF files in Folio",
+    },
+    pdf: {
+      slug: "pdf",
+      title: "PDF reader for Mac with split view | Folio",
+      description:
+        "Open local PDFs beside Markdown, code or notes on Mac. Folio keeps project files together and supports split panes, tabs, CLI preview and sharing.",
+      eyebrow: "PDF reader for Mac",
+      headline: "Keep PDFs beside your work.",
+      intro:
+        "Open a local PDF from its project folder, place it next to your notes or code, and move between related files without duplicating them.",
+      benefitsTitle: "PDF reading inside the project",
+      benefits: [
+        {
+          title: "Native PDF view",
+          body: "Read local PDF documents with the system PDF renderer inside Folio's workspace or floating preview.",
+        },
+        {
+          title: "Split panes and tabs",
+          body: "Keep a PDF reference open beside Markdown, source code, a table or another document.",
+        },
+        {
+          title: "Folder context",
+          body: "Browse nearby project files from the same workspace instead of importing copies into a separate library.",
+        },
+        {
+          title: "Open and share",
+          body: "Launch a PDF from the terminal, copy its path, or use the macOS share sheet from Folio.",
+        },
+      ],
+      workflowTitle: "Open a PDF file",
+      workflow: [
+        {
+          title: "Open the file or folder",
+          body: "Press ⌘O and select a PDF, or open the containing project folder to browse related files.",
+        },
+        {
+          title: "Arrange the workspace",
+          body: "Open a split pane and choose the PDF on one side and your notes, code or data on the other.",
+        },
+        {
+          title: "Use a floating preview",
+          body: "Run folio preview Reference.pdf when you want the document beside another app without changing your workspace.",
+        },
+      ],
+      detailsTitle: "PDF support",
+      details: [
+        { term: "File extension", description: ".pdf" },
+        { term: "Rendering", description: "PDFs use the native PDF renderer on macOS." },
+        { term: "Editing", description: "PDF is a read-only format in Folio." },
+        {
+          term: "Storage",
+          description:
+            "Files stay in their original local folders; Folio does not require an import.",
+        },
+      ],
+      faqTitle: "PDF questions",
+      faq: [
+        {
+          question: "Can Folio edit or annotate a PDF?",
+          answer:
+            "No. PDF files are read only in Folio. Use a dedicated PDF editor for annotations, forms or page changes.",
+        },
+        {
+          question: "Can I read a PDF beside a Markdown note?",
+          answer:
+            "Yes. Put the PDF in one pane and the Markdown file in the other, with independent tabs on both sides.",
+        },
+        {
+          question: "Does Folio upload my PDF?",
+          answer:
+            "No. Folio opens the local file in place. Sharing occurs only when you choose a share action.",
+        },
+      ],
+      relatedLabel: "Also supported",
+      relatedTitle: "Read and edit Markdown in Folio",
+    },
   },
 };

@@ -2,6 +2,35 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+/// Track only advertised types. Reading the payload still requires a paste action.
+struct InboxClipboard {
+    private(set) var revision: Int?
+    private(set) var suggestion: String?
+    var notice: String?
+
+    mutating func detect(_ changeCount: Int, types: @autoclosure () -> [String]) {
+        guard revision != changeCount else { return }
+        revision = changeCount
+        suggestion = nil
+        notice = nil
+        let identifiers = types()
+        guard !identifiers.contains("org.nspasteboard.ConcealedType"),
+              !identifiers.contains("org.nspasteboard.TransientType"),
+              let type = ClipboardDocument.preferredType(in: identifiers) else { return }
+        if type.conforms(to: .fileURL) { suggestion = "File on clipboard" }
+        else if type.conforms(to: .pdf) { suggestion = "PDF on clipboard" }
+        else if type.conforms(to: .image) { suggestion = "Image on clipboard" }
+        else if type.conforms(to: .url) { suggestion = "Link on clipboard" }
+        else { suggestion = "Text on clipboard" }
+    }
+
+    mutating func didPaste(_ changeCount: Int, skipped: Int) {
+        guard revision == changeCount else { return }
+        suggestion = nil
+        notice = skipped == 0 ? nil : (skipped == 1 ? "Already in Inbox" : "Skipped \(skipped) duplicates")
+    }
+}
+
 /// A new document made from one pasteboard item. Real files keep their original names.
 struct ClipboardDocument: Sendable {
     let name: String

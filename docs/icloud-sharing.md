@@ -12,10 +12,15 @@ and copies from **Save to Inbox**, file selection, or drag and drop on Mac.
 Opening a Quick Preview alone does not add an Inbox item. **Files** keeps
 long-lived folders and explicitly imported files.
 
-- Choose **File → Paste to Inbox** (Option-Command-V) or click the clipboard
-  in Inbox on Mac. On iPhone and iPad, open **Inbox** and tap **Paste**.
-  Each paste creates a new copy. Changing the clipboard, launching Folio, or
-  returning to the app does not import anything from the clipboard.
+- Choose **+ → New File** inside Inbox to start editing a Markdown or plain text
+  document. On Mac, **File → New File in Inbox…** (Command-N) also works.
+- Choose **File → Paste to Inbox** (Option-Command-V) or **+ → Paste to Inbox**
+  in Inbox on Mac. On iPhone and iPad, open **Inbox** and tap **+ → Paste**.
+  Folio suggests a paste based on the available types. It only reads the
+  contents when you paste. Repeated pastes skip files with the same name and
+  contents in the destination, including numbered copies. Folio skips the
+  comparison for iCloud files that haven’t downloaded. Editing or deleting
+  the previous copy lets you paste the original again.
 - Copied files keep their names. For pasted text, Folio recognizes Markdown,
   HTML, SVG, XML, JSON, Vega-Lite, Mermaid and tabular data (CSV or TSV).
   Other text becomes a plain text file. A single HTTP or HTTPS address becomes
@@ -33,7 +38,10 @@ long-lived folders and explicitly imported files.
   opened in place using **Add Folder** on each device. Local folders and access
   bookmarks stay on their device.
 - Use the Inbox context menu to move a file into a folder. Name collisions
-  receive a numeric suffix. Deleting an iCloud Inbox file deletes that file
+  receive a numeric suffix. Swipe left on a row to reveal **Delete**. On
+  Mac, swipe with two fingers on the trackpad. You can also right-click on
+  Mac or open the file menu on iPhone and iPad. Choose **Delete** and confirm.
+  Deleting an iCloud Inbox file deletes that file
   across devices. The original used to create a Preview copy is unchanged.
 - Inbox files and folders are ordinary documents in the Folio iCloud container,
   separated by build environment. Reading-copy cleanup never manages them.

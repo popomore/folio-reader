@@ -1,0 +1,113 @@
+---
+import { messages } from '../locales/index.ts';
+import { product as config } from '../product';
+import { productActions } from '../site-kit/actions';
+import ProductSite from '../site-kit/ProductSite.astro';
+import type { Locale } from '../site-kit/types';
+import Icon from './Icon.astro';
+import '../styles/folio.css';
+
+interface Props {
+  locale: Locale;
+  format: 'markdown' | 'pdf';
+}
+
+const { locale, format } = Astro.props;
+const product = config;
+const copy = messages[locale].formatGuides[format];
+const a = productActions(product, locale);
+const accessibility = messages[locale].accessibility;
+const zh = locale === 'zh';
+const path = `${zh ? '/zh' : ''}/${copy.slug}`;
+const alternatePath = `${zh ? '' : '/zh'}/${copy.slug}`;
+const related = format === 'markdown' ? 'pdf' : 'markdown';
+const relatedPath = `${zh ? '/zh' : ''}/${related}`;
+---
+
+<ProductSite {product} {locale} page={{ title: copy.title, description: copy.description, path, alternatePath }}>
+  <header class="fo-header fo-container">
+    <a class="fo-brand" href={zh ? '/zh' : '/'} aria-label={`Folio ${accessibility.home}`}>
+      <img src="/icon.png" alt="" width="48" height="48" />Folio
+    </a>
+    <nav aria-label={accessibility.mainNavigation}>
+      <a href={zh ? '/zh/markdown' : '/markdown'}>Markdown</a>
+      <a href={zh ? '/zh/pdf' : '/pdf'}>PDF</a>
+    </nav>
+    <div class="fo-utilities">
+      <a href={alternatePath} lang={zh ? 'en' : 'zh-CN'} aria-label={accessibility.languageLabel}>
+        <Icon name="language" size={16} />{accessibility.languageName}
+      </a>
+      <a href={product.repository}>{messages[locale].actions.source}<Icon name="external" size={14} /></a>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1" class="fo-guide">
+    <section class="fo-guide-hero fo-container" aria-labelledby="guide-title">
+      <p class="eyebrow">{copy.eyebrow}</p>
+      <h1 id="guide-title">{copy.headline}</h1>
+      <p>{copy.intro}</p>
+      <a class="button" href={a.primaryHref}>
+        <Icon name={product.release ? 'download' : 'external'} size={20} />{a.primaryLabel}
+      </a>
+      <p class="requirements">{a.requirements}</p>
+    </section>
+
+    <section class="fo-guide-section fo-container" aria-labelledby="benefits-title">
+      <div class="fo-guide-heading">
+        <h2 id="benefits-title">{copy.benefitsTitle}</h2>
+      </div>
+      <div class="fo-guide-grid">
+        {copy.benefits.map(({ title, body }) => (
+          <article><h3>{title}</h3><p>{body}</p></article>
+        ))}
+      </div>
+    </section>
+
+    <section class="fo-guide-section fo-container" aria-labelledby="workflow-title">
+      <div class="fo-guide-heading">
+        <h2 id="workflow-title">{copy.workflowTitle}</h2>
+      </div>
+      <ol class="fo-guide-steps">
+        {copy.workflow.map(({ title, body }) => (
+          <li><h3>{title}</h3><p>{body}</p></li>
+        ))}
+      </ol>
+    </section>
+
+    <section class="fo-guide-section fo-container" aria-labelledby="details-title">
+      <div class="fo-guide-heading">
+        <h2 id="details-title">{copy.detailsTitle}</h2>
+      </div>
+      <dl class="fo-guide-details">
+        {copy.details.map(({ term, description }) => (
+          <div><dt>{term}</dt><dd>{description}</dd></div>
+        ))}
+      </dl>
+    </section>
+
+    <section class="fo-guide-section fo-container" aria-labelledby="guide-faq-title">
+      <div class="fo-guide-heading">
+        <h2 id="guide-faq-title">{copy.faqTitle}</h2>
+      </div>
+      <div class="fo-questions">
+        {copy.faq.map(({ question, answer }) => (
+          <details><summary>{question}<span class="faq-indicator" aria-hidden="true">+</span></summary><p>{answer}</p></details>
+        ))}
+      </div>
+    </section>
+
+    <section class="fo-guide-related" aria-labelledby="related-title">
+      <p class="eyebrow">{copy.relatedLabel}</p>
+      <h2 id="related-title"><a href={relatedPath}>{copy.relatedTitle}</a></h2>
+    </section>
+  </main>
+
+  <footer class="fo-footer fo-container">
+    <a href={zh ? '/zh' : '/'}>Folio {accessibility.home}</a>
+    <nav aria-label={accessibility.footerLinks}>
+      <a href={product.guide}>{a.guide}</a>
+      <a href={`${product.repository}/blob/main/LICENSE`}>{a.license}</a>
+    </nav>
+    <a href="#top">{a.back}<Icon name="up" size={14} /></a>
+  </footer>
+</ProductSite>

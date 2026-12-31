@@ -5,6 +5,12 @@ import SwiftUI
 final class ReaderPreferences {
     private let defaults: UserDefaults
     var appearance: String { didSet { defaults.set(appearance, forKey: "appearance") } }
+    var palette: FolioColorPalette {
+        didSet {
+            FolioPalette.activePalette = palette
+            defaults.set(palette.rawValue, forKey: "folioColorPalette")
+        }
+    }
     var scale: Double { didSet { defaults.set(scale, forKey: "readingScale") } }
     var fontStyle: ReaderFontStyle {
         didSet {
@@ -14,9 +20,52 @@ final class ReaderPreferences {
     }
     var colorScheme: ColorScheme? { appearance == "light" ? .light : appearance == "dark" ? .dark : nil }
 
+    enum QuickPreset: String, CaseIterable, Identifiable {
+        case vellum, espresso, slate
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+    }
+
+    var quickPreset: QuickPreset {
+        get {
+            if appearance == "dark" { return .espresso }
+            return palette == .slate ? .slate : .vellum
+        }
+        set {
+            switch newValue {
+            case .vellum:
+                palette = .warm
+                appearance = "light"
+            case .espresso:
+                palette = .warm
+                appearance = "dark"
+            case .slate:
+                palette = .slate
+                appearance = "light"
+            }
+        }
+    }
+
+    var pointSize: Int { Int((17 * scale).rounded()) }
+
+    func stepScale(by delta: Double) {
+        let clamped = min(1.4, max(0.8, ((scale + delta) * 20).rounded() / 20))
+        scale = clamped
+    }
+
+    func resetReadingAppearance() {
+        palette = .warm
+        appearance = "system"
+        scale = 1.0
+        fontStyle = .system
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = defaults.string(forKey: "appearance") ?? "system"
+        let storedPalette = FolioColorPalette(rawValue: defaults.string(forKey: "folioColorPalette") ?? "") ?? .warm
+        palette = storedPalette
+        FolioPalette.activePalette = storedPalette
         scale = defaults.object(forKey: "readingScale") as? Double ?? 1
         fontStyle = ReaderFontStyle.resolve(stored: defaults.string(forKey: "readingFontStyle"),
                                             legacySerif: defaults.bool(forKey: "serif"))
@@ -90,6 +139,7 @@ struct FolioApp: App {
                 .environment(library)
                 .environment(preferences)
                 .environment(cloud)
+                .environment(\.folioColorPalette, preferences.palette)
                 .tint(FolioPalette.accent)
                 .preferredColorScheme(preferences.colorScheme)
         }
@@ -129,6 +179,11 @@ struct ReadingSettings: View {
                         Text("Dark").tag("dark")
                     }
                     .accessibilityIdentifier("appearance-picker")
+                    Picker("Palette", selection: $preferences.palette) {
+                        Text("Vellum & Espresso").tag(FolioColorPalette.warm)
+                        Text("Slate").tag(FolioColorPalette.slate)
+                    }
+                    .accessibilityIdentifier("palette-picker")
                 }
                 .listRowBackground(FolioPalette.paper)
                 Section("Reading") {
@@ -166,6 +221,133 @@ struct ReadingSettings: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(FolioPalette.accent)
+        .environment(\.folioColorPalette, preferences.palette)
+        .preferredColorScheme(preferences.colorScheme)
+    }
+}
+
+struct ReadingAppearanceSheet: View {
+    @Environment(ReaderPreferences.self) private var preferences
+    @Environment(\.dismiss) private var dismiss
+    var openFullSettings: (() -> Void)? = nil
+
+    var body: some View {
+        @Bindable var preferences = preferences
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Reading Appearance")
+                    .font(.headline)
+                    .foregroundStyle(FolioPalette.ink)
+                Spacer()
+                Button("Reset") { preferences.resetReadingAppearance() }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(FolioPalette.accent)
+                    .accessibilityIdentifier("reset-appearance")
+            }
+
+            Divider().overlay(FolioPalette.line)
+
+            HStack {
+                Text("Palette")
+                    .font(.subheadline)
+                    .foregroundStyle(FolioPalette.secondaryInk)
+                Spacer()
+                Picker("Palette", selection: $preferences.quickPreset) {
+                    ForEach(ReaderPreferences.QuickPreset.allCases) { preset in
+                        Text(preset.title).tag(preset)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 224)
+                .accessibilityIdentifier("quick-palette-picker")
+            }
+
+            Divider().overlay(FolioPalette.line)
+
+            HStack {
+                Text("Typeface")
+                    .font(.subheadline)
+                    .foregroundStyle(FolioPalette.secondaryInk)
+                Spacer()
+                Picker("Typeface", selection: $preferences.fontStyle) {
+                    Text("Sans").tag(ReaderFontStyle.system)
+                    Text("Serif").tag(ReaderFontStyle.editorial)
+                    Text("Mono").tag(ReaderFontStyle.quattro)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 224)
+                .accessibilityIdentifier("quick-typeface-picker")
+            }
+
+            Divider().overlay(FolioPalette.line)
+
+            HStack {
+                Text("Text Size")
+                    .font(.subheadline)
+                    .foregroundStyle(FolioPalette.secondaryInk)
+                Spacer()
+                HStack(spacing: 10) {
+                    Button {
+                        preferences.stepScale(by: -0.05)
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 34, height: 30)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .disabled(preferences.scale <= 0.8)
+                    .accessibilityLabel("Decrease Text Size")
+                    .accessibilityIdentifier("decrease-text-size")
+
+                    Text("\(preferences.pointSize)pt")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(FolioPalette.ink)
+                        .frame(minWidth: 42)
+                        .accessibilityIdentifier("text-size-value")
+
+                    Button {
+                        preferences.stepScale(by: 0.05)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 34, height: 30)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .disabled(preferences.scale >= 1.4)
+                    .accessibilityLabel("Increase Text Size")
+                    .accessibilityIdentifier("increase-text-size")
+                }
+            }
+
+            if let openFullSettings {
+                Divider().overlay(FolioPalette.line)
+                Button {
+                    dismiss()
+                    openFullSettings()
+                } label: {
+                    HStack {
+                        Label("All Settings", systemImage: "gearshape")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(FolioPalette.ink)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(FolioPalette.secondaryInk)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(minWidth: 300)
+        .background(FolioPalette.surface)
+        .tint(FolioPalette.accent)
+        .environment(\.folioColorPalette, preferences.palette)
         .preferredColorScheme(preferences.colorScheme)
     }
 }

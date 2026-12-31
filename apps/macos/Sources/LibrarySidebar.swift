@@ -3,6 +3,7 @@ import SwiftUI
 struct LibrarySidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
+    @Environment(\.scenePhase) private var scenePhase
     @State private var creating = false
     @State private var folderName = ""
     @State private var showingRecent = false
@@ -53,6 +54,13 @@ struct LibrarySidebar: View {
             }
             Button("Cancel", role: .cancel) { folderName = "" }
         } message: { Text("This folder will appear in Files on your other devices.") }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                model.detectInboxClipboard()
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
         .task(id: model.inboxRevision.uuidString + (model.cloud.account ?? "")) {
             while !Task.isCancelled {
                 do {
@@ -94,15 +102,31 @@ struct LibrarySidebar: View {
 
             Spacer(minLength: 0)
 
-            Button("Paste to Inbox", systemImage: "doc.on.clipboard") {
-                model.pasteToInbox()
+            Menu {
+                Button("New File…", systemImage: "square.and.pencil") { model.showingNewInboxFile = true }
+                    .disabled(model.creatingInboxFile)
+                Button("Add Files…", systemImage: "doc.badge.plus") {
+                    let panel = NSOpenPanel()
+                    panel.allowsMultipleSelection = true
+                    guard panel.runModal() == .OK else { return }
+                    Task {
+                        do { try await model.addToInbox(panel.urls) }
+                        catch { model.error = error.localizedDescription }
+                    }
+                }
+                Button("Paste to Inbox", systemImage: "doc.on.clipboard") { model.pasteToInbox() }
+                    .disabled(model.pastingToInbox)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(WorkspaceButton())
-            .frame(width: 28, height: 28)
-            .foregroundStyle(FolioPalette.ink)
-            .help("Paste to Inbox (⌥⌘V)")
-            .disabled(model.pastingToInbox)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Add to Inbox")
+            .help("New File, Add Files, or Paste to Inbox")
         }
         .padding(.horizontal, 10)
         .frame(height: 38)
@@ -137,6 +161,8 @@ struct LibrarySidebar: View {
                         .disabled(!model.cloud.available)
                     Button("Add Files…", systemImage: "doc.badge.plus") { model.choose(keep: true) }
                     Divider()
+                    Button("New File in Inbox…", systemImage: "square.and.pencil") { model.showingNewInboxFile = true }
+                        .disabled(model.creatingInboxFile)
                     Button("Paste to Inbox", systemImage: "doc.on.clipboard") { model.pasteToInbox() }
                         .disabled(model.pastingToInbox)
                 } label: {
@@ -231,7 +257,7 @@ struct LibrarySidebar: View {
                     Text("Inbox")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(FolioPalette.ink)
-                    Text(inboxCount == 0 ? "Paste, drop, or send files" : "\(inboxCount) \(inboxCount == 1 ? "item" : "items") waiting")
+                    Text(model.inboxClipboard.suggestion ?? (inboxCount == 0 ? "Paste, drop, or send files" : "\(inboxCount) \(inboxCount == 1 ? "item" : "items") waiting"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(WorkspaceStyle.secondaryText)
                         .lineLimit(1)
@@ -259,6 +285,7 @@ struct LibrarySidebar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(inboxCount > 0 ? "Inbox, \(inboxCount) items" : "Inbox")
         .accessibilityIdentifier("library-inbox")
+        .accessibilityValue(model.inboxClipboard.suggestion ?? "")
         .dropDestination(for: URL.self) { urls, _ in
             guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
             Task {
