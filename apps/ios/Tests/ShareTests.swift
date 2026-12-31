@@ -83,6 +83,18 @@ final class ShareTests: XCTestCase {
         XCTAssertTrue(try inbox.pending().isEmpty)
     }
 
+    func testPastingOneItemAgainFindsItsNumberedCopyFromABatch() async throws {
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let store = LibraryStore(base: base.appendingPathComponent("App"))
+        let batch = ["Alpha", "Beta"].map { NSItemProvider(object: $0 as NSString) }
+        try await store.paste(batch, into: inbox, account: nil)
+        XCTAssertEqual(Set(store.inboxFiles.map(\.name)), ["Clipboard.txt", "Clipboard 2.txt"])
+
+        let skipped = try await store.paste([NSItemProvider(object: "Beta" as NSString)], into: inbox, account: nil)
+        XCTAssertEqual(skipped, 1)
+        XCTAssertEqual(store.inboxFiles.count, 2)
+    }
+
     func testRepeatedPastesSkipOnlyMatchingContentInTheSameDestination() async throws {
         let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
         let app = base.appendingPathComponent("App")

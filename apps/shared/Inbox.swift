@@ -98,11 +98,15 @@ enum InboxIO {
         let manager = FileManager.default
         return candidates.contains { url in
             if url.lastPathComponent != source.name {
-                // Inbox transfers resolve name collisions with " (2)", " (3)", etc.
+                // iOS staging adds " 2", while Inbox transfers add " (2)".
                 let name = url.deletingPathExtension().lastPathComponent
-                let prefix = stem + " ("
-                guard url.pathExtension == ext, name.hasPrefix(prefix), name.hasSuffix(")"),
-                      let suffix = Int(name.dropFirst(prefix.count).dropLast()), suffix >= 2 else { return false }
+                let prefix = stem + " "
+                guard url.pathExtension == ext, name.hasPrefix(prefix) else { return false }
+                var suffix = name.dropFirst(prefix.count)
+                if suffix.first == "(", suffix.last == ")" {
+                    suffix = suffix.dropFirst().dropLast()
+                }
+                guard let number = Int(suffix), number >= 2, String(number) == suffix else { return false }
             }
             guard let saved = try? InboxEntry(url), saved.size == source.size else { return false }
             if manager.isUbiquitousItem(at: url),
