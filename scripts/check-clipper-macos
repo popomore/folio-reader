@@ -85,3 +85,38 @@ with tempfile.TemporaryDirectory() as home:
         finally:
             server.shutdown()
             thread.join()
+
+    # Verify v2 native host actions: ping, direct binary PNG, chunked upload, HTML-to-PDF, and safe open rejection.
+    def raw_request(payload):
+        data = json.dumps(payload, ensure_ascii=False).encode()
+        return send(struct.pack("=I", len(data)) + data)
+
+    ping = raw_request({"action": "ping"})
+    assert ping.get("ok") is True and ping.get("bundle") == bundle
+    assert any(d["id"] == "local" for d in ping.get("destinations", []))
+
+    direct_png = raw_request({
+        "title": "Long Capture",
+        "file": {"format": "png", "data": base64.b64encode(image).decode()},
+    })
+    assert direct_png == {"filename": "Long Capture.png"}
+    assert (inbox / "Long Capture.png").read_bytes() == image
+
+    upload_id = "11111111-2222-3333-4444-555555555555"
+    mid = len(image) // 2
+    assert raw_request({"action": "stage", "uploadId": upload_id, "data": base64.b64encode(image[:mid]).decode()}).get("ok") is True
+    assert raw_request({"action": "stage", "uploadId": upload_id, "data": base64.b64encode(image[mid:]).decode()}).get("ok") is True
+    committed = raw_request({"action": "commit", "uploadId": upload_id, "title": "Chunked Shot", "format": "png"})
+    assert committed == {"filename": "Chunked Shot.png"}
+    assert (inbox / "Chunked Shot.png").read_bytes() == image
+    assert not list(inbox.glob(".clip-upload-*"))
+
+    pdf_reply = raw_request({
+        "title": "Printed Report",
+        "pdf": {"html": "<!doctype html><html><body><h1>Printed Report</h1><p>Offline PDF body.</p></body></html>", "layout": "a4"},
+    })
+    assert pdf_reply == {"filename": "Printed Report.pdf"}
+    assert (inbox / "Printed Report.pdf").read_bytes().startswith(b"%PDF-")
+
+    assert "error" in raw_request({"action": "open", "filename": "../escape.md"})
+    assert "error" in raw_request({"action": "open", "filename": "nonexistent.md"})
