@@ -170,7 +170,9 @@ final class LibraryStore {
         let count: Int
     }
 
-    func paste(_ providers: [NSItemProvider], into inbox: ShareInbox, account: String?) async throws {
+    @discardableResult
+    func paste(_ providers: [NSItemProvider], into inbox: ShareInbox, account: String?,
+               connection: CloudConnection? = nil) async throws -> Int {
         guard (1...ShareInbox.maximumFiles).contains(providers.count) else {
             throw ShareInbox.Failure(message: "Copy up to 20 items and try again.")
         }
@@ -179,23 +181,57 @@ final class LibraryStore {
         for provider in providers {
             try await InboxPaste.receive(provider, into: stage)
         }
-        _ = try await receiveShares(in: inbox, paste: (stage, account))
+        let receipt = try await submit(stage, in: inbox, account: account, fromClipboard: true, connection: connection)
+        return providers.count - (receipt?.names.count ?? 0)
     }
 
-    func receiveShares(in inbox: ShareInbox, paste: (stage: ShareInbox.Stage, account: String?)? = nil) async throws -> ReceivedFiles? {
-        // A paste needs its own pass. Ordinary receivers may share a navigation result.
+    func createInboxFile(named input: String, in inbox: ShareInbox, account: String?) async throws -> FileSelection {
+        let name = try InboxIO.newFileName(input)
+        let stage = try inbox.stage()
+        defer { stage.discard() }
+        try stage.write(Data(), name: name)
+        guard let receipt = try await submit(stage, in: inbox, account: account, fromClipboard: false) else {
+            throw CloudFailure.stale
+        }
+        let path = "\(receipt.directory)/\(name)"
+        guard let file = inboxFiles.first(where: { $0.path == path }),
+              let folder = folders.first(where: { $0.id == file.folderID }) else { throw CloudFailure.stale }
+        let selection = FileSelection(folder: folder, path: file.path)
+        selection.session(storage: storage).editOnOpen = true
+        return selection
+    }
+
+    // Serialize each local submission with incoming shares, without consuming their navigation.
+    private func submit(_ stage: ShareInbox.Stage, in inbox: ShareInbox, account: String?,
+                        fromClipboard: Bool, connection: CloudConnection? = nil) async throws -> ShareInbox.Receipt? {
+        while let active = receiveTask { _ = await active.result }
+        var submitted: ShareInbox.Receipt?
+        let task = Task<ReceivedFiles?, Error> { @MainActor in
+            defer { receiveTask = nil }
+            if fromClipboard {
+                let paths = inboxFiles.filter { $0.destination == account }.map(\.path)
+                let cloud = connection?.account == account ? connection : nil
+                guard try await InboxPaste.removeDuplicates(from: stage, in: inbox, paths: paths, cloud: cloud) else { return nil }
+            }
+            let receipt = try inbox.commit(stage, account: account, fromClipboard: fromClipboard)
+            submitted = receipt
+            do { _ = try await register([receipt], in: inbox) }
+            catch {
+                throw ShareInbox.Failure(message: "Your file is saved on this device. Reopen Folio to finish adding it to Inbox. \(error.localizedDescription)")
+            }
+            return nil
+        }
+        receiveTask = task
+        _ = try await task.value
+        return submitted
+    }
+
+    func receiveShares(in inbox: ShareInbox) async throws -> ReceivedFiles? {
         while let active = receiveTask {
-            if case .success(let files?) = await active.result, paste == nil { return files }
+            if case .success(let files?) = await active.result { return files }
         }
         let task = Task<ReceivedFiles?, Error> { @MainActor in
             defer { receiveTask = nil }
-            if let paste {
-                let receipt = try inbox.commit(paste.stage, account: paste.account, fromClipboard: true)
-                do { return try await register([receipt], in: inbox) }
-                catch {
-                    throw ShareInbox.Failure(message: "Your paste is saved on this device. Reopen Folio to finish adding it to Inbox. \(error.localizedDescription)")
-                }
-            }
             return try await register(inbox.pending(), in: inbox)
         }
         receiveTask = task

@@ -316,11 +316,37 @@ struct OpenWithMenu: View {
     let file: URL
     let model: ReaderModel
 
+    // Launch Services may list the same app from several build directories and aliases.
+    static func applications(_ urls: [URL], current: URL, defaultApplication: URL?) -> [URL] {
+        let installed = FileManager.default.urls(for: .applicationDirectory, in: [.localDomainMask, .userDomainMask])
+        func identity(_ url: URL) -> String {
+            Bundle(url: url)?.bundleIdentifier ?? url.resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        func priority(_ url: URL) -> Int {
+            let inApplications = installed.contains { url.pathComponents.starts(with: $0.pathComponents) }
+            return (inApplications ? 2 : 0) + (url == defaultApplication ? 1 : 0)
+        }
+
+        let ownID = identity(current)
+        var order: [String] = []
+        var choices: [String: URL] = [:]
+        for url in urls {
+            let id = identity(url)
+            guard id != ownID else { continue }
+            if let previous = choices[id] {
+                guard priority(url) > priority(previous) else { continue }
+            } else { order.append(id) }
+            choices[id] = url
+        }
+        return order.compactMap { choices[$0] }
+    }
+
     var body: some View {
         Menu("Open With") {
             let workspace = NSWorkspace.shared
             let defaultApplication = workspace.urlForApplication(toOpen: file)
-            let candidates = workspace.urlsForApplications(toOpen: file).filter { $0 != Bundle.main.bundleURL }
+            let candidates = Self.applications(workspace.urlsForApplications(toOpen: file), current: Bundle.main.bundleURL,
+                                               defaultApplication: defaultApplication)
             ForEach(candidates, id: \.self) { application in
                 let name = application.deletingPathExtension().lastPathComponent
                 let title = application == defaultApplication ? name + " (Default)" : name

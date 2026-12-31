@@ -4,6 +4,30 @@ import XCTest
 @testable import Folio
 
 final class ClipboardDocumentTests: XCTestCase {
+    func testClipboardSuggestionsUseTypesOnlyAndDismissThePastedRevision() {
+        var board = InboxClipboard()
+        board.detect(1, types: [UTType.plainText.identifier, UTType.url.identifier])
+        XCTAssertEqual(board.suggestion, "Link on clipboard")
+        board.didPaste(1, skipped: 0)
+        board.detect(1, types: [UTType.url.identifier])
+        XCTAssertNil(board.suggestion)
+        board.detect(2, types: [UTType.plainText.identifier, UTType.png.identifier])
+        board.didPaste(1, skipped: 1)
+        XCTAssertEqual(board.suggestion, "Image on clipboard")
+        board.detect(3, types: [UTType.pdf.identifier])
+        XCTAssertEqual(board.suggestion, "PDF on clipboard")
+        board.detect(4, types: [UTType.fileURL.identifier, UTType.pdf.identifier])
+        XCTAssertEqual(board.suggestion, "File on clipboard")
+        board.detect(5, types: [UTType.utf8PlainText.identifier])
+        XCTAssertEqual(board.suggestion, "Text on clipboard")
+        board.detect(6, types: [UTType.plainText.identifier, "org.nspasteboard.ConcealedType"])
+        XCTAssertNil(board.suggestion)
+        board.detect(7, types: [UTType.audio.identifier])
+        XCTAssertNil(board.suggestion)
+        board.detect(8, types: [])
+        XCTAssertNil(board.suggestion)
+    }
+
     func testRecognizedTextKeepsItsBytesAndOpensInTheExpectedReader() throws {
         let examples: [(String, String, FileKind)] = [
             (" \r\n# 剪贴板\r\n\r\n正文  \r\n", "md", .markdown),

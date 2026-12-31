@@ -44,6 +44,9 @@ struct Folio: App {
             }
             #endif
             CommandGroup(replacing: .newItem) {
+                Button("New File in Inbox…") { model.showingNewInboxFile = true }
+                    .keyboardShortcut("n")
+                    .disabled(!workspaceFocused || model.creatingInboxFile)
                 Button("Open…") { model.choose() }.keyboardShortcut("o").disabled(!workspaceFocused)
                 Menu("Open Recent") {
                     if model.visibleRecent.isEmpty {
@@ -161,6 +164,7 @@ private struct WorkspaceSceneContent: View {
 
     var body: some View {
         ReaderWindow(model: model)
+            .modifier(NewInboxFilePrompt(presented: $model.showingNewInboxFile, create: model.createInboxFile))
             .safeAreaInset(edge: .bottom) {
                 if let notice = model.cloud.notice {
                     HStack {

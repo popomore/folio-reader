@@ -35,6 +35,7 @@ final class DocumentSession {
         didSet { if draft != oldValue { draftVersion &+= 1 } }
     }
     var recovered = false
+    var editOnOpen = false
     var editing = false {
         didSet { if oldValue && !editing { reconcilePendingObservation() } }
     }
@@ -67,6 +68,10 @@ final class DocumentSession {
         defer {
             loadInFlight = false
             loading = false
+            if editOnOpen, error == nil, evictedURL == nil, canEdit {
+                editOnOpen = false
+                beginEditing()
+            }
             reconcilePendingObservation()
         }
         error = nil

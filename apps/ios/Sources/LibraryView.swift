@@ -26,10 +26,12 @@ struct LibraryView: View {
     @State private var inboxQuery = ""
     @State private var inboxFilter: InboxFilter = .all
     @State private var inboxPasteRevision = UUID()
+    @State private var showingInboxActions = false
+    @State private var showingNewInboxFile = false
+    @State private var inboxClipboard = InboxClipboard()
     @State private var pasting = false
     @State private var cloudInbox: [InboxEntry] = []
-    @State private var deleting: InboxEntry?
-    @State private var deletingFile: LibraryLooseFile?
+    @State private var deleting: InboxDeletion?
     @State private var syncing = false
     @State private var syncError: String?
     @State private var filter = LibraryFilter()
@@ -44,6 +46,12 @@ struct LibraryView: View {
         var ids = readInboxIDs
         guard ids.insert(id).inserted else { return }
         readInboxIDsRaw = ids.sorted().suffix(200).joined(separator: "\n")
+    }
+
+    private func detectInboxClipboard() {
+        guard scenePhase == .active, navigation.routes.isEmpty || navigation.routes.last == .inbox else { return }
+        let board = UIPasteboard.general
+        inboxClipboard.detect(board.changeCount, types: board.types)
     }
 
     var body: some View {
@@ -61,6 +69,7 @@ struct LibraryView: View {
                 navigation.adapt(toCompact: next)
             }
             .onChange(of: navigation.routes) { _, _ in
+                detectInboxClipboard()
                 if compactLayout { navigation.synchronizeCompactSelection() }
                 if navigation.selected == nil { Task { await refreshInbox() } }
             }
@@ -77,6 +86,7 @@ struct LibraryView: View {
             .onOpenURL(perform: handleOpenURL)
             .task(id: scenePhase) {
                 if scenePhase == .active {
+                    detectInboxClipboard()
                     async let initial: Void = cloud.refresh()
                     await receiveShares()
                     await initial
@@ -90,6 +100,9 @@ struct LibraryView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 Task { await receiveShares() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+                detectInboxClipboard()
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSUbiquityIdentityDidChange)) { _ in
                 cloud.accountChanged()
@@ -182,11 +195,11 @@ struct LibraryView: View {
                 Button("Cancel", role: .cancel) { name = "" }
             } message: { Text("This folder will appear in Files on your other devices.") }
             .sheet(isPresented: $settings) { ReadingSettings() }
-            .alert("Delete \(deleting?.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
-                Button("Delete", role: .destructive) { relocate(deletingFile, entry: entry, to: nil) }
+            .alert("Delete \(deleting?.entry.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { deletion in
+                Button("Delete", role: .destructive) { relocate(deletion.file, entry: deletion.entry, to: nil) }
                 Button("Cancel", role: .cancel) {}
-            } message: { entry in
-                Text(entry.account == nil ? "This permanently deletes the Inbox file on this device." : "This permanently deletes the iCloud file on all your devices.")
+            } message: { deletion in
+                Text(deletion.entry.account == nil ? "This permanently deletes the Inbox file on this device." : "This permanently deletes the iCloud file on all your devices.")
             }
             .alert("Unable to Complete Action", isPresented: Binding(
                 get: { library.error != nil }, set: { if !$0 { library.error = nil } }
@@ -546,6 +559,16 @@ struct LibraryView: View {
     private var inboxEntryCard: some View {
         let count = allInboxItems.count
         let unreadCount = allInboxItems.filter { !readInboxIDs.contains($0.id) }.count
+        let summary: String
+        if count == 0 {
+            summary = "Shares, clips, pasted & sent files"
+        } else if unreadCount == count {
+            summary = "\(count) new"
+        } else if unreadCount > 0 {
+            summary = "\(unreadCount) new · \(count) waiting"
+        } else {
+            summary = "\(count) \(count == 1 ? "item" : "items") waiting"
+        }
         return Button {
             navigation.routes.append(.inbox)
         } label: {
@@ -561,11 +584,7 @@ struct LibraryView: View {
                     Text("Inbox")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(FolioPalette.ink)
-                    Text(count == 0
-                         ? "Shares, clips & sent files"
-                         : (unreadCount == count
-                            ? "\(count) new"
-                            : (unreadCount > 0 ? "\(unreadCount) new · \(count) waiting" : "\(count) \(count == 1 ? "item" : "items") waiting")))
+                    Text(inboxClipboard.suggestion ?? summary)
                         .font(.caption)
                         .foregroundStyle(FolioPalette.secondaryInk)
                         .lineLimit(1)
@@ -592,6 +611,7 @@ struct LibraryView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(count > 0 ? "Inbox, \(count) items" : "Inbox")
         .accessibilityIdentifier("open-inbox")
+        .accessibilityValue(inboxClipboard.suggestion ?? "")
     }
 
     @ViewBuilder
@@ -615,22 +635,14 @@ struct LibraryView: View {
             return InboxTriageActions(
                 originLabel: origin,
                 folders: moveDestinations(file: local, entry: nil),
-                onDelete: {
-                    do {
-                        deletingFile = local
-                        deleting = try library.entry(local)
-                    } catch { library.error = error.localizedDescription }
-                }
+                onDelete: { confirmDeletion(.local(local)) }
             )
         }
         if let entry = cloudInbox.first(where: { $0.account == cloud.account && matches(selection, $0) }) {
             return InboxTriageActions(
                 originLabel: "iCloud",
                 folders: moveDestinations(file: nil, entry: entry),
-                onDelete: {
-                    deletingFile = nil
-                    deleting = entry
-                }
+                onDelete: { confirmDeletion(.cloud(entry)) }
             )
         }
         return nil
@@ -699,6 +711,11 @@ struct LibraryView: View {
         }
     }
 
+    private struct InboxDeletion {
+        let entry: InboxEntry
+        let file: LibraryLooseFile?
+    }
+
     private var allInboxItems: [InboxItem] {
         let local = library.inboxFiles.map(InboxItem.local)
         let shared = cloudInbox.filter { $0.account == cloud.account }.map(InboxItem.cloud)
@@ -734,10 +751,6 @@ struct LibraryView: View {
                     inboxLabel(item, local: file)
                 }
                 .accessibilityIdentifier("library-file:\(file.path)")
-                .contextMenu {
-                    retryWebImport(file)
-                    inboxActions(file: file, entry: nil)
-                }
             }
         case .cloud(let entry):
             Button {
@@ -750,7 +763,6 @@ struct LibraryView: View {
             } label: {
                 inboxLabel(item, local: nil)
             }
-            .contextMenu { inboxActions(file: nil, entry: entry) }
         }
     }
 
@@ -808,28 +820,44 @@ struct LibraryView: View {
         }
         .foregroundStyle(FolioPalette.secondaryInk)
         .padding(.vertical, 10)
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
         .frame(minHeight: 62)
-        .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(FolioPalette.line, lineWidth: 1)
-        }
         .contentShape(Rectangle())
     }
 
+    private func inboxDestination() throws -> (ShareInbox, String?) {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["FOLIO_UI_TEST_LIBRARY"] != nil {
+            return (try ShareInbox(root: library.storage.appendingPathComponent("FixtureInbox")), nil)
+        }
+        #endif
+        return (try ShareInbox(), ShareInbox.destination)
+    }
+
+    private func createInboxFile(_ name: String) {
+        showingInboxActions = false
+        perform {
+            let (inbox, account) = try inboxDestination()
+            let selection = try await library.createInboxFile(named: name, in: inbox, account: account)
+            inboxQuery = ""
+            inboxFilter = .all
+            if let file = library.inboxFiles.first(where: { $0.folderID == selection.folder.id && $0.path == selection.path }) {
+                markInboxRead(InboxItem.local(file).id)
+            }
+            inboxPasteRevision = UUID()
+            navigation.open(selection, compact: compactLayout)
+        }
+    }
+
     private func pasteToInbox(_ providers: [NSItemProvider]) {
+        let revision = UIPasteboard.general.changeCount
+        showingInboxActions = false
         perform {
             pasting = true
             defer { pasting = false }
-            var root: URL?
-            #if DEBUG && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.environment["FOLIO_UI_TEST_LIBRARY"] != nil {
-                root = library.storage.appendingPathComponent("FixtureInbox")
-            }
-            #endif
-            let account = root == nil ? ShareInbox.destination : nil
-            try await library.paste(providers, into: ShareInbox(root: root), account: account)
+            let (inbox, account) = try inboxDestination()
+            let skipped = try await library.paste(providers, into: inbox, account: account, connection: cloud.inboxConnection)
+            inboxClipboard.didPaste(revision, skipped: skipped)
             inboxQuery = ""
             inboxFilter = .all
             inboxPasteRevision = UUID()
@@ -837,9 +865,41 @@ struct LibraryView: View {
         }
     }
 
+    private var addToInboxButton: some View {
+        Button("Add to Inbox", systemImage: "plus") { showingInboxActions = true }
+            .labelStyle(.iconOnly)
+            .accessibilityIdentifier("add-to-inbox")
+            .disabled(library.busy)
+            .popover(isPresented: $showingInboxActions) {
+                // Keep the native paste control in a real view so the system can authorize a tap.
+                VStack(alignment: .leading, spacing: 10) {
+                    Button {
+                        showingNewInboxFile = true
+                    } label: {
+                        Label("New File", systemImage: "square.and.pencil")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityIdentifier("new-inbox-file")
+                    Divider()
+                    PasteButton(supportedContentTypes: ClipboardDocument.types, payloadAction: pasteToInbox)
+                        .labelStyle(.titleAndIcon)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityLabel("Paste to Inbox")
+                        .accessibilityIdentifier("paste-to-inbox")
+                }
+                .padding(16)
+                .frame(minWidth: 200, idealWidth: 240)
+                .modifier(NewInboxFilePrompt(presented: $showingNewInboxFile, create: createInboxFile))
+                .presentationCompactAdaptation(.popover)
+            }
+    }
+
     private var inboxList: some View {
         let items = inboxItems
         let total = allInboxItems.count
+        let unfiltered = inboxQuery.isEmpty && inboxFilter == .all
         return List {
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Inbox Filter", selection: $inboxFilter) {
@@ -850,14 +910,13 @@ struct LibraryView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("inbox-filter-picker")
 
-                // Keep the system paste control outside the navigation bar's visual effects.
-                HStack {
-                    PasteButton(supportedContentTypes: ClipboardDocument.types, payloadAction: pasteToInbox)
-                        .buttonBorderShape(.capsule)
-                        .accessibilityLabel("Paste to Inbox")
-                        .accessibilityIdentifier("paste-to-inbox")
-                        .disabled(library.busy)
-                    if pasting { ProgressView().accessibilityLabel("Pasting to Inbox") }
+                if pasting {
+                    ProgressView("Pasting to Inbox")
+                } else if let detail = inboxClipboard.suggestion ?? inboxClipboard.notice {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(FolioPalette.secondaryInk)
+                        .accessibilityIdentifier(inboxClipboard.suggestion == nil ? "inbox-clipboard-notice" : "inbox-clipboard-suggestion")
                 }
             }
             .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 8, trailing: 16))
@@ -870,18 +929,35 @@ struct LibraryView: View {
             }
             if items.isEmpty {
                 FolioEmptyState(
-                    (inboxQuery.isEmpty && inboxFilter == .all) ? "Inbox Is Empty" : "No Matching Files",
-                    systemImage: (inboxQuery.isEmpty && inboxFilter == .all) ? "tray" : "magnifyingglass",
-                    description: "Paste files, images, text, or web links here, or choose Folio in the share sheet."
+                    unfiltered ? "Inbox Is Empty" : "No Matching Files",
+                    systemImage: unfiltered ? "tray" : "magnifyingglass",
+                    description: unfiltered ? "Tap + to create a file or paste from the clipboard, or choose Folio in the share sheet." : "Try a different file name or filter."
                 )
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
             ForEach(items) { item in
-                inboxRow(item)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                    .listRowBackground(FolioPalette.surface)
-                    .listRowSeparator(.hidden)
+                HStack(spacing: 0) {
+                    inboxRow(item)
+                        .buttonStyle(.plain)
+                        .contextMenu { inboxActions(item) }
+                    Menu { inboxActions(item) } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("File Actions")
+                    .accessibilityValue(item.name)
+                }
+                .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(FolioPalette.line, lineWidth: 1)
+                }
+                .inboxSwipeToDelete { confirmDeletion(item) }
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(FolioPalette.surface)
+                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -889,14 +965,27 @@ struct LibraryView: View {
         .background(FolioPalette.surface)
         .id(inboxPasteRevision)
         .navigationTitle("Inbox")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { addToInboxButton } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(FolioPalette.surface, for: .navigationBar)
         .searchable(text: $inboxQuery, prompt: "Search Inbox")
         .refreshable { await cloud.refresh(); await refreshInbox() }
     }
 
+    private func confirmDeletion(_ item: InboxItem) {
+        do {
+            switch item {
+            case .local(let file): deleting = InboxDeletion(entry: try library.entry(file), file: file)
+            case .cloud(let entry): deleting = InboxDeletion(entry: entry, file: nil)
+            }
+        } catch { library.error = error.localizedDescription }
+    }
+
     @ViewBuilder
-    private func inboxActions(file: LibraryLooseFile?, entry: InboxEntry?) -> some View {
+    private func inboxActions(_ item: InboxItem) -> some View {
+        let file: LibraryLooseFile? = if case .local(let file) = item { file } else { nil }
+        let entry: InboxEntry? = if case .cloud(let entry) = item { entry } else { nil }
+        if let file { retryWebImport(file) }
         if !library.listedFolders.isEmpty || !cloud.sharedFolders.isEmpty {
             Menu("Move to Folder") {
                 ForEach(cloud.sharedFolders, id: \.self) { url in
@@ -907,12 +996,7 @@ struct LibraryView: View {
                 }
             }
         }
-        Button("Delete…", role: .destructive) {
-            do {
-                deletingFile = file
-                if let file { deleting = try library.entry(file) } else { deleting = entry }
-            } catch { library.error = error.localizedDescription }
-        }
+        Button("Delete…", role: .destructive) { confirmDeletion(item) }
     }
 
     private func matches(_ selection: FileSelection, _ entry: InboxEntry) -> Bool {
@@ -938,6 +1022,7 @@ struct LibraryView: View {
             _ = try await library.relocate(source, file: file, to: shared ?? access?.root, connection: cloud.inboxConnection) {
                 inUse(source, draftsOnly: true)
             }
+            inboxClipboard.notice = nil
             if let selected = navigation.selected, matches(selected, source) { navigation.selected = nil }
             navigation.routes.removeAll { if case .file(let selection) = $0 { matches(selection, source) } else { false } }
             await refreshInbox()
