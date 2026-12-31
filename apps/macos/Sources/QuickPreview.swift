@@ -82,7 +82,8 @@ struct QuickPreview: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Choose File", systemImage: "folder") { choose() }
-                if let url = tab?.location.url {
+                if let tab, let url = tab.location.url {
+                    RenameFileButton(location: tab.location, model: model).help("Rename File")
                     CopyPathButton(url: url).help("Copy File Path")
                     Button("Save to Inbox", systemImage: "tray.and.arrow.down") {
                         saving = true
@@ -93,7 +94,7 @@ struct QuickPreview: View {
                                 inboxMessage = "Saved to Inbox"
                             } catch { inboxMessage = error.localizedDescription }
                         }
-                    }.disabled(saving || tab?.dirty == true).help("Save a copy to Inbox")
+                    }.disabled(saving || tab.dirty).help("Save a copy to Inbox")
                     Button("Add Containing Folder", systemImage: "folder.badge.plus") {
                         openInWorkspace(url.deletingLastPathComponent())
                     }.help("Add Containing Folder")
@@ -136,6 +137,7 @@ struct QuickPreview: View {
         let next = ReaderTab(location: location)
         next.pendingFragment = fragment
         tab = next
+        model.previewTab = next
         next.load(preferDefaultMode: false)
     }
 
@@ -152,6 +154,7 @@ struct QuickPreview: View {
 
     private func showError(_ error: any Error) {
         tab = nil
+        model.previewTab = nil
         self.error = error.localizedDescription
     }
 

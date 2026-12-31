@@ -62,6 +62,9 @@ struct Folio: App {
                 Button("Paste to Inbox") { model.pasteToInbox() }
                     .keyboardShortcut("v", modifiers: [.command, .option])
                     .disabled(!workspaceFocused || model.pastingToInbox)
+                if let tab = workspaceFocused ? model.active : previewTab, !tab.cloudReadOnly {
+                    RenameFileButton(location: tab.location, model: model)
+                }
                 if workspaceFocused {
                     Button("Close Tab", action: model.closeActive)
                         .keyboardShortcut("w").disabled(model.active == nil && !model.showingGit)
