@@ -139,7 +139,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.combined-apple != 'true' && contains(fromJSON(needs.changes.outputs.ci), 'macos')
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -161,6 +161,9 @@ jobs:
           from testflight_macos import check_app
           check_app(Path(".build/testflight/Folio.app"), "1.0.0", "1")
           PY
+          testflight_cli="$PWD/.build/testflight/Folio.app/Contents/Resources/folio"
+          test "$("$testflight_cli" -v)" = "1.0.0"
+          test "$("$testflight_cli" supports README.md)" = markdown
           rustup show active-toolchain
           app="$(scripts/build-macos)"
           info="$app/Contents/Info.plist"
@@ -202,6 +205,8 @@ jobs:
           cli="$app/Contents/Helpers/folio"
           "$cli" --help
           test "$("$cli" --version)" = "$(plutil -extract CFBundleShortVersionString raw "$info")"
+          test "$("$cli" -v)" = "$("$cli" --version)"
+          test "$("$cli" --app "$PWD/.build/testflight/Folio.app" -v)" = "1.0.0"
           test "$("$cli" supports -- "-Notes Pack.ZIP")" = archive
           test "$("$cli" supports "activity.vl.json")" = vega
           test "$("$cli" supports "README")" = text
@@ -244,7 +249,7 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.ci), 'ios')
     # Work around actions/runner-images#15553 where booted simulators pin xcode-27 at load 400+.
     runs-on: macos-26
-    timeout-minutes: ${{ needs.changes.outputs.combined-apple == 'true' && 80 || 60 }}
+    timeout-minutes: ${{ needs.changes.outputs.combined-apple == 'true' && 115 || 85 }}
     outputs:
       macos: ${{ steps.macos.outcome }}
     env:
@@ -260,13 +265,17 @@ jobs:
       - name: Build and verify macOS
         id: macos
         if: needs.changes.outputs.combined-apple == 'true'
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: *verify-macos
       - name: Install the pinned iOS Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - name: Compile for device
         timeout-minutes: 25
         run: scripts/build-ios device
+      # Build the simulator slice before booting so Xcode can reuse it during tests.
+      - name: Build NeuTTS for iOS Simulator
+        timeout-minutes: 25
+        run: scripts/prepare-neutts iphonesimulator
       - name: Build for simulator and verify coordinated files and native renderers
         timeout-minutes: 25
         env:

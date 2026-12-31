@@ -60,7 +60,7 @@ struct QuickPreview: View {
                 } description: {
                     if let error { Text(error) }
                 } actions: {
-                    Button("Choose File…", action: choose)
+                    Button("Choose File…") { choose() }
                 }
             }
         }
@@ -70,7 +70,7 @@ struct QuickPreview: View {
         .navigationTitle(tab?.title ?? "Quick Preview")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Choose File", systemImage: "folder", action: choose)
+                Button("Choose File", systemImage: "folder") { choose() }
                 if let url = tab?.location.url {
                     CopyPathButton(url: url).help("Copy File Path")
                     Button("Save to Inbox", systemImage: "tray.and.arrow.down") {
@@ -102,6 +102,16 @@ struct QuickPreview: View {
             guard QuickPreviewRequest.matches(url) else { return }
             currentRequest = UUID()
             chooser?.cancel(nil)
+            #if FOLIO_TESTFLIGHT
+            // A preview URL carries a path, but Launch Services grants access only to file URLs.
+            if let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: {
+                $0.name == "path"
+            })?.value, path.hasPrefix("/"), !FileManager.default.isReadableFile(atPath: path) {
+                let requested = URL(fileURLWithPath: path)
+                DispatchQueue.main.async { choose(requested: requested) }
+                return
+            }
+            #endif
             do {
                 if let file = try QuickPreviewRequest.file(in: url) {
                     show(file)
@@ -138,13 +148,17 @@ struct QuickPreview: View {
         self.error = error.localizedDescription
     }
 
-    private func choose() {
+    private func choose(requested: URL? = nil) {
         guard let window = NSApp.windows.first(where: { $0.identifier == QuickPreviewRequest.windowIdentifier }) else { return }
         guard chooser == nil else { return }
         let panel = NSOpenPanel()
         let request = currentRequest
         chooser = panel
         panel.canChooseDirectories = false
+        if let requested {
+            panel.directoryURL = requested.deletingLastPathComponent()
+            panel.message = "Select “\(requested.lastPathComponent)” to allow Folio to preview it."
+        }
         panel.beginSheetModal(for: window) { response in
             chooser = nil
             guard request == currentRequest, response == .OK, let file = panel.url else { return }

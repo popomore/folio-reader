@@ -26,7 +26,8 @@ folio --reuse preview -- '/tmp/Report #1.md'
 
 Otherwise, [locate the bundled helper](references/cli.md#find-a-working-command)
 and replace `folio` in the command with its quoted absolute path, such as
-`"/Applications/Folio.app/Contents/Helpers/folio"`.
+`"/Applications/Folio.app/Contents/Helpers/folio"` for a disk image build or
+`"/Applications/Folio.app/Contents/Resources/folio"` for TestFlight.
 
 If the user asks to keep the path private or the audience should not see
 it, describe the file in the reply. Omit the local path, file link, and

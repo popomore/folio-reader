@@ -13,7 +13,7 @@ done
 xcrun swiftc -swift-version 6 -target arm64-apple-macosx14.0 -warnings-as-errors \
   -import-objc-header apps/macos/Bridge.h -F "$frameworks" -framework Sparkle -framework NeuTTS \
   -Xlinker -rpath -Xlinker "$frameworks" \
-  "${sources[@]}" apps/shared/*.swift apps/macos/ClipboardTests/ClipboardCheck.swift \
+  "${sources[@]}" apps/macos/CLI/Installation.swift apps/shared/*.swift apps/macos/ClipboardTests/ClipboardCheck.swift \
   target/aarch64-apple-darwin/release/libfolio_bridge.a \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$stage/ClipboardCheck"

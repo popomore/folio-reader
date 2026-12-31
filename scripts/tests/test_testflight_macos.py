@@ -21,10 +21,11 @@ class MacTestFlightTests(unittest.TestCase):
     def test_only_shipped_mac_changes(self):
         for path in ("apps/macos/Sources/ReaderModel.swift", "apps/macos/QuickLook/Info.plist",
                      "apps/macos/TestFlight.entitlements", "apps/shared/CloudLibrary.swift", "renderer/build.mjs",
-                     "scripts/testflight_macos.py", "crates/folio-core/src/workspace.rs"):
+                     "scripts/testflight_macos.py", "crates/folio-core/src/workspace.rs",
+                     "apps/macos/CLI/Installation.swift", "apps/macos/CLI/CommandLineTool.swift", "apps/macos/CLI/folio.zsh"):
             self.assertTrue(macos_relevant(path), path)
         for path in ("apps/ios/Info.plist", "apps/macos/TestFlightTests/WorkspaceAccessCheck.swift",
-                     "apps/macos/CLI/Installation.swift", "scripts/tests/test_testflight.py", "docs/macos-updates.md"):
+                     "scripts/tests/test_testflight.py", "docs/macos-updates.md"):
             self.assertFalse(macos_relevant(path), path)
 
     def test_candidate_uses_the_verified_mac_preview_and_linear_build_number(self):
@@ -106,6 +107,12 @@ class MacTestFlightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     mac.check_info(app, BUNDLE, "1.1.0", "52")
             (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+            with self.assertRaises(ValueError):
+                mac.check_info(app, BUNDLE, "1.1.0", "52")
+            launcher = contents / "Resources/folio"
+            launcher.parent.mkdir()
+            launcher.write_bytes((ROOT / "apps/macos/CLI/folio.zsh").read_bytes())
+            launcher.chmod(0o755)
             mac.check_info(app, BUNDLE, "1.1.0", "52")
             (contents / "Frameworks/Sparkle.framework").mkdir(parents=True)
             with self.assertRaises(ValueError):

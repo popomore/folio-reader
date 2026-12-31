@@ -1,5 +1,40 @@
 import Darwin
 import Foundation
+#if FOLIO_TESTFLIGHT
+import AppKit
+#endif
+
+let folioCommandDirectory = FileManager.default.homeDirectoryForCurrentUser
+    .appending(path: ".local/bin", directoryHint: .isDirectory)
+
+func installFolioCommand(in app: URL, directory: URL = folioCommandDirectory) throws -> URL {
+    let launcher = app.appending(path: "Contents/Resources/folio")
+    let tool = FileManager.default.isExecutableFile(atPath: launcher.path)
+        ? launcher : app.appending(path: "Contents/Helpers/folio")
+    guard FileManager.default.isExecutableFile(atPath: tool.path) else {
+        throw CocoaError(.fileNoSuchFile, userInfo: [
+            NSLocalizedDescriptionKey: "This copy of Folio is missing the command line tool. Reinstall Folio."
+        ])
+    }
+    return try installFolioCommand(tool, in: directory)
+}
+
+#if FOLIO_TESTFLIGHT
+@MainActor
+func chooseCommandDirectory() -> URL? {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.canCreateDirectories = true
+    panel.showsHiddenFiles = true
+    panel.prompt = "Install"
+    panel.message = "Choose a folder on your PATH, such as ~/.local/bin, to install the folio command."
+    if let home = NSHomeDirectoryForUser(NSUserName()) {
+        panel.directoryURL = URL(fileURLWithPath: home).appending(path: ".local/bin", directoryHint: .isDirectory)
+    }
+    return panel.runModal() == .OK ? panel.url : nil
+}
+#endif
 
 func installFolioCommand(_ executable: URL, in directory: URL) throws -> URL {
     let files = FileManager.default
@@ -42,7 +77,9 @@ func installFolioCommand(_ executable: URL, in directory: URL) throws -> URL {
 private func isMissingFolioCommand(at target: URL) -> Bool {
     let app = target.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     guard app.pathExtension.lowercased() == "app",
-          app.appending(path: "Contents/Helpers/folio").path == target.path else { return false }
+          ["Contents/Helpers/folio", "Contents/Resources/folio"].contains(where: {
+              app.appending(path: $0).path == target.path
+          }) else { return false }
     return Darwin.access(target.path, F_OK) == -1 && errno == ENOENT
 }
 

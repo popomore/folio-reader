@@ -161,17 +161,21 @@ To disconnect, remove the extension in Chrome and delete
 
 ## Command line
 
-Run `Contents/Helpers/folio` directly from the app bundle, or install a
-user-level symlink in `~/.local/bin` to run it by name. Use the actual app path
-if Folio is installed elsewhere.
+Choose **Settings → Command Line → Install Command Line Tool** to create or
+repair the link at `~/.local/bin/folio`. In TestFlight, select a folder on
+your PATH, such as `~/.local/bin`, when macOS asks for access. To install
+from Terminal, use the path for your copy of Folio.
 
 ```sh
+# Disk image
 "/Applications/Folio.app/Contents/Helpers/folio" install
+# TestFlight
+"/Applications/Folio.app/Contents/Resources/folio" install
 ```
 
 If the shell cannot find `folio`, add `~/.local/bin` to `PATH`. Check the
 selected command with `command -v folio` and the app version with
-`folio --version`. See [CLI setup and app lookup](skills/folio/references/cli.md)
+`folio -v` or `folio --version`. See [CLI setup and app lookup](skills/folio/references/cli.md)
 for custom app locations, command conflicts, and bundle selection.
 
 ```sh
