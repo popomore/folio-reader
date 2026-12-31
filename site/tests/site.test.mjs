@@ -23,8 +23,10 @@ const pages = [
 const formatPages = [
   ["en", "markdown", "markdown/index.html", "/markdown", "/zh/markdown", "en"],
   ["en", "pdf", "pdf/index.html", "/pdf", "/zh/pdf", "en"],
+  ["en", "csv", "csv/index.html", "/csv", "/zh/csv", "en"],
   ["zh", "markdown", "zh/markdown/index.html", "/zh/markdown", "/markdown", "zh-CN"],
   ["zh", "pdf", "zh/pdf/index.html", "/zh/pdf", "/pdf", "zh-CN"],
+  ["zh", "csv", "zh/csv/index.html", "/zh/csv", "/csv", "zh-CN"],
 ];
 const staticResource = (reference) => {
   const homePage = pages.find((item) => item[2] === reference);
@@ -228,11 +230,23 @@ for (const [locale, format, file, path, alternatePath, language] of formatPages)
     assert.equal(tags(html, "details").length, copy.faq.length);
     assert.ok(anchors.some((item) => item.href === product.release?.download));
     assert.ok(anchors.some((item) => item.href === alternatePath));
-    assert.ok(
-      anchors.some(
-        (item) => item.href === path.replace(format, format === "markdown" ? "pdf" : "markdown"),
-      ),
-    );
+    const home = await read(locale === "en" ? "index.html" : "zh/index.html");
+    assert.ok(tags(home, "a").some((link) => link.href === path));
+    for (const [otherLocale, , , otherPath] of formatPages) {
+      if (otherLocale === locale && otherPath !== path) {
+        assert.ok(
+          anchors.some((link) => link.href === otherPath),
+          `Missing link to ${otherPath}`,
+        );
+      }
+    }
+    if (format === "csv") {
+      assert.match(html, /<td>0042<\/td>\s*<td>Portland, OR<\/td>\s*<td>18<\/td>/);
+      assert.equal(tags(html, "th").filter((cell) => cell.scope === "col").length, 3);
+      assert.match(html, /8 MiB/);
+      assert.match(html, /500.*80/s);
+      assert.match(html, locale === "en" ? /read-only/ : /只读/);
+    }
     for (const reference of anchors
       .map((item) => item.href)
       .filter((href) => href?.startsWith("/"))) {
@@ -252,7 +266,7 @@ for (const [locale, format, file, path, alternatePath, language] of formatPages)
 
 test("crawl resources include all localized production pages without trailing slashes", async () => {
   const sitemap = await read("sitemap.xml");
-  assert.equal((await read("_redirects")).trim(), "/zh/ /zh 301");
+  const redirects = (await read("_redirects")).trim().split(/\r?\n/).sort();
   const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
   assert.deepEqual(locations, [
     origin + "/",
@@ -261,9 +275,22 @@ test("crawl resources include all localized production pages without trailing sl
     origin + "/zh/markdown",
     origin + "/pdf",
     origin + "/zh/pdf",
+    origin + "/csv",
+    origin + "/zh/csv",
   ]);
+  assert.deepEqual(
+    redirects,
+    locations
+      .slice(1)
+      .map((url) => {
+        const { pathname } = new URL(url);
+        return `${pathname}/ ${pathname} 301`;
+      })
+      .sort(),
+    "every non-root sitemap page needs a permanent redirect that removes the trailing slash",
+  );
   assert.ok(locations.every((url) => url === origin + "/" || !url.endsWith("/")));
-  assert.equal((sitemap.match(/hreflang="zh-CN"/g) ?? []).length, 6);
+  assert.equal((sitemap.match(/hreflang="zh-CN"/g) ?? []).length, locations.length);
   assert.match(await read("robots.txt"), /User-agent: \*\s+Allow: \//);
   assert.ok((await read("robots.txt")).includes(`Sitemap: ${origin}/sitemap.xml`));
   const missing = await read("404.html");

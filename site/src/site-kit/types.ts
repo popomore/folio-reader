@@ -1,14 +1,15 @@
 export type Locale = "en" | "zh";
 
-export interface FormatGuideCopy {
-  slug: "markdown" | "pdf";
+export type FormatGuideCopy = (
+  | { slug: "markdown" | "pdf"; benefits: { title: string; body: string }[] }
+  | { slug: "csv"; tableExample: { caption: string; explanation: string } }
+) & {
   title: string;
   description: string;
   eyebrow: string;
   headline: string;
   intro: string;
   benefitsTitle: string;
-  benefits: { title: string; body: string }[];
   workflowTitle: string;
   workflow: { title: string; body: string }[];
   detailsTitle: string;
@@ -17,7 +18,7 @@ export interface FormatGuideCopy {
   faq: { question: string; answer: string }[];
   relatedLabel: string;
   relatedTitle: string;
-}
+};
 
 interface Screenshot {
   src: string;

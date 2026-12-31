@@ -41,7 +41,7 @@ export const messages = {
       { icon: "document", name: "PDF", formats: ".pdf", href: "/pdf" },
       { icon: "document", name: "Other documents", formats: "Static HTML, RTF" },
       { icon: "code", name: "Code & text", formats: "UTF-8 text and source files" },
-      { icon: "table", name: "Tables", formats: "CSV, TSV" },
+      { icon: "table", name: "Tables", formats: "CSV, TSV", href: "/csv" },
       { icon: "diagram", name: "Diagrams", formats: "Mermaid, Vega-Lite" },
       { icon: "media", name: "Media", formats: "Images, audio, video" },
     ],
@@ -259,6 +259,78 @@ export const messages = {
           question: "Does Folio upload my PDF?",
           answer:
             "No. Folio opens the local file in place. Sharing occurs only when you choose a share action.",
+        },
+      ],
+      relatedLabel: "Also supported",
+      relatedTitle: "Read and edit Markdown in Folio",
+    },
+    csv: {
+      slug: "csv",
+      title: "CSV and TSV viewer for Mac | Folio",
+      description:
+        "Open local CSV and TSV files side by side on Mac. Compare exports in a read-only table, check delimiters and headers, and see why a file opens in one column.",
+      eyebrow: "CSV and TSV viewer for Mac",
+      headline: "Compare two exports.",
+      intro:
+        "Open yesterday’s CSV beside today’s and check a column under the same heading. An ID like 0042 keeps both leading zeros. Both files stay in their original folders.",
+      benefitsTitle: "From CSV to table",
+      tableExample: {
+        caption: "How Folio displays these two lines",
+        explanation:
+          "The first line supplies the headings. Quotes around Portland, OR keep the comma inside the City cell. Find ID 0042 in the other export and check whether the count is still 18.",
+      },
+      workflowTitle: "Open two files side by side",
+      workflow: [
+        {
+          title: "Open the folder",
+          body: "Add the folder containing your exports to the Folio sidebar.",
+        },
+        {
+          title: "Choose the first export",
+          body: "Click a .csv or .tsv file and check that the values line up under the expected headings.",
+        },
+        {
+          title: "Open the other pane",
+          body: "Option-click the second file in the sidebar. Find the matching ID in each pane and compare the two rows.",
+        },
+      ],
+      detailsTitle: "Table preview limits",
+      details: [
+        {
+          term: "Delimiter",
+          description: "Folio uses commas for .csv and tab characters for .tsv.",
+        },
+        {
+          term: "Size and encoding",
+          description: "The Folio workspace opens UTF-8 table files up to 8 MiB.",
+        },
+        {
+          term: "Rows and columns",
+          description:
+            "The first record supplies the headings. The preview shows up to 500 data rows and 80 columns.",
+        },
+        {
+          term: "Editing",
+          description:
+            "Table previews are read-only. To change a cell, edit the original spreadsheet and export it again.",
+        },
+      ],
+      faqTitle: "CSV and TSV questions",
+      faq: [
+        {
+          question: "Why does everything appear in one column?",
+          answer:
+            "Check the separator. If your spreadsheet uses semicolons, export it again as comma-separated CSV or tab-separated TSV. Renaming the file leaves its contents unchanged.",
+        },
+        {
+          question: "Why is my first row a heading?",
+          answer:
+            "Folio treats the first record as column names. If the file has no header, include column names when you export it.",
+        },
+        {
+          question: "Where are the remaining rows?",
+          answer:
+            "The preview stops after 500 data rows. The rest stay in the original file. If the file exceeds 8 MiB, split the export into smaller files before opening them.",
         },
       ],
       relatedLabel: "Also supported",
