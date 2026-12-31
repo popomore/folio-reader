@@ -14,6 +14,28 @@ final class InboxTests: XCTestCase {
         }
     }
 
+    func testNewFileOpensInEditorAfterRetryingAFailedRead() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let folder = try await WorkspaceIO.remember(base)
+        let session = DocumentSession(folder: folder, path: "Note.md", storage: base)
+        session.editOnOpen = true
+        await session.loadIfNeeded()
+        XCTAssertNotNil(session.error)
+        XCTAssertTrue(session.editOnOpen)
+        XCTAssertFalse(session.editing)
+
+        try Data().write(to: base.appendingPathComponent("Note.md"))
+        await session.load()
+        XCTAssertNil(session.error)
+        XCTAssertTrue(session.editing)
+        XCTAssertFalse(session.editOnOpen)
+        session.editing = false
+        await session.load()
+        XCTAssertFalse(session.editing)
+    }
+
     func testCreateEditReopenAndDeleteInboxFileWithoutLosingOtherShares() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }

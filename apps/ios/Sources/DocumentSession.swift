@@ -68,6 +68,10 @@ final class DocumentSession {
         defer {
             loadInFlight = false
             loading = false
+            if editOnOpen, error == nil, evictedURL == nil, canEdit {
+                editOnOpen = false
+                beginEditing()
+            }
             reconcilePendingObservation()
         }
         error = nil
@@ -170,10 +174,6 @@ final class DocumentSession {
 
     func loadIfNeeded() async {
         if opened == nil { await load() }
-        if editOnOpen && canEdit {
-            editOnOpen = false
-            beginEditing()
-        }
     }
 
     func draftChanged() {
