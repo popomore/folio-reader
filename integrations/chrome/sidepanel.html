@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Clip to Folio — Side Panel</title>
+    <link rel="stylesheet" href="shared.css">
+    <script type="module" src="sidepanel.js"></script>
+  </head>
+  <body class="sidepanel-mode">
+    <div id="sp-main" style="display:flex;flex-direction:column;min-height:100vh;">
+      <header class="bar-head">
+        <div class="brand">
+          <svg class="ic ic-lg" aria-hidden="true"><use href="icons.svg#i-folio"></use></svg>
+          <span>Folio</span>
+        </div>
+        <div class="head-tools">
+          <button type="button" class="icon-btn" id="sp-refresh" aria-label="Refresh active tab" data-tip="Refresh">
+            <svg class="ic" aria-hidden="true"><use href="icons.svg#i-retry"></use></svg>
+          </button>
+          <button type="button" class="icon-btn" id="sp-open-settings" aria-label="Settings" data-tip="Settings" data-tip-pos="right">
+            <svg class="ic" aria-hidden="true"><use href="icons.svg#i-settings"></use></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="sp-tabs" role="tablist">
+        <button type="button" class="sp-tab" data-tab="page" aria-selected="true">
+          <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-article"></use></svg>
+          <span>Page</span>
+        </button>
+        <button type="button" class="sp-tab" data-tab="media" aria-selected="false">
+          <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-image"></use></svg>
+          <span>Media</span>
+          <span class="tab-count" id="sp-media-count">0</span>
+        </button>
+        <button type="button" class="sp-tab" data-tab="clips" aria-selected="false">
+          <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-clock"></use></svg>
+          <span>Clips</span>
+          <span class="tab-count" id="sp-clips-count">0</span>
+        </button>
+      </div>
+
+      <div class="panel-body" id="sp-body">
+        <!-- Tab 1: Page (Markdown / PDF / Long Image) -->
+        <div id="pane-page" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="sp-format-strip" role="group" aria-label="Capture format">
+            <button type="button" class="sp-fmt-btn" data-fmt="article" aria-pressed="true">
+              <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-article"></use></svg>Markdown
+            </button>
+            <button type="button" class="sp-fmt-btn" data-fmt="pdf" aria-pressed="false">
+              <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-pdf"></use></svg>PDF
+            </button>
+            <button type="button" class="sp-fmt-btn" data-fmt="longshot" aria-pressed="false">
+              <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-longshot"></use></svg>Long Image
+            </button>
+          </div>
+
+          <div class="page-card">
+            <input id="title" maxlength="240" autocomplete="off" aria-label="Clip title">
+            <div class="meta-strip">
+              <span class="meta-chip">
+                <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-globe"></use></svg>
+                <span id="sp-host">Reading page…</span>
+              </span>
+              <span class="meta-chip" id="sp-fmt-meta">
+                <svg class="ic ic-sm" id="sp-fmt-ic" aria-hidden="true"><use href="icons.svg#i-assets"></use></svg>
+                <span id="sp-fmt-text">Offline .assets</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="md-preview" id="sp-md-preview">Extracting clean Markdown preview…</div>
+
+          <div class="context-box" id="sp-pdf-opts" hidden>
+            <div class="opt-inline">
+              <span>PDF page layout</span>
+              <div class="mini-seg" id="sp-pdf-seg">
+                <button type="button" data-val="a4" aria-pressed="true">A4</button>
+                <button type="button" data-val="single" aria-pressed="false">Single</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="context-box" id="sp-long-opts" hidden>
+            <div class="opt-inline">
+              <span>Full-page screenshot format</span>
+              <div class="mini-seg" id="sp-long-seg">
+                <button type="button" data-val="png" aria-pressed="true">PNG</button>
+                <button type="button" data-val="webp" aria-pressed="false">WebP</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Media Grid -->
+        <div id="pane-media" hidden style="display:flex;flex-direction:column;gap:10px;">
+          <div class="opt-inline">
+            <span id="sp-media-selected">0 selected</span>
+            <span id="sp-media-total">0 detected</span>
+          </div>
+          <div class="media-grid" id="sp-media-grid"></div>
+        </div>
+
+        <!-- Tab 3: Session Clips -->
+        <div id="pane-clips" hidden style="display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div class="status-banner info" id="sp-status-banner" role="status" hidden>
+          <div class="status-line">
+            <p class="status-text" id="sp-status"></p>
+            <button type="button" class="icon-btn" id="sp-open-saved" aria-label="Open in Folio" data-tip="Open in Folio" data-tip-pos="right" hidden>
+              <svg class="ic ic-sm" aria-hidden="true"><use href="icons.svg#i-open"></use></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="restricted-body" id="sp-restricted" hidden>
+        <div class="restricted-icon" aria-hidden="true">
+          <svg class="ic ic-lg"><use href="icons.svg#i-block"></use></svg>
+        </div>
+        <h2>Not a clippable web page</h2>
+        <p>Switch to an HTTP or HTTPS tab and press refresh to preview and clip it to Folio.</p>
+      </div>
+
+      <footer class="sp-foot" id="sp-foot">
+        <div class="dest-row">
+          <span class="dest-icon-slot" aria-hidden="true">
+            <svg class="ic" id="sp-dest-icon"><use href="icons.svg#i-inbox"></use></svg>
+          </span>
+          <select class="dest-select" id="sp-destination" aria-label="Destination">
+            <option value="local">Inbox · On This Mac</option>
+          </select>
+        </div>
+        <button type="button" class="save-btn" id="sp-save">
+          <span class="spinner" id="sp-spinner" aria-hidden="true" hidden></span>
+          <svg class="ic" id="sp-save-icon" aria-hidden="true"><use href="icons.svg#i-inbox"></use></svg>
+          <span id="sp-save-label">Save to Inbox</span>
+        </button>
+      </footer>
+    </div>
+
+    <!-- Settings View -->
+    <section id="sp-settings" aria-label="Settings" hidden>
+      <header class="bar-head">
+        <div class="head-tools">
+          <button type="button" class="icon-btn" id="sp-settings-back" aria-label="Back" data-tip="Back">
+            <svg class="ic" aria-hidden="true"><use href="icons.svg#i-back"></use></svg>
+          </button>
+          <span style="font-weight:600;font-size:14px;">Settings</span>
+        </div>
+      </header>
+      <div class="panel-body">
+        <div class="st-group">
+          <span class="st-group-label">Native Connection</span>
+          <div class="st-card">
+            <div class="st-row">
+              <span class="st-ic" id="st-host-ic"><svg class="ic ic-sm"><use href="icons.svg#i-check"></use></svg></span>
+              <div class="st-text">
+                <div class="st-name" id="st-host-name">Checking Folio.app…</div>
+                <div class="st-desc" id="st-host-desc">org.popomore.folio.clipper</div>
+              </div>
+              <button type="button" class="icon-btn" id="st-recheck" aria-label="Re-check connection" data-tip="Re-check" data-tip-pos="right">
+                <svg class="ic ic-sm"><use href="icons.svg#i-retry"></use></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="st-group">
+          <span class="st-group-label">Capture Defaults</span>
+          <div class="st-card">
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm" id="st-dest-ic"><use href="icons.svg#i-inbox"></use></svg></span>
+              <div class="st-text"><div class="st-name">Destination</div></div>
+              <select class="dest-select" id="st-dest" aria-label="Default destination" style="flex:0 1 auto;text-align:right;"></select>
+            </div>
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-assets"></use></svg></span>
+              <div class="st-text"><div class="st-name">Offline article images</div></div>
+              <button type="button" class="switch" id="st-offline" role="switch" aria-checked="true" aria-label="Offline article images"></button>
+            </div>
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-pdf"></use></svg></span>
+              <div class="st-text"><div class="st-name">PDF layout</div></div>
+              <div class="mini-seg" id="st-pdf-layout">
+                <button type="button" data-val="a4" aria-pressed="true">A4</button>
+                <button type="button" data-val="single" aria-pressed="false">Single</button>
+              </div>
+            </div>
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-longshot"></use></svg></span>
+              <div class="st-text"><div class="st-name">Long image</div></div>
+              <div class="mini-seg" id="st-long-fmt">
+                <button type="button" data-val="png" aria-pressed="true">PNG</button>
+                <button type="button" data-val="webp" aria-pressed="false">WebP</button>
+              </div>
+            </div>
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-open"></use></svg></span>
+              <div class="st-text"><div class="st-name">After saving</div></div>
+              <div class="mini-seg" id="st-after">
+                <button type="button" data-val="toast" aria-pressed="true">Toast</button>
+                <button type="button" data-val="open" aria-pressed="false">Open</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="st-group">
+          <span class="st-group-label">Browser &amp; Theme</span>
+          <div class="st-card">
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-sidepanel"></use></svg></span>
+              <div class="st-text"><div class="st-name">Toolbar click</div></div>
+              <div class="mini-seg" id="st-click">
+                <button type="button" data-val="quick" aria-pressed="true" aria-label="Quick Card"><svg class="ic ic-sm"><use href="icons.svg#i-compact"></use></svg></button>
+                <button type="button" data-val="sidepanel" aria-pressed="false" aria-label="Side Panel"><svg class="ic ic-sm"><use href="icons.svg#i-sidepanel"></use></svg></button>
+              </div>
+            </div>
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-menu"></use></svg></span>
+              <div class="st-text"><div class="st-name">Context menu</div></div>
+              <button type="button" class="switch" id="st-ctx" role="switch" aria-checked="true" aria-label="Context menu"></button>
+            </div>
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-sun"></use></svg></span>
+              <div class="st-text"><div class="st-name">Theme</div></div>
+              <div class="mini-seg" id="st-theme">
+                <button type="button" data-val="auto" aria-pressed="true">Auto</button>
+                <button type="button" data-val="light" aria-pressed="false"><svg class="ic ic-sm"><use href="icons.svg#i-sun"></use></svg></button>
+                <button type="button" data-val="dark" aria-pressed="false"><svg class="ic ic-sm"><use href="icons.svg#i-moon"></use></svg></button>
+              </div>
+            </div>
+            <div class="st-row">
+              <span class="st-ic"><svg class="ic ic-sm"><use href="icons.svg#i-keyboard"></use></svg></span>
+              <div class="st-text"><div class="st-name">Shortcut</div></div>
+              <button type="button" class="icon-btn" id="st-shortcuts" aria-label="Chrome shortcuts" data-tip="Chrome shortcuts" data-tip-pos="right">
+                <svg class="ic ic-sm"><use href="icons.svg#i-open"></use></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="st-foot">
+          <span>Clip to Folio v1.2.0</span>
+          <span>Local-first · Zero telemetry</span>
+        </div>
+      </div>
+    </section>
+  </body>
+</html>
