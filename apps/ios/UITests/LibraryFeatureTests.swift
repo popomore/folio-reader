@@ -18,11 +18,16 @@ final class LibraryFeatureTests: XCTestCase {
     }
 
     private func destination(_ title: String) {
-        if app.buttons[title].exists {
+        if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+        if title == "Inbox" {
+            let inbox = app.buttons["open-inbox"]
+            if inbox.waitForExistence(timeout: 10) {
+                inbox.tap()
+            }
+        } else if title == "Files" {
+            if app.navigationBars["Inbox"].exists { back() }
+        } else if app.buttons[title].exists {
             app.buttons[title].firstMatch.tap()
-        } else {
-            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
-            app.staticTexts[title].firstMatch.tap()
         }
     }
 
@@ -100,13 +105,13 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.switches["icloud-inbox"].exists)
         screenshot("Inbox")
+        destination("Files")
         app.buttons["Settings"].tap()
         app.buttons["icloud-settings"].tap()
         XCTAssertTrue(app.switches["icloud-inbox"].waitForExistence(timeout: 5))
         let back = app.navigationBars["iCloud"].buttons.firstMatch
         if back.exists { back.tap() } else { app.buttons["BackButton"].tap() }
         app.buttons["Done"].tap()
-        destination("Files")
         app.buttons["Add"].firstMatch.tap()
         app.buttons["New iCloud Folder"].firstMatch.tap()
         let name = app.alerts.textFields.firstMatch
@@ -114,38 +119,41 @@ final class LibraryFeatureTests: XCTestCase {
         name.tap()
         name.typeText("Journal")
         app.alerts.buttons["Create"].tap()
-        let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Journal, iCloud Drive'")).firstMatch
+        let folder = app.buttons["folder-Journal"]
         XCTAssertTrue(folder.waitForExistence(timeout: 10))
         folder.tap()
         XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 10))
         screenshot("Shared folder")
     }
 
-    func testTabsKeepTheirReadingStateAndExposeCleanup() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses bottom tabs.")
+    func testSingleRootHomeInboxAndContinueReadingNavigation() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone uses single-root navigation without bottom tabs.")
         sample()
         tapFile("Welcome.md")
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
-        app.tabBars.buttons["Recent"].tap()
+        back()
+        XCTAssertTrue(app.navigationBars["Reading Project"].exists)
+        back()
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertFalse(app.buttons["manage-reading-copies"].exists)
+        let resume = app.buttons["continue-reading"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        XCTAssertTrue(resume.label.contains("Welcome.md"))
+        let openRecent = app.buttons["open-recent"]
+        XCTAssertTrue(openRecent.exists)
+        openRecent.tap()
         XCTAssertTrue(app.buttons["recent-Welcome.md"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["recent-Field Notes.md"].exists)
         app.buttons["recent-Welcome.md"].tap()
         XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
-        app.tabBars.buttons["Files"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: 10))
         back()
-        XCTAssertTrue(app.navigationBars["Reading Project"].exists)
         back()
-        reveal(app.buttons["manage-reading-copies"])
-        app.buttons["manage-reading-copies"].tap()
-        XCTAssertTrue(app.navigationBars["Reading Copies"].waitForExistence(timeout: 10))
-        screenshot("Three destinations and explicit reading-copy cleanup")
+        screenshot("Single-root Home with Continue Reading, Inbox, and Folders")
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.tabBars.buttons["Files"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.tabBars.buttons["Recent"].exists)
-        XCTAssertFalse(app.tabBars.buttons["iCloud"].exists)
-        app.tabBars.buttons["Inbox"].tap()
+        XCTAssertTrue(app.buttons["open-inbox"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        app.buttons["open-inbox"].tap()
         XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 5))
     }
 
@@ -427,12 +435,8 @@ final class LibraryFeatureTests: XCTestCase {
 
     private func sample() {
         app.launch()
-        if app.tabBars.buttons["Files"].exists { app.tabBars.buttons["Files"].tap() }
-        else {
-            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
-            app.staticTexts["Files"].firstMatch.tap()
-        }
-        let sample = app.staticTexts["Reading Project"].firstMatch
+        if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+        let sample = app.buttons["folder-Reading Project"]
         reveal(sample)
         sample.tap()
         XCTAssertTrue(app.navigationBars["Reading Project"].waitForExistence(timeout: 10))

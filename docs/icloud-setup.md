@@ -14,9 +14,7 @@ both applications with the same container, `iCloud.org.popomore.folio`.
 
 The current development identities are `org.popomore.folio.preview` on macOS
 and `org.popomore.folio.ios.dev` on iOS. Preserve them when preparing development
-profiles; the stable Mac identity remains `org.popomore.folio`. Handoff must use
-the same team and the `org.popomore.folio.reading` activity type already declared
-in each app's Info.plist.
+profiles; the stable Mac identity remains `org.popomore.folio`.
 
 Only local debugging uses Development (macOS `scripts/build-macos preview`
 and iOS Debug). Distributed macOS Preview, stable macOS, iOS Release and
@@ -80,25 +78,24 @@ to recreate a retired generation. This task does not deploy a production schema.
 
 1. Start matching signed builds on the Mac and iPhone or iPad. Confirm iCloud is
    connected on both, with the same environment and Apple account.
-2. On the Mac, open a separate fixture folder containing Markdown, relative
-   images, a linked document, and a PDF. Record its source bytes, then choose
-   **Send Folder with Assets** and confirm the copy operation.
-3. On the other device, open **Continue Reading**. Confirm all files and assets
-   arrive, the copy is read-only, and heading/paragraph or PDF-page continuation
-   works across different screen sizes. Follow a relative link, then relaunch.
-4. Exercise Handoff in both directions. It carries an identity and location;
-   document content comes from iCloud Drive. For a linked user-owned folder,
-   grant access through the receiving device's folder picker when requested.
-5. In **Settings > iCloud > Manage Reading Copies**, cancel a deletion, remove
-   a local download, reopen it, and delete a selected copy or folder. Verify the
-   other device retires its entry after refresh, and every source byte remains.
-6. Repeat offline, reconnect, change accounts, and check a second offline device.
-   Review unresolved file versions and recovery drafts before cleanup. Verify
-   linked user-owned documents never appear as deletion candidates.
+2. On the Mac, open a separate fixture folder containing Markdown with companion
+   `.assets` images and a PDF. Record its source bytes, then choose
+   **Send to iCloud Inbox** from the Share or iCloud menu.
+3. On the other device, open **Inbox**. Confirm the sent file and its companion
+   assets arrive, open it, and verify it is editable while the original on the
+   Mac remains untouched.
+4. Create a synced folder with **New iCloud Folder…**, file an Inbox item into
+   it with **Move to Folder**, edit the document in place on one device, and
+   confirm the updated content syncs to the other device.
+5. Delete an Inbox item with **Delete…** and confirm it is permanently removed
+   from iCloud Inbox on both devices while original source files outside Inbox
+   remain intact.
+6. Repeat offline, reconnect, change accounts, and verify recovery drafts are
+   protected before moving or deleting an open Inbox file.
 
-Provider synchronization, actual server deletion, background arrival, signing,
-and Handoff are physical-device acceptance items. A local file path or successful
-fixture result alone does not prove another device can retrieve the content.
+Provider synchronization, actual server deletion, background arrival, and signing
+are physical-device acceptance items. A local file path or successful fixture
+result alone does not prove another device can retrieve the content.
 
 ### Download regression check
 

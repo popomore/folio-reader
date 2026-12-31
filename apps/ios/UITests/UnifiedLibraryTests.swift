@@ -4,50 +4,49 @@ import UIKit
 @MainActor
 final class UnifiedLibraryTests: XCTestCase {
     private var app: XCUIApplication!
+
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["FOLIO_UI_TEST_LIBRARY"] = UUID().uuidString
         app.launchEnvironment["FOLIO_CLOUD_TEST_LIBRARY"] = "1"
     }
-    func testSourceAndDownloadFiltersAndLocalCloudVisitHistory() {
+
+    func testSourceAndDownloadFiltersAndSingleRootRecentHistory() {
         app.launch()
-        XCTAssertFalse(app.buttons["recent-Field Notes.md"].exists)
-        select("Files")
-        let cloud = app.buttons["icloud-Field Notes.md"]
-        XCTAssertFalse(cloud.exists)
+        if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertTrue(app.buttons["open-inbox"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Reading Project"].exists)
-        XCTAssertFalse(app.buttons["Explore Sample Folder"].exists)
-        chooseFilter("Reading Copies")
+        XCTAssertFalse(app.buttons["continue-reading"].exists)
+
+        chooseFilter("iCloud Drive")
         XCTAssertFalse(app.staticTexts["Reading Project"].exists)
-        XCTAssertTrue(cloud.waitForExistence(timeout: 10))
-        chooseFilter("Downloaded Only")
         XCTAssertTrue(app.staticTexts["No Matching Files"].waitForExistence(timeout: 5))
         app.buttons["Clear Filters"].tap()
         XCTAssertTrue(app.staticTexts["Reading Project"].waitForExistence(timeout: 5))
-        XCTAssertFalse(cloud.exists)
-        select("Shared")
-        XCTAssertTrue(cloud.waitForExistence(timeout: 5))
-        cloud.tap()
-        XCTAssertTrue(app.webViews.staticTexts["Section 12"].waitForExistence(timeout: documentTimeout))
-        app.checkEditingAvailable(false)
-        select("Recent")
-        XCTAssertTrue(app.buttons["recent-Field Notes.md"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["recent-Reading Plan.md"].exists)
-        select("Files")
-        chooseFilter("Reading Copies")
-        chooseFilter("Downloaded Only")
-        XCTAssertTrue(cloud.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["icloud-Reading Plan.md"].exists)
+
+        app.buttons["folder-Reading Project"].tap()
+        let welcome = app.descendants(matching: .any)["file:Welcome.md"].firstMatch
+        XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+        welcome.tap()
+        XCTAssertTrue(app.webViews.staticTexts["A place for your project files"].waitForExistence(timeout: documentTimeout))
+
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = "Unified Files with source and download filters"
+        attachment.name = "Unified 2-space library reader"
         attachment.lifetime = .keepAlways
         add(attachment)
+
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["recent-Field Notes.md"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["recent-Reading Plan.md"].exists)
+        if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+        let resume = app.buttons["continue-reading"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 15))
+        XCTAssertTrue(resume.label.contains("Welcome.md"))
+        app.buttons["open-recent"].tap()
+        XCTAssertTrue(app.buttons["recent-Welcome.md"].waitForExistence(timeout: 10))
     }
+
     private func chooseFilter(_ title: String) {
         let menu = app.buttons["filter-files"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
@@ -58,7 +57,6 @@ final class UnifiedLibraryTests: XCTestCase {
         option.tap()
         if !menu.waitForExistence(timeout: 5), title != "Downloaded Only",
            option.exists, option.isHittable, !option.isSelected {
-            // A source choice is idempotent; never retry a download toggle.
             option.press(forDuration: 0.1)
         }
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "The filter menu must close after a choice.")
@@ -66,15 +64,6 @@ final class UnifiedLibraryTests: XCTestCase {
             let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", title), object: menu)
             XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed,
                            "The source choice must take effect before the next interaction.")
-        }
-    }
-    private func select(_ title: String) {
-        if app.tabBars.buttons[title].exists { app.tabBars.buttons[title].tap() }
-        else {
-            if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
-            let item = app.staticTexts[title].firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout: 5))
-            item.tap()
         }
     }
 }

@@ -4,7 +4,7 @@ import SwiftUI
 struct FolderSidebar: View {
     @ObservedObject var model: ReaderModel
     let width: CGFloat
-    let root: URL
+    let scrollProxy: ScrollViewProxy
     @State private var keyboardFocus = false
     @State private var cursor: FileLocation?
 
@@ -15,56 +15,45 @@ struct FolderSidebar: View {
         let depth: Int
         var kind: FileKind?
         var directory = false
+        var rootFolder = false
         var message = false
 
         var id: FileLocation { FileLocation(root: folder.url, path: path) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            let visibleRows = rows
-            if visibleRows.isEmpty {
-                Text("No visible files").font(.callout).foregroundStyle(.secondary).padding(12)
-                Spacer()
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 1) {
-                            ForEach(visibleRows) { item in rowView(item).id(item.id) }
-                        }
-                        .padding(.vertical, 5)
-                        .padding(.horizontal, 6)
-                    }
-                    .background {
-                        FolderKeyTarget(request: model.folderTreeFocus, focused: $keyboardFocus) {
-                            handleKey($0, rows: visibleRows)
-                        }
-                        .frame(width: 0, height: 0)
-                    }
-                    .onChange(of: model.active?.location, initial: true) { _, location in
-                        if let location { cursor = location; proxy.scrollTo(location) }
-                    }
-                    .onChange(of: model.folderTreeFocus, initial: true) { _, request in
-                        guard request != nil else { return }
-                        cursor = visibleRows.first { $0.id == model.active?.location }?.id ?? visibleRows.first?.id
-                    }
-                    .onChange(of: cursor) { _, row in
-                        if let row, keyboardFocus { proxy.scrollTo(row) }
-                    }
-                    .accessibilityLabel("Folder Tree")
-                }
-            }
+        let visibleRows = rows
+        LazyVStack(alignment: .leading, spacing: 1) {
+            ForEach(visibleRows) { item in rowView(item).id(item.id) }
         }
-        .background(WorkspaceStyle.paper)
+        .background {
+            FolderKeyTarget(request: model.folderTreeFocus, focused: $keyboardFocus) {
+                handleKey($0, rows: visibleRows)
+            }
+            .frame(width: 0, height: 0)
+        }
+        .onChange(of: model.active?.location, initial: true) { _, location in
+            if let location { cursor = location; scrollProxy.scrollTo(location) }
+        }
+        .onChange(of: model.folderTreeFocus, initial: true) { _, request in
+            guard request != nil else { return }
+            cursor = visibleRows.first { $0.id == model.active?.location }?.id ?? visibleRows.first?.id
+        }
+        .onChange(of: cursor) { _, row in
+            if let row, keyboardFocus { scrollProxy.scrollTo(row) }
+        }
+        .accessibilityLabel("Folder Tree")
     }
 
     @ViewBuilder
     private func rowView(_ item: Row) -> some View {
         if item.message {
             Text(item.title)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(WorkspaceStyle.secondaryText)
                 .padding(.leading, 21 + indentation(for: item.depth))
                 .padding(.vertical, 3)
+        } else if item.rootFolder {
+            rootDirectory(item)
         } else if item.directory {
             directory(item)
         } else {
@@ -110,17 +99,15 @@ struct FolderSidebar: View {
     }
 
     private func cursorBorder(_ item: Row) -> some View {
-        RoundedRectangle(cornerRadius: 4)
+        RoundedRectangle(cornerRadius: 6)
             .strokeBorder(keyboardFocus && cursor == item.id ? WorkspaceStyle.focus : .clear)
             .allowsHitTesting(false)
     }
 
     private var rows: [Row] {
         var result: [Row] = []
-        func append(_ folder: ReaderModel.Folder, path: String, title: String, depth: Int) {
-            if !path.isEmpty {
-                result.append(Row(folder: folder, path: path, title: title, depth: depth, directory: true))
-            }
+        func append(_ folder: ReaderModel.Folder, path: String, title: String, depth: Int, rootFolder: Bool = false) {
+            result.append(Row(folder: folder, path: path, title: title, depth: depth, directory: true, rootFolder: rootFolder))
             guard folder.expanded.contains(path) else { return }
             let entries = folder.entries[path] ?? []
             if let message = folder.failures[path] ?? (entries.isEmpty ? "No visible files" : nil) {
@@ -134,10 +121,51 @@ struct FolderSidebar: View {
                 }
             }
         }
-        if let folder = model.folders.first(where: { $0.url == root }) {
-            append(folder, path: "", title: folder.name, depth: -1)
+        for folder in model.folders {
+            append(folder, path: "", title: folder.name, depth: 0, rootFolder: true)
         }
         return result
+    }
+
+    private func rootDirectory(_ item: Row) -> some View {
+        let folder = item.folder
+        let expanded = folder.expanded.contains("")
+        return Button {
+            toggle(item)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(WorkspaceStyle.secondaryText)
+                    .frame(width: 10)
+                    .accessibilityHidden(true)
+                FolioFileIcon(name: folder.name, kind: nil, isDirectory: true, isExpanded: expanded, style: .compact)
+                Text(folder.name)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(FolioPalette.ink)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                StorageIcon(source: folder.shared ? .iCloud : LibraryLocation.source(folder.url))
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceButton())
+        .overlay { cursorBorder(item) }
+        .accessibilityLabel(folder.name)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .accessibilityIdentifier("source-\(folder.name)")
+        .help(folder.url.path)
+        .contextMenu {
+            CopyPathButton(url: folder.url, folder: true)
+            Button("Reload Folder") { model.refreshFolder(folder.url) }
+            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder.url]) }
+            if !folder.shared {
+                Divider()
+                Button("Remove Library Entry") { model.removeFolder(folder.url) }
+            }
+        }
     }
 
     private func directory(_ item: Row) -> some View {
@@ -147,7 +175,9 @@ struct FolderSidebar: View {
         } label: {
             row(depth: item.depth, disclosure: expanded) {
                 FolioFileIcon(name: item.title, kind: nil, isDirectory: true, isExpanded: expanded, style: .compact)
-                Text(item.title).font(.system(size: WorkspaceStyle.navigationTextSize))
+                Text(item.title)
+                    .font(.system(size: WorkspaceStyle.navigationTextSize))
+                    .foregroundStyle(FolioPalette.ink)
             }
         }
         .buttonStyle(WorkspaceButton())
@@ -172,7 +202,8 @@ struct FolderSidebar: View {
             row(depth: item.depth, disclosure: nil) {
                 FileIcon(name: item.title, kind: item.kind)
                 Text(item.title)
-                    .font(.system(size: WorkspaceStyle.navigationTextSize))
+                    .font(.system(size: WorkspaceStyle.navigationTextSize, weight: selected ? .medium : .regular))
+                    .foregroundStyle(selected ? FolioPalette.accent : FolioPalette.ink)
             }
         }
         .buttonStyle(WorkspaceButton(selected: selected))
@@ -194,6 +225,7 @@ struct FolderSidebar: View {
             if let disclosure {
                 Image(systemName: disclosure ? "chevron.down" : "chevron.right")
                     .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(WorkspaceStyle.secondaryText)
                     .frame(width: 9)
                     .accessibilityHidden(true)
             } else {
@@ -204,8 +236,8 @@ struct FolderSidebar: View {
         }
         .font(.system(size: 12))
         .lineLimit(1).truncationMode(.middle)
-        .padding(.leading, 5 + indentation(for: depth))
-        .padding(.trailing, 4)
+        .padding(.leading, 8 + indentation(for: depth))
+        .padding(.trailing, 6)
         .frame(minHeight: 26)
         .contentShape(Rectangle())
     }

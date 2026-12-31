@@ -27,19 +27,12 @@ struct Folio: App {
         .defaultSize(width: 1130, height: 760)
         .commands {
             CommandMenu("iCloud") {
-                Button("Read on Other Devices") { model.sendActiveToCloud() }
-                    .disabled(!model.cloud.available || model.cloud.sharing || model.active == nil ||
-                              model.active?.dirty == true || model.active?.cloudReadOnly == true)
-                Button("Add Folder with Assets…") { model.sendActiveToCloud(folder: true) }
-                    .disabled(!model.cloud.available || model.cloud.sharing || model.active == nil ||
-                              model.active?.dirty == true || model.active?.cloudReadOnly == true)
+                Button("Send to iCloud Inbox") { model.sendActiveToCloudInbox() }
+                    .disabled(!model.cloud.available || model.sendingToCloudInbox || model.active == nil ||
+                              model.active?.dirty == true)
                 Divider()
-                ForEach(model.cloud.sharedItems.prefix(20)) { item in
-                    Button(item.name) { Task { await model.openCloud(item) } }
-                        .disabled(model.cloud.uploading(item))
-                }
-                Divider()
-                Button("Manage Reading Copies") { settings.open(.iCloud) }
+                Button("Refresh iCloud") { Task { await model.cloud.refresh() } }
+                    .disabled(model.cloud.refreshing)
             }
             #if !FOLIO_TESTFLIGHT
             CommandGroup(after: .appInfo) {
@@ -52,6 +45,16 @@ struct Folio: App {
             #endif
             CommandGroup(replacing: .newItem) {
                 Button("Open…") { model.choose() }.keyboardShortcut("o").disabled(!workspaceFocused)
+                Menu("Open Recent") {
+                    if model.visibleRecent.isEmpty {
+                        Text("No Recent Files")
+                    } else {
+                        ForEach(model.visibleRecent.prefix(12), id: \.self) { entry in
+                            Button(entry.name) { model.openRecent(entry) }
+                        }
+                    }
+                }
+                .disabled(!workspaceFocused)
                 Button("Add Folders…") { model.choose(foldersOnly: true) }.disabled(!workspaceFocused)
                 Button("Paste to Inbox") { model.pasteToInbox() }
                     .keyboardShortcut("v", modifiers: [.command, .option])
@@ -83,8 +86,6 @@ struct Folio: App {
                     .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!workspaceFocused)
                 Button(model.sidebar ? "Hide Sidebar" : "Show Sidebar") { model.sidebar.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .control]).disabled(!workspaceFocused)
-                Button(model.hideFileList ? "Show File List" : "Hide File List", action: model.toggleFileList)
-                    .disabled(!workspaceFocused || !model.sidebar)
                 Button(model.inspector ? "Hide Inspector" : "Show Inspector") { model.inspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option]).disabled(!workspaceFocused)
                 Button("Focus Reading") {
@@ -161,40 +162,25 @@ private struct WorkspaceSceneContent: View {
     var body: some View {
         ReaderWindow(model: model)
             .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let tab = model.active, tab.cloudReadOnly, let previous = tab.cloudItem,
-                       let update = model.cloud.update(for: previous) {
-                        SharedUpdateNotice(item: update) {
-                            model.beginCloudOpen(update, position: tab.readingPosition)
-                        }
+                if let notice = model.cloud.notice {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(FolioPalette.accent)
+                        Text(notice).font(.caption).foregroundStyle(FolioPalette.ink)
+                        Spacer()
+                        Button("Dismiss iCloud Message", systemImage: "xmark") { model.cloud.notice = nil }
+                            .labelStyle(.iconOnly).buttonStyle(.plain)
                     }
-                    if model.active?.cloudReadOnly == true {
-                        Label("iCloud reading copy. Edit the original file to make changes.", systemImage: "icloud")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let notice = model.cloud.notice {
-                        HStack {
-                            Text(notice).font(.caption)
-                            Spacer()
-                            Button("Dismiss iCloud Message", systemImage: "xmark") { model.cloud.notice = nil }
-                                .labelStyle(.iconOnly).buttonStyle(.plain)
-                        }
-                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(WorkspaceStyle.surface)
+                    .overlay(alignment: .top) { WorkspaceRule() }
                 }
-                .padding(model.active?.cloudReadOnly == true || model.cloud.notice != nil ? 8 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.bar)
             }
             .preferredColorScheme(model.appearance.workspace.colorScheme)
             .frame(minWidth: 660, minHeight: 420)
-            .onContinueUserActivity(CloudEnvironment.activityType, perform: model.continueCloudActivity)
-            .userActivity(CloudEnvironment.activityType,
-                isActive: model.active?.cloudItem.map { model.cloud.canContinue($0) } == true && !model.cloud.testOnly) { activity in
-                if let tab = model.active, let item = tab.cloudItem {
-                    CloudContinuation.configure(activity, item: item, position: tab.readingPosition,
-                        folder: item.storage == .linked ? tab.location.root : nil)
-                }
-            }
             .task(id: scenePhase) {
                 if scenePhase == .active {
                     while !Task.isCancelled {

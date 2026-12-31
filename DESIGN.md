@@ -3,16 +3,17 @@
 ## Product surface
 
 A person opens a project folder on an iPhone while travelling, or reads reference
-material beside other work on an iPad. Ambient light varies, so follow system
+material beside other work on an iPad or Mac. Ambient light varies, so follow system
 appearance and allow an explicit override.
 
 ## Color strategy
 
-Use the bundled light and dark palettes for the paper, source sidebar, and
-selection. Keep the blue accent for actions, selected text, and the open book
-beside the Folio name. The file browser and document share a paper background.
-File badges pair a distinct symbol with a category color. Keep storage and
-read-only information available through text and accessibility labels.
+Use the bundled warm editorial **Vellum** (light) and **Espresso** (dark) palettes for
+the paper (`#fcfbf8` / `#211e1c`), chrome surface (`#f3efe9` / `#181615`), hairline
+rules, and selection. Use the warm terracotta accent (`#a3482e` / `#dc7c5c`) for
+actions, links, selected states, and the open book beside the Folio name. File badges
+pair a distinct symbol with a category color. Keep storage and status information
+available through text and accessibility labels.
 
 ## Typography
 
@@ -28,41 +29,42 @@ macOS settings and theme files.
 
 ## Navigation and layout
 
-Use **Recent**, **Inbox**, **Shared**, and **Files**. Recent contains successful opens
-on this device, including cloud originals and read-only copies, without importing
-other devices' unread activity. Inbox collects pasted documents, shares, web clips, and files
-saved from Quick Preview. Files contains saved folders and individual imports. Shared shows the latest version of each cross-device reading item, with All, Sent, and Received filters. Keep each project's
-directory structure and each original/copy identity. A temporary single-file open
-does not add its parent folder to the library.
+Use two primary spaces — **Inbox** and **Folders / Files** — plus a weakened **Recent**
+shortcut for resuming active reading on the current device:
 
-Give iPhone a native bottom tab bar with independent navigation and reading
-sessions. iPad uses an adaptive sidebar, browser, and reading detail. Mac uses three
-columns. The first contains Recent, Inbox, Shared, Saved Files and folder roots.
-The second lists only the chosen source, including expandable subfolders.
-The third keeps reading tabs, split panes and drafts across source changes.
-Recent supports search by name and source. Show the file badge on the left,
-the source below the name, and a storage symbol on the right. iPhone and iPad
-group recent files by local calendar day under Today, Yesterday, and Earlier.
-Mac switches to compact rows in narrow file browsers. Keep unread markers
-visible and provide secondary details on hover. Drop the Inbox date when space
-is tight.
-In narrow windows the source list and file browser share a column with a back
-button. Keep the default destination
-for new Inbox items in Settings → iCloud on each platform.
-Files supports source filtering, a Downloaded Only filter, search, and Clear
-Filters. Rows disclose original/imported-copy/reading-copy relationships and named
-source devices. Download progress and cancellation belong to the affected item.
-Cloud connection status lives in Settings, while failures appear near the item.
-Expose explicit **Manage Reading Copies** from Shared and Settings.
+- **Inbox** is the single staging queue for all incoming items: clipboard pastes, iOS
+  system shares, extracted web clips, files saved from macOS Quick Preview, and single
+  files sent from another device via **Send to iCloud Inbox**. Items in Inbox can be
+  read, edited, filed with **Move to Folder**, or deleted directly (freeing local or
+  iCloud storage). Keep the default destination for new Inbox items in Settings → iCloud
+  on each platform.
+- **Folders / Files** is the unified permanent library of local folders, iCloud folders
+  (**New iCloud Folder…**), and individual imported files. Multi-file projects that sync
+  across devices live in iCloud folders and edit in place; there is no separate **Shared**
+  tab or read-only **Reading Copies** layer.
+- **Recent** stays scoped to successful opens on this device without claiming a top-level
+  column or bottom tab:
+  - **macOS** uses a calm **two-column** workspace: a single unified sidebar (top
+    **Inbox** entry card + inline expandable **Folders** tree + optional **Saved Files** +
+    bottom **Settings**) beside the reading tabs/split panes and optional outline
+    inspector. Recent files live in a sidebar-header clock popover, empty-pane
+    **Continue Reading** suggestions, and **File → Open Recent**.
+  - **iPhone** uses a **single-root** `NavigationStack` with no bottom tab bar: a compact
+    **Continue Reading** card (with **Recent ›** disclosure to searchable Today /
+    Yesterday / Earlier history), a highlighted **Inbox** entry card, and **Folders &
+    Files** with source (`All Sources`, `On This Device`, `iCloud Drive`, `Web Clips`) and
+    `Downloaded Only` filters.
+  - **iPad** uses a calm **two-column** `NavigationSplitView`: the same unified library
+    root on the left beside the reading detail pane on the right.
 
 ## Reading
 
-On Mac, keep outline, share, and split controls beside the tabs and the file
-path below them. Use the status bar's file type menu for document modes and
-file actions. Put text size and style under **Aa**. On iOS, keep outline,
-**Aa**, sharing, and more actions in the toolbar. Show **Edit Document** in
-**Document Actions** only for editable files.
-Use a blue rule for quotations and scroll wide tables independently of the page.
+On Mac, keep outline, share (**Share File…** and **Send to iCloud Inbox**), and split
+controls beside the tabs and the file path below them. Use the status bar's file type
+menu for document modes and file actions. Put text size and style under **Aa**. On iOS,
+keep outline, **Aa**, sharing, and **Document Actions** (including **Edit Document**,
+**Send to iCloud Inbox**, **Read Aloud**, and **Reload Document**) in the toolbar.
+Use the accent rule for quotations and scroll wide tables independently of the page.
 Show Markdown, text, HTML, CSV/TSV, Mermaid, and Vega-Lite with the shared offline
 renderer. Use PDFKit, image and media views for native formats. Share the bounded offline
 3D renderer between platforms, with touch controls on iOS. ZIP previews browse
@@ -83,21 +85,16 @@ Use standard platform transitions and respect Reduce Motion. Reuse assets/folio.
 and SF Symbols. Compare the test project's **Notes/Field Notes.md** across
 platforms to check headings, quotations, lists, and tables together.
 
-## iCloud copy management
+## Cross-device iCloud workflow
 
-Provide **Shared > Manage Reading Copies** directly from the library on iPhone,
-iPad, and Mac in iCloud-enabled builds. Retain the same entry in Settings. Show the copies Folio created for
-cross-device reading, their sizes, source devices, and last-read dates. Support
-selection and explicit cloud deletion, with a confirmation that names the scope
-and preserves the source files. Keep removing a local download a separate action.
-The initial design uses manual cleanup with no automatic expiry.
-
-The management screen uses the shorter title **Reading Copies**. Files
-opens read-only snapshots for Folio-created copies; explicitly linked iCloud
-documents remain editable in their original folder. See
-[iCloud sharing and manual cleanup](docs/icloud-sharing.md) for the interaction
-contract and [iCloud setup](docs/icloud-setup.md) for signing and physical-device
-acceptance. Local fixtures do not establish live cloud synchronization.
+- **Single ad-hoc files**: Choose **Send to iCloud Inbox** from the Share menu (Mac) or
+  **Document Actions** (iOS/iPadOS). Folio copies the file (and any companion `.assets`
+  directory) into iCloud Inbox while leaving the original untouched. On another device,
+  read, edit, **Move to Folder**, or delete it directly from Inbox.
+- **Synced projects**: Create or open an **iCloud Folder** (**New iCloud Folder…**) so
+  documents stay editable in place across Mac, iPhone, and iPad.
+- See [iCloud setup](docs/icloud-setup.md) for signing and physical-device acceptance.
+  Local fixtures do not establish live cloud synchronization.
 
 ## Pasting to Inbox
 

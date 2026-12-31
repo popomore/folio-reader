@@ -49,6 +49,8 @@ struct PaneDivider: View {
     var horizontal = true
     var growsForward = true
     var leadingFill: Color = WorkspaceStyle.paper
+    var trailingTopFill: Color? = nil
+    var trailingTopHeight: CGFloat = 0
     let label: String
     let value: String
     let offset: GestureState<CGFloat>
@@ -62,7 +64,17 @@ struct PaneDivider: View {
             .frame(width: horizontal ? WorkspaceColumns.dividerThickness : nil,
                    height: horizontal ? nil : WorkspaceColumns.dividerThickness)
             .background {
-                HStack(spacing: 0) { leadingFill; WorkspaceStyle.paper }
+                HStack(spacing: 0) {
+                    leadingFill
+                    if let trailingTopFill, trailingTopHeight > 0 {
+                        VStack(spacing: 0) {
+                            trailingTopFill.frame(height: trailingTopHeight)
+                            WorkspaceStyle.paper
+                        }
+                    } else {
+                        WorkspaceStyle.paper
+                    }
+                }
             }
             .background(ResizeCursor(horizontal: horizontal))
             .contentShape(Rectangle())

@@ -79,10 +79,6 @@
 	</array>
 	<key>FolioCloudContainer</key>
 	<string>iCloud.org.popomore.folio</string>
-	<key>NSUserActivityTypes</key>
-	<array>
-		<string>org.popomore.folio.reading</string>
-	</array>
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>iCloud.org.popomore.folio</key>

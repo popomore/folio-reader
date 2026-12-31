@@ -159,6 +159,14 @@ struct ReaderSettings: View {
                         ThemeStore.shared.reload()
                         themeMessage = ThemeStore.shared.problems.isEmpty ? "Themes reloaded." : nil
                     }
+                    Button("Reset to Defaults") {
+                        do {
+                            try ThemeStore.shared.resetToDefaults()
+                            themeMessage = "Restored bundled default themes."
+                        } catch {
+                            themeMessage = error.localizedDescription
+                        }
+                    }
                 }
                 Text("Edit \(ThemeMode.light.filename) or \(ThemeMode.dark.filename) to customize colors and fonts, then reload. Finder uses the bundled themes.")
                     .font(.callout)
