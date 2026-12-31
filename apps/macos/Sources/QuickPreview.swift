@@ -5,13 +5,24 @@ enum QuickPreviewRequest {
     static let windowID = "quick-preview"
     static let windowIdentifier = NSUserInterfaceItemIdentifier("folio.quick-preview")
     static let scheme = Bundle.main.object(forInfoDictionaryKey: "FolioPreviewScheme") as? String ?? "folio-reader-preview"
-    static let route = "\(scheme)://preview"
+    #if FOLIO_TESTFLIGHT
+    static let routes: Set<String> = ["\(scheme)://preview", PreviewFileRequest.marker.absoluteString]
+    #else
+    static let routes: Set<String> = ["\(scheme)://preview"]
+    #endif
 
     static func matches(_ url: URL) -> Bool {
-        url.scheme == scheme && url.host == "preview"
+        #if FOLIO_TESTFLIGHT
+        if url.isFileURL { return url.path == PreviewFileRequest.marker.path }
+        #endif
+        return url.scheme == scheme && url.host == "preview"
     }
 
-    static func file(in url: URL) throws -> FileLocation? {
+    @MainActor
+    static func target(in url: URL) throws -> URL? {
+        #if FOLIO_TESTFLIGHT
+        if url.isFileURL, matches(url) { return PreviewFileRequest.currentFile }
+        #endif
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               matches(url), components.user == nil, components.password == nil, components.port == nil,
               components.path.isEmpty || components.path == "/", components.fragment == nil else {
@@ -23,7 +34,7 @@ enum QuickPreviewRequest {
               path.hasPrefix("/"), !path.utf8.contains(0) else {
             throw CoreError(message: "Quick Preview requires an absolute file path.")
         }
-        return try file(at: URL(fileURLWithPath: path))
+        return URL(fileURLWithPath: path)
     }
 
     static func file(at url: URL) throws -> FileLocation {
@@ -97,27 +108,23 @@ struct QuickPreview: View {
             Button("OK") { inboxMessage = nil }
         }
         .focusedSceneValue(\.quickPreviewActive, true)
-        .handlesExternalEvents(preferring: [QuickPreviewRequest.route], allowing: [QuickPreviewRequest.route])
+        .handlesExternalEvents(preferring: QuickPreviewRequest.routes, allowing: QuickPreviewRequest.routes)
         .onOpenURL { url in
             guard QuickPreviewRequest.matches(url) else { return }
             currentRequest = UUID()
             chooser?.cancel(nil)
-            #if FOLIO_TESTFLIGHT
-            // A preview URL carries a path, but Launch Services grants access only to file URLs.
-            if let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: {
-                $0.name == "path"
-            })?.value, path.hasPrefix("/"), !FileManager.default.isReadableFile(atPath: path) {
-                let requested = URL(fileURLWithPath: path)
-                DispatchQueue.main.async { choose(requested: requested) }
-                return
-            }
-            #endif
             do {
-                if let file = try QuickPreviewRequest.file(in: url) {
-                    show(file)
-                } else {
+                guard let file = try QuickPreviewRequest.target(in: url) else {
                     DispatchQueue.main.async { choose() }
+                    return
                 }
+                #if FOLIO_TESTFLIGHT
+                if !FileManager.default.isReadableFile(atPath: file.path) {
+                    DispatchQueue.main.async { choose(requested: file) }
+                    return
+                }
+                #endif
+                show(try QuickPreviewRequest.file(at: file))
             } catch {
                 showError(error)
             }

@@ -1,11 +1,15 @@
 import AppKit
 
-// Launch Services grants the first process access. The second process receives only paths.
+// Preview and workspace launches receive separate grants. Restoration receives only paths.
 @main @MainActor
 final class WorkspaceAccessCheck: NSObject, NSApplicationDelegate {
     static func main() throws {
         let arguments = CommandLine.arguments
-        if arguments.count == 4, arguments[1] == "--restore" {
+        if arguments.count == 5, arguments[1] == "--restore" {
+            defer { UserDefaults.standard.removeObject(forKey: "previewedFile") }
+            guard UserDefaults.standard.string(forKey: "previewedFile") == arguments[4] else {
+                throw CoreError(message: "Expected a sandboxed image preview without access to the adjacent document.")
+            }
             try check(file: URL(fileURLWithPath: arguments[2]), folder: URL(fileURLWithPath: arguments[3]))
             return
         }
@@ -15,6 +19,15 @@ final class WorkspaceAccessCheck: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        if CommandLine.arguments.dropFirst().first == "--preview" {
+            guard let image = PreviewFileRequest.currentFile,
+                  image.path == urls.last?.path, NSImage(contentsOf: image)?.isValid == true,
+                  !FileManager.default.isReadableFile(atPath: CommandLine.arguments[2]) else { exit(1) }
+            UserDefaults.standard.set(image.path, forKey: "previewedFile")
+            UserDefaults.standard.synchronize()
+            exit(0)
+        }
+        guard PreviewFileRequest.currentFile == nil else { exit(1) }
         let resources = urls.map { $0.resolvingSymlinksInPath().standardizedFileURL }
         let paths = Set(resources.map(\.path))
         for url in resources { WorkspaceAccess.persist(url, keeping: paths, in: .standard) }
@@ -47,7 +60,7 @@ final class WorkspaceAccessCheck: NSObject, NSApplicationDelegate {
         do {
             let _: String? = try Core.request("save", root: folder, path: "Save.md", values: change)
         } catch let failure as CoreError where failure.message.contains("changed") {
-            print("Verified sandboxed file and folder restoration, reading, saving and conflict detection.")
+            print("Verified sandboxed image preview, file and folder restoration, reading, saving and conflict detection.")
             return
         }
         throw CoreError(message: "The original revision should conflict.")

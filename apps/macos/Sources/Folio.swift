@@ -115,7 +115,7 @@ struct Folio: App {
         }
         .defaultSize(width: 680, height: 580)
         .defaultPosition(.center)
-        .handlesExternalEvents(matching: [QuickPreviewRequest.route])
+        .handlesExternalEvents(matching: QuickPreviewRequest.routes)
         .commandsRemoved()
 
         Settings {
@@ -133,6 +133,9 @@ final class FolioDelegate: NSObject, NSApplicationDelegate {
     var showWorkspace: (([URL]) -> Void)?
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        #if FOLIO_TESTFLIGHT
+        if PreviewFileRequest.currentFile != nil { return }
+        #endif
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
         if let showWorkspace { showWorkspace(files) } else { pending.append(contentsOf: files) }

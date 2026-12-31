@@ -53,9 +53,12 @@ scripts/check-macos-testflight-access
 This ad hoc app has no distribution credentials. TestFlight handles updates.
 The sandboxed app handles command-line requests in its main executable.
 **Settings → Command Line** installs a link to the launcher in `Contents/Resources/folio`
-after the user selects a directory. Check `folio -v` and open a fixture from
-Terminal. Quick Preview may request access to a file selected by path. Use **Add
-Folders** to grant access to relative assets. To save a standalone document,
+after the user selects a directory. Check `folio -v` and run `folio --reuse preview`
+with a PNG outside the workspace, then with a Markdown file. Both should open
+in the same floating window without a file picker or an extra workspace window.
+The launcher passes the file to Launch Services along with a bundled routing
+marker. Older commands and links that pass only a path may still require the
+file picker. Use **Add Folders** to grant access to relative assets. To save a standalone document,
 Folio may ask for its folder so it can replace the original atomically.
 Verify that cancel keeps the draft and approving saves the edit. Use a separate
 file for reading and confirm its bytes are unchanged.
