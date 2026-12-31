@@ -4,6 +4,51 @@ import XCTest
 
 @MainActor
 final class InboxTests: XCTestCase {
+    func testNewFileNamesAreVisibleEditableAndStayInInbox() throws {
+        XCTAssertEqual(try InboxIO.newFileName("  "), "Untitled.md")
+        XCTAssertEqual(try InboxIO.newFileName("  笔记  "), "笔记.md")
+        XCTAssertEqual(try InboxIO.newFileName("Notes.TXT"), "Notes.TXT")
+        for name in ["../escape", "sub/file", "a\\b", "a:b", ".git", ".hidden.md", "a\0b", "a\nb",
+                     "file.", "photo.png", String(repeating: "字", count: 67)] {
+            XCTAssertThrowsError(try InboxIO.newFileName(name), name)
+        }
+    }
+
+    func testCreateEditReopenAndDeleteInboxFileWithoutLosingOtherShares() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let inbox = try ShareInbox(root: base.appendingPathComponent("Group"))
+        let shared = try inbox.stage()
+        try shared.text("Shared", name: "Note.md")
+        try inbox.commit(shared)
+        let store = LibraryStore(base: base)
+        let created = try await store.createInboxFile(named: "Note", in: inbox, account: "Account")
+        XCTAssertEqual(try inbox.pending().map(\.id), [shared.id])
+        let session = created.session(storage: store.storage)
+        await session.loadIfNeeded()
+        XCTAssertTrue(session.editing)
+        XCTAssertEqual(session.draft, "")
+        session.draft = "# First note"
+        let saved = await session.save()
+        XCTAssertTrue(saved, session.error ?? "")
+        session.editing = false
+        await session.loadIfNeeded()
+        XCTAssertFalse(session.editing)
+        let other = try await store.createInboxFile(named: "Note.md", in: inbox, account: nil)
+        XCTAssertNotEqual(created.path, other.path)
+        let received = try await store.receiveShares(in: inbox)
+        XCTAssertEqual(received?.count, 1)
+        let restored = LibraryStore(base: base)
+        XCTAssertEqual(restored.inboxFiles.count, 3)
+        let file = try XCTUnwrap(restored.inboxFiles.first { $0.path == created.path })
+        XCTAssertEqual(file.destination, "Account")
+        let entry = try restored.entry(file)
+        XCTAssertEqual(try String(contentsOf: entry.url, encoding: .utf8), "# First note")
+        _ = try await restored.relocate(entry, file: file, to: nil, connection: nil) { false }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: entry.url.path))
+        XCTAssertEqual(LibraryStore(base: base).inboxFiles.count, 2)
+    }
+
     func testSharedFoldersAndInboxUseOriginalFilesAndIsolateAccounts() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }

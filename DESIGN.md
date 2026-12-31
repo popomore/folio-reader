@@ -96,7 +96,26 @@ platforms to check headings, quotations, lists, and tables together.
 - See [iCloud setup](docs/icloud-setup.md) for signing and physical-device acceptance.
   Local fixtures do not establish live cloud synchronization.
 
+## Creating and deleting Inbox files
+
+Group creation and paste actions under **+** in Inbox. Keep the clipboard hint
+visible when the menu is closed. **New File** opens a blank document in the
+editor. Names without an extension default to Markdown. Use **.txt** for plain
+text. Keep existing files on name collisions. On Mac, **File → New File in
+Inbox…** also works with Command-N.
+Offer a trash button on Mac and a row menu and left swipe on iPhone and iPad.
+Confirm the file name and whether deletion affects this device or all devices
+through iCloud. Protect unsaved drafts and files that changed during confirmation.
+
 ## Pasting to Inbox
+
+While the library is active, use the clipboard change count and advertised
+types to suggest a paste on the Inbox card and inside Inbox. Hide the suggestion
+after a successful paste until the clipboard changes. Skip concealed and
+transient clipboard items. Never save a file from detection alone. On paste,
+skip existing files with the same name and bytes in the chosen Inbox,
+including numbered copies. Compare only locally available files. Preserve
+same-name files with different content.
 
 Read clipboard contents only when the user chooses **Paste to Inbox** on Mac
 or taps the system **Paste** button in Inbox on iPhone or iPad. Keep ordinary

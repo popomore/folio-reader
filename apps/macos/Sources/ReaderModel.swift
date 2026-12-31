@@ -390,7 +390,7 @@ final class ReaderModel: ObservableObject {
     private var openPanels = 0
 
     var hasUpdateActivity: Bool {
-        pastingToInbox || !activeMedia.isEmpty || openPanels > 0 ||
+        pastingToInbox || creatingInboxFile || !activeMedia.isEmpty || openPanels > 0 ||
             groups.values.contains { $0.tabs.contains { $0.blocksUpdateRestart } }
     }
 
@@ -403,6 +403,9 @@ final class ReaderModel: ObservableObject {
     }
 
     @Published var inboxRevision = UUID()
+    @Published var showingNewInboxFile = false
+    @Published var creatingInboxFile = false
+    @Published var inboxClipboard = InboxClipboard()
     @Published var pastingToInbox = false
     @Published var inboxPasteRevision = UUID()
     @Published var inboxAccount: String {
@@ -523,7 +526,8 @@ final class ReaderModel: ObservableObject {
         activate(group.tabs[(index + offset + group.tabs.count) % group.tabs.count], in: focusedPane)
     }
 
-    func open(_ location: FileLocation, in pane: Pane? = nil, fragment: String? = nil, inheritSharing: Bool = true) {
+    func open(_ location: FileLocation, in pane: Pane? = nil, fragment: String? = nil, inheritSharing: Bool = true,
+              editOnOpen: Bool = false) {
         let target = pane ?? focusedPane
         let url = location.url
         guard url != nil else { error = "This file is outside the selected folder."; return }
@@ -548,9 +552,14 @@ final class ReaderModel: ObservableObject {
             tab.fileAccess = WorkspaceAccess.restore(url, from: defaults)
         }
         #endif
+        var needsEditor = editOnOpen
         tab.didOpen = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.recordRecent(tab.location, item: tab.cloudAccess == nil ? nil : tab.cloudItem)
+            if needsEditor {
+                needsEditor = false
+                self.setMode(.source, for: tab)
+            }
         }
         if inheritSharing { inheritCloud(tab) }
         tab.pendingFragment = fragment

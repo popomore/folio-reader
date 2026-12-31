@@ -30,6 +30,7 @@ final class DocumentSession {
         didSet { if draft != oldValue { draftVersion &+= 1 } }
     }
     var recovered = false
+    var editOnOpen = false
     var editing = false {
         didSet { if oldValue && !editing { reconcilePendingObservation() } }
     }
@@ -99,6 +100,10 @@ final class DocumentSession {
 
     func loadIfNeeded() async {
         if opened == nil { await load() }
+        if editOnOpen && canEdit {
+            editOnOpen = false
+            beginEditing()
+        }
     }
 
     func draftChanged() {

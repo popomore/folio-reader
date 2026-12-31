@@ -42,14 +42,30 @@ final class LibraryFeatureTests: XCTestCase {
         app.launch()
         destination("Inbox")
         XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
+        let hint = app.staticTexts["inbox-clipboard-suggestion"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertEqual(hint.label, "Text on clipboard")
         XCUIDevice.shared.press(.home)
         app.activate()
+        XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
+        app.buttons["add-to-inbox"].tap()
         let paste = app.buttons["paste-to-inbox"]
         XCTAssertTrue(paste.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Inbox Is Empty"].exists)
         paste.tap()
         let notes = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Clipboard.md'"))
         XCTAssertTrue(notes.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(notes.count, 1)
+        XCTAssertFalse(hint.exists)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(notes.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(hint.exists)
+        app.buttons["add-to-inbox"].tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        let notice = app.staticTexts["inbox-clipboard-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(notice.label, "Already in Inbox")
         XCTAssertEqual(notes.count, 1)
         screenshot("Pasted document in Inbox")
         app.terminate()
@@ -61,6 +77,48 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["Clipboard fixture"].waitForExistence(timeout: documentTimeout))
     }
     #endif
+
+    func testCreateSaveAndSwipeDeleteInboxFile() {
+        app.launch()
+        destination("Inbox")
+        let add = app.buttons["add-to-inbox"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let newFile = app.buttons["new-inbox-file"]
+        XCTAssertTrue(newFile.waitForExistence(timeout: 10))
+        screenshot("Inbox add menu")
+        newFile.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Journal")
+        app.alerts.buttons["Create"].tap()
+        let editor = app.textViews["document-source"]
+        XCTAssertTrue(editor.waitForExistence(timeout: documentTimeout))
+        editor.tap()
+        editor.typeText("# Journal entry")
+        app.buttons["Save"].firstMatch.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Journal entry"].waitForExistence(timeout: documentTimeout))
+        app.terminate()
+        app.launch()
+        destination("Inbox")
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Journal.md'")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        screenshot("New Inbox file")
+        app.buttons["File Actions"].firstMatch.tap()
+        app.buttons["Delete…"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.staticTexts["This permanently deletes the Inbox file on this device."].waitForExistence(timeout: 5))
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(item.exists)
+        item.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        destination("Inbox")
+        XCTAssertTrue(app.staticTexts["Inbox Is Empty"].waitForExistence(timeout: 10))
+    }
 
     func testMixedInbox() {
         app.launchEnvironment["FOLIO_UI_TEST_MIXED_INBOX"] = "1"
@@ -83,6 +141,10 @@ final class LibraryFeatureTests: XCTestCase {
         app.buttons["Delete…"].tap()
         XCTAssertTrue(app.staticTexts["This permanently deletes the iCloud file on all your devices."].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
+        cloud.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(cloud.waitForNonExistence(timeout: 10))
         local.tap()
         XCTAssertTrue(app.webViews.staticTexts["Local notes"].waitForExistence(timeout: documentTimeout))
     }
