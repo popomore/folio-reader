@@ -5,11 +5,18 @@ private enum PickerMode {
     case folder, files
 }
 
+private enum InboxFilter: String, CaseIterable, Identifiable {
+    case all, clips, devices
+    var id: String { rawValue }
+}
+
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(CloudLibrary.self) private var cloud
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.folioColorPalette) private var colorPalette
+    @AppStorage("folioReadInboxIDs") private var readInboxIDsRaw = ""
     @State private var navigation = LibraryNavigation()
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var received: LibraryStore.ReceivedFiles?
@@ -17,6 +24,7 @@ struct LibraryView: View {
     @State private var name = ""
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var inboxQuery = ""
+    @State private var inboxFilter: InboxFilter = .all
     @State private var inboxPasteRevision = UUID()
     @State private var pasting = false
     @State private var cloudInbox: [InboxEntry] = []
@@ -30,6 +38,13 @@ struct LibraryView: View {
     @State private var settings = false
 
     private var compactLayout: Bool { sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone }
+    private var readInboxIDs: Set<String> { Set(readInboxIDsRaw.split(separator: "\n").map(String.init)) }
+
+    private func markInboxRead(_ id: String) {
+        var ids = readInboxIDs
+        guard ids.insert(id).inserted else { return }
+        readInboxIDsRaw = ids.sorted().suffix(200).joined(separator: "\n")
+    }
 
     var body: some View {
         lifecycleContent
@@ -167,6 +182,12 @@ struct LibraryView: View {
                 Button("Cancel", role: .cancel) { name = "" }
             } message: { Text("This folder will appear in Files on your other devices.") }
             .sheet(isPresented: $settings) { ReadingSettings() }
+            .alert("Delete \(deleting?.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
+                Button("Delete", role: .destructive) { relocate(deletingFile, entry: entry, to: nil) }
+                Button("Cancel", role: .cancel) {}
+            } message: { entry in
+                Text(entry.account == nil ? "This permanently deletes the Inbox file on this device." : "This permanently deletes the iCloud file on all your devices.")
+            }
             .alert("Unable to Complete Action", isPresented: Binding(
                 get: { library.error != nil }, set: { if !$0 { library.error = nil } }
             )) { Button("OK") { library.error = nil } } message: { Text(library.error ?? "") }
@@ -196,7 +217,8 @@ struct LibraryView: View {
     }
 
     private var libraryHome: some View {
-        List {
+        let _ = colorPalette
+        return List {
             if !filter.active {
                 if let latest = visibleRecent.first {
                     continueReadingCard(latest)
@@ -212,6 +234,11 @@ struct LibraryView: View {
             }
 
             Section {
+                homeFilterChips
+                    .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(FolioPalette.surface)
+                    .listRowSeparator(.hidden)
+
                 ForEach(sharedFolders, id: \.self) { url in
                     Button {
                         perform {
@@ -230,15 +257,35 @@ struct LibraryView: View {
                                     .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
                             }
                             Spacer(minLength: 0)
+                            if !LibraryLocation.downloaded(url) {
+                                Image(systemName: "icloud.and.arrow.down")
+                                    .font(.subheadline)
+                                    .foregroundStyle(FolioPalette.accent)
+                                    .accessibilityLabel("In iCloud")
+                            }
                             FolioBadge(text: "iCloud", prominent: true)
-                        }.frame(minHeight: 44)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 58)
+                        .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(FolioPalette.line, lineWidth: 1)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    .listRowBackground(FolioPalette.paper)
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(FolioPalette.surface)
+                    .listRowSeparator(.hidden)
                     .accessibilityIdentifier("folder-\(url.lastPathComponent)")
                 }
 
                 ForEach(visibleFolders) { folder in
-                    NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: ""))) {
+                    Button {
+                        navigation.routes.append(.folder(FolderLocation(folder: folder, path: "")))
+                    } label: {
                         HStack(spacing: 12) {
                             FolioFileIcon(name: folder.name, kind: nil, isDirectory: true, style: .badge)
                             VStack(alignment: .leading, spacing: 3) {
@@ -249,10 +296,34 @@ struct LibraryView: View {
                                 Text(folderDescription(folder))
                                     .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
                             }
+                            Spacer(minLength: 0)
+                            if let root = try? FolderAccess.bookmarkLocation(folder),
+                               LibraryLocation.source(root) == .iCloud,
+                               !LibraryLocation.downloaded(root) {
+                                Image(systemName: "icloud.and.arrow.down")
+                                    .font(.subheadline)
+                                    .foregroundStyle(FolioPalette.accent)
+                                    .accessibilityLabel("In iCloud")
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(FolioPalette.secondaryInk)
+                                .accessibilityHidden(true)
                         }
-                        .frame(minHeight: 44)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 58)
+                        .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(FolioPalette.line, lineWidth: 1)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    .listRowBackground(FolioPalette.paper)
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(FolioPalette.surface)
+                    .listRowSeparator(.hidden)
                     .accessibilityIdentifier("folder-\(folder.name)")
                     .contextMenu { Button("Remove Library Entry", systemImage: "minus.circle") { remove(folder) } }
                 }
@@ -437,8 +508,44 @@ struct LibraryView: View {
         }
     }
 
+    private var homeFilterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                filterChip("All", active: filter.source == .all && !filter.downloadedOnly, id: "chip-filter-all") {
+                    filter.source = .all
+                    filter.downloadedOnly = false
+                }
+                filterChip("Local", active: filter.source == .local, id: "chip-filter-local") {
+                    filter.source = filter.source == .local ? .all : .local
+                }
+                filterChip("iCloud", active: filter.source == .iCloud, id: "chip-filter-icloud") {
+                    filter.source = filter.source == .iCloud ? .all : .iCloud
+                }
+                filterChip("Downloaded", active: filter.downloadedOnly, id: "chip-filter-downloaded") {
+                    filter.downloadedOnly.toggle()
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func filterChip(_ title: String, active: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(active ? FolioPalette.accent : FolioPalette.secondaryInk)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(active ? FolioPalette.accent.opacity(0.12) : FolioPalette.paper, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(active ? FolioPalette.accent : FolioPalette.line, lineWidth: 1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(id)
+    }
+
     private var inboxEntryCard: some View {
         let count = allInboxItems.count
+        let unreadCount = allInboxItems.filter { !readInboxIDs.contains($0.id) }.count
         return Button {
             navigation.routes.append(.inbox)
         } label: {
@@ -454,7 +561,11 @@ struct LibraryView: View {
                     Text("Inbox")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(FolioPalette.ink)
-                    Text(count == 0 ? "Shares, clips, pasted & sent files" : "\(count) \(count == 1 ? "item" : "items") waiting")
+                    Text(count == 0
+                         ? "Shares, clips & sent files"
+                         : (unreadCount == count
+                            ? "\(count) new"
+                            : (unreadCount > 0 ? "\(unreadCount) new · \(count) waiting" : "\(count) \(count == 1 ? "item" : "items") waiting")))
                         .font(.caption)
                         .foregroundStyle(FolioPalette.secondaryInk)
                         .lineLimit(1)
@@ -498,8 +609,51 @@ struct LibraryView: View {
         showingPicker = true
     }
 
+    private func inboxTriage(for selection: FileSelection) -> InboxTriageActions? {
+        if let local = library.inboxFiles.first(where: { $0.folderID == selection.folder.id && $0.path == selection.path }) {
+            let origin = local.webURL != nil ? "Web Clip" : "Inbox"
+            return InboxTriageActions(
+                originLabel: origin,
+                folders: moveDestinations(file: local, entry: nil),
+                onDelete: {
+                    do {
+                        deletingFile = local
+                        deleting = try library.entry(local)
+                    } catch { library.error = error.localizedDescription }
+                }
+            )
+        }
+        if let entry = cloudInbox.first(where: { $0.account == cloud.account && matches(selection, $0) }) {
+            return InboxTriageActions(
+                originLabel: "iCloud",
+                folders: moveDestinations(file: nil, entry: entry),
+                onDelete: {
+                    deletingFile = nil
+                    deleting = entry
+                }
+            )
+        }
+        return nil
+    }
+
+    private func moveDestinations(file: LibraryLooseFile?, entry: InboxEntry?) -> [InboxMoveDestination] {
+        var targets: [InboxMoveDestination] = []
+        for url in cloud.sharedFolders {
+            targets.append(InboxMoveDestination(id: "cloud:" + url.absoluteString, title: url.lastPathComponent, isCloud: true) {
+                relocate(file, entry: entry, to: nil, shared: url)
+            })
+        }
+        for folder in library.listedFolders {
+            let isCloud = (try? FolderAccess.bookmarkLocation(folder)).map { LibraryLocation.source($0) == .iCloud } ?? false
+            targets.append(InboxMoveDestination(id: "folder:" + folder.id.uuidString, title: folder.name, isCloud: isCloud) {
+                relocate(file, entry: entry, to: folder)
+            })
+        }
+        return targets
+    }
+
     private func document(_ selection: FileSelection) -> some View {
-        DocumentReader(selection: selection, didOpen: {
+        DocumentReader(selection: selection, inboxTriage: inboxTriage(for: selection), didOpen: {
             let root = try? FolderAccess.bookmarkLocation(selection.folder)
             library.record(selection.folder, path: selection.path, cloud: selection.historyItem, account: cloud.account,
                            managed: root.map { cloud.inboxConnection?.manages($0) == true } ?? false)
@@ -552,7 +706,20 @@ struct LibraryView: View {
     }
 
     private var inboxItems: [InboxItem] {
-        allInboxItems.filter { inboxQuery.isEmpty || $0.name.localizedStandardContains(inboxQuery) }
+        allInboxItems.filter { item in
+            guard inboxQuery.isEmpty || item.name.localizedStandardContains(inboxQuery) else { return false }
+            switch inboxFilter {
+            case .all: return true
+            case .clips:
+                if case .local(let file) = item { return file.webURL != nil }
+                return false
+            case .devices:
+                switch item {
+                case .cloud: return true
+                case .local(let file): return file.webURL == nil
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -560,7 +727,10 @@ struct LibraryView: View {
         switch item {
         case .local(let file):
             if let folder = library.folders.first(where: { $0.id == file.folderID }) {
-                Button { open(folder, file.path) } label: {
+                Button {
+                    markInboxRead(item.id)
+                    open(folder, file.path)
+                } label: {
                     inboxLabel(item, local: file)
                 }
                 .accessibilityIdentifier("library-file:\(file.path)")
@@ -571,6 +741,7 @@ struct LibraryView: View {
             }
         case .cloud(let entry):
             Button {
+                markInboxRead(item.id)
                 perform {
                     guard entry.account == cloud.account else { throw CloudFailure.accountChanged }
                     let folder = try await library.add(entry.url.deletingLastPathComponent(), listed: false)
@@ -585,19 +756,49 @@ struct LibraryView: View {
 
     private func inboxLabel(_ item: InboxItem, local: LibraryLooseFile?) -> some View {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
-        return HStack(spacing: 10) {
+        let unread = !readInboxIDs.contains(item.id)
+        return HStack(spacing: 11) {
             FolioFileIcon(name: item.name, kind: nil, isWebClip: local?.webURL != nil, style: typeSize.isAccessibilitySize ? .compact : .badge)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.name)
                     .font(.body.weight(.medium))
                     .foregroundStyle(FolioPalette.ink)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2).truncationMode(.middle)
-                if let local { fileStatus(local) }
+                HStack(spacing: 6) {
+                    if local?.clipState == "verification" {
+                        Text("Verification needed")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(FolioPalette.warningInk)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(FolioPalette.warningBackground, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    } else if local?.clipState == "fetching" {
+                        Text("Saving…")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(FolioPalette.accent)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(FolioPalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    } else {
+                        Text(local == nil ? "iCloud" : (local?.webURL != nil ? "Web Clip" : "Shared"))
+                            .font(.caption)
+                            .foregroundStyle(FolioPalette.secondaryInk)
+                    }
+                    if item.received != .distantPast && !typeSize.isAccessibilitySize {
+                        Text("·")
+                            .font(.caption)
+                            .foregroundStyle(FolioPalette.secondaryInk)
+                        Text(item.received, format: .dateTime.month().day())
+                            .font(.caption).monospacedDigit().fixedSize()
+                            .foregroundStyle(FolioPalette.secondaryInk)
+                    }
+                }
+                if let local, local.clipState != "verification", local.clipState != "fetching" { fileStatus(local) }
             }
             Spacer(minLength: 0)
-            if item.received != .distantPast && !typeSize.isAccessibilitySize {
-                Text(item.received, format: .dateTime.month().day())
-                    .font(.caption).monospacedDigit().fixedSize()
+            if unread {
+                Circle()
+                    .fill(FolioPalette.accent)
+                    .frame(width: 8, height: 8)
+                    .accessibilityLabel("Unread")
             }
             Image(systemName: local == nil ? "icloud" : device)
                 .font(.subheadline)
@@ -606,8 +807,15 @@ struct LibraryView: View {
                 .accessibilityLabel(local == nil ? "iCloud Drive" : "On This Device")
         }
         .foregroundStyle(FolioPalette.secondaryInk)
-        .padding(.vertical, 8)
-        .frame(minHeight: 64).contentShape(Rectangle())
+        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 62)
+        .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(FolioPalette.line, lineWidth: 1)
+        }
+        .contentShape(Rectangle())
     }
 
     private func pasteToInbox(_ providers: [NSItemProvider]) {
@@ -623,6 +831,7 @@ struct LibraryView: View {
             let account = root == nil ? ShareInbox.destination : nil
             try await library.paste(providers, into: ShareInbox(root: root), account: account)
             inboxQuery = ""
+            inboxFilter = .all
             inboxPasteRevision = UUID()
             await refreshInbox()
         }
@@ -630,26 +839,39 @@ struct LibraryView: View {
 
     private var inboxList: some View {
         let items = inboxItems
+        let total = allInboxItems.count
         return List {
-            // Keep the system paste control outside the navigation bar's visual effects.
-            HStack {
-                PasteButton(supportedContentTypes: ClipboardDocument.types, payloadAction: pasteToInbox)
-                    .buttonBorderShape(.capsule)
-                    .accessibilityLabel("Paste to Inbox")
-                    .accessibilityIdentifier("paste-to-inbox")
-                    .disabled(library.busy)
-                if pasting { ProgressView().accessibilityLabel("Pasting to Inbox") }
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("Inbox Filter", selection: $inboxFilter) {
+                    Text(total > 0 ? "All (\(total))" : "All").tag(InboxFilter.all)
+                    Text("Web Clips").tag(InboxFilter.clips)
+                    Text("Devices").tag(InboxFilter.devices)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("inbox-filter-picker")
+
+                // Keep the system paste control outside the navigation bar's visual effects.
+                HStack {
+                    PasteButton(supportedContentTypes: ClipboardDocument.types, payloadAction: pasteToInbox)
+                        .buttonBorderShape(.capsule)
+                        .accessibilityLabel("Paste to Inbox")
+                        .accessibilityIdentifier("paste-to-inbox")
+                        .disabled(library.busy)
+                    if pasting { ProgressView().accessibilityLabel("Pasting to Inbox") }
+                }
             }
-            .listRowBackground(FolioPalette.paper)
+            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 8, trailing: 16))
+            .listRowBackground(FolioPalette.surface)
             .listRowSeparator(.hidden)
+
             if let syncError {
                 Text(syncError).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
-                    .listRowBackground(FolioPalette.paper)
+                    .listRowBackground(FolioPalette.surface)
             }
             if items.isEmpty {
                 FolioEmptyState(
-                    inboxQuery.isEmpty ? "Inbox Is Empty" : "No Matching Files",
-                    systemImage: inboxQuery.isEmpty ? "tray" : "magnifyingglass",
+                    (inboxQuery.isEmpty && inboxFilter == .all) ? "Inbox Is Empty" : "No Matching Files",
+                    systemImage: (inboxQuery.isEmpty && inboxFilter == .all) ? "tray" : "magnifyingglass",
                     description: "Paste files, images, text, or web links here, or choose Folio in the share sheet."
                 )
                 .listRowBackground(Color.clear)
@@ -657,25 +879,20 @@ struct LibraryView: View {
             }
             ForEach(items) { item in
                 inboxRow(item)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    .listRowBackground(FolioPalette.paper)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(FolioPalette.surface)
+                    .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(FolioPalette.paper)
+        .background(FolioPalette.surface)
         .id(inboxPasteRevision)
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(FolioPalette.paper, for: .navigationBar)
+        .toolbarBackground(FolioPalette.surface, for: .navigationBar)
         .searchable(text: $inboxQuery, prompt: "Search Inbox")
         .refreshable { await cloud.refresh(); await refreshInbox() }
-        .alert("Delete \(deleting?.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { entry in
-            Button("Delete", role: .destructive) { relocate(deletingFile, entry: entry, to: nil) }
-            Button("Cancel", role: .cancel) {}
-        } message: { entry in
-            Text(entry.account == nil ? "This permanently deletes the Inbox file on this device." : "This permanently deletes the iCloud file on all your devices.")
-        }
     }
 
     @ViewBuilder
@@ -787,9 +1004,20 @@ struct LibraryView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 58)
+                    .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .strokeBorder(FolioPalette.line, lineWidth: 1)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .listRowBackground(FolioPalette.paper)
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(FolioPalette.surface)
+                .listRowSeparator(.hidden)
                 .accessibilityIdentifier("library-file:\(file.path)")
                 .contextMenu {
                     retryWebImport(file)

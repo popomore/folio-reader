@@ -25,6 +25,11 @@ final class DocumentSession {
     private(set) var opened: OpenedFile?
     private(set) var loading = true
     private(set) var saving = false
+    private(set) var conflictRemoteSource: String?
+    private(set) var evictedURL: URL?
+    private(set) var downloadingCloud = false
+    private(set) var downloadProgress: Double = 0
+    private var downloadTask: Task<Void, Never>?
     var error: String?
     var draft = "" {
         didSet { if draft != oldValue { draftVersion &+= 1 } }
@@ -34,6 +39,7 @@ final class DocumentSession {
         didSet { if oldValue && !editing { reconcilePendingObservation() } }
     }
     var hasChanges: Bool { draft != original }
+    var hasConflict: Bool { conflictRemoteSource != nil }
     var canEdit: Bool { !readOnly && revision != nil && !loading && !saving }
     var name: String { URL(fileURLWithPath: path).lastPathComponent }
     private var key: String { "\(folder.id)/\(path)" }
@@ -64,6 +70,11 @@ final class DocumentSession {
             reconcilePendingObservation()
         }
         error = nil
+        evictedURL = nil
+        if let pendingCloud = evictedCloudFileURL() {
+            evictedURL = pendingCloud
+            return
+        }
         do {
             var opened = try await readFile(folder, path)
             installObservation(for: opened)
@@ -88,9 +99,68 @@ final class DocumentSession {
             self.revision = revision
             self.original = original
             self.draft = draft
+            self.conflictRemoteSource = nil
             lastRecoverySource = draft
             self.recovered = recovered
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func evictedCloudFileURL() -> URL? {
+        guard let root = try? FolderAccess.bookmarkLocation(folder) else { return nil }
+        var file = root.appendingPathComponent(path)
+        guard shouldObserveFile(file) else { return nil }
+        file.removeAllCachedResourceValues()
+        guard let values = try? file.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+              values.isUbiquitousItem == true,
+              values.ubiquitousItemDownloadingStatus == .notDownloaded else {
+            return nil
+        }
+        return file
+    }
+
+    func downloadFromCloud() {
+        guard let url = evictedURL, !downloadingCloud else { return }
+        downloadingCloud = true
+        downloadProgress = 0.08
+        error = nil
+        downloadTask?.cancel()
+        downloadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                for tick in 1...60 {
+                    try Task.checkCancellation()
+                    try await Task.sleep(for: .milliseconds(250))
+                    var probe = url
+                    probe.removeAllCachedResourceValues()
+                    let status = (try? probe.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus
+                    if status == .current || status == .downloaded {
+                        self.downloadProgress = 1.0
+                        self.downloadingCloud = false
+                        self.evictedURL = nil
+                        await self.load()
+                        return
+                    }
+                    self.downloadProgress = min(0.92, 0.08 + Double(tick) * 0.025)
+                }
+                self.downloadingCloud = false
+                self.error = "iCloud is still downloading this file. Try again when your connection is ready."
+            } catch is CancellationError {
+                self.downloadingCloud = false
+                self.downloadProgress = 0
+            } catch {
+                self.downloadingCloud = false
+                self.downloadProgress = 0
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    func cancelCloudDownload() {
+        downloadTask?.cancel()
+        downloadTask = nil
+        downloadingCloud = false
+        downloadProgress = 0
     }
 
     func beginEditing() {
@@ -149,6 +219,7 @@ final class DocumentSession {
                 let current = try await readFile(folder, path)
                 if current.document.revision != opened.document.revision {
                     observationNeedsRevalidation = true
+                    conflictRemoteSource = current.document.source ?? ""
                     error = "This document changed elsewhere. Your unsaved draft is kept."
                     reconcilePendingObservation()
                 }
@@ -197,9 +268,14 @@ final class DocumentSession {
             self.revision = try await WorkspaceIO.save(folder, path: path, revision: revision, source: source)
             original = source
             lastRecoverySource = source
+            conflictRemoteSource = nil
             recovered = false
         } catch {
             self.error = error.localizedDescription
+            if let current = try? await readFile(folder, path),
+               current.document.revision != revision {
+                conflictRemoteSource = current.document.source ?? ""
+            }
             await persistDraft()
             return false
         }
@@ -216,8 +292,22 @@ final class DocumentSession {
         do {
             try await drafts.remove(key, owner: draftOwner)
             recovered = false
+            conflictRemoteSource = nil
             draft = original
             editing = false
+            await load()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func reloadDiscardingDraft() async {
+        draftTask?.cancel()
+        await draftTask?.value
+        do {
+            try await drafts.remove(key, owner: draftOwner)
+            recovered = false
+            conflictRemoteSource = nil
+            editing = false
+            error = nil
             await load()
         } catch { self.error = error.localizedDescription }
     }
