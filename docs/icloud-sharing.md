@@ -38,8 +38,9 @@ long-lived folders and explicitly imported files.
   opened in place using **Add Folder** on each device. Local folders and access
   bookmarks stay on their device.
 - Use the Inbox context menu to move a file into a folder. Name collisions
-  receive a numeric suffix. To delete, use the trash button on Mac or the
-  file menu or left swipe on iPhone and iPad, then confirm.
+  receive a numeric suffix. On Mac, hover over a row and click the trash
+  button or right-click the file and choose **Delete**. On iPhone and iPad,
+  open the file menu or swipe left. Confirm the deletion.
   Deleting an iCloud Inbox file deletes that file
   across devices. The original used to create a Preview copy is unchanged.
 - Inbox files and folders are ordinary documents in the Folio iCloud container,
