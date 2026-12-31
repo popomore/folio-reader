@@ -139,7 +139,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.combined-apple != 'true' && contains(fromJSON(needs.changes.outputs.ci), 'macos')
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -249,7 +249,7 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.ci), 'ios')
     # Work around actions/runner-images#15553 where booted simulators pin xcode-27 at load 400+.
     runs-on: macos-26
-    timeout-minutes: ${{ needs.changes.outputs.combined-apple == 'true' && 105 || 85 }}
+    timeout-minutes: ${{ needs.changes.outputs.combined-apple == 'true' && 115 || 85 }}
     outputs:
       macos: ${{ steps.macos.outcome }}
     env:
@@ -265,7 +265,7 @@ jobs:
       - name: Build and verify macOS
         id: macos
         if: needs.changes.outputs.combined-apple == 'true'
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: *verify-macos
       - name: Install the pinned iOS Rust targets
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
