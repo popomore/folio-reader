@@ -55,9 +55,13 @@ final class ReaderTab: ObservableObject, Identifiable {
     weak var web: ReaderWeb.Coordinator?
     let speech = ReadAloud()
     private var pendingEditorFocus: (() -> Bool)?
+    @Published var isRelocating = false {
+        didSet { sourceView?.isEditable = !isRelocating }
+    }
     weak var sourceView: SourceTextView? {
         didSet {
             guard let sourceView else { return }
+            sourceView.isEditable = !isRelocating
             sourceView.shouldFocusOnAttach = pendingEditorFocus
             pendingEditorFocus = nil
         }
@@ -95,7 +99,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     var canFind: Bool {
         bookChapter?.canFind ?? (mode == .source ? document?.source != nil : (preview != nil && previewError == nil))
     }
-    var canEdit: Bool { !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
+    var canEdit: Bool { !isRelocating && !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
     var preview: ReaderPage? {
         if case .success(let preview) = draftPreview { return preview }
         return document?.readerPage
@@ -390,7 +394,7 @@ final class ReaderModel: ObservableObject {
     private var openPanels = 0
 
     var hasUpdateActivity: Bool {
-        pastingToInbox || creatingInboxFile || !activeMedia.isEmpty || openPanels > 0 ||
+        pastingToInbox || creatingInboxFile || !relocatingInboxURLs.isEmpty || !activeMedia.isEmpty || openPanels > 0 ||
             groups.values.contains { $0.tabs.contains { $0.blocksUpdateRestart } }
     }
 
@@ -403,6 +407,7 @@ final class ReaderModel: ObservableObject {
     }
 
     @Published var inboxRevision = UUID()
+    var relocatingInboxURLs = Set<URL>()
     @Published var showingNewInboxFile = false
     @Published var creatingInboxFile = false
     @Published var inboxClipboard = InboxClipboard()
@@ -528,10 +533,10 @@ final class ReaderModel: ObservableObject {
     func open(_ location: FileLocation, in pane: Pane? = nil, fragment: String? = nil, inheritSharing: Bool = true,
               editOnOpen: Bool = false) {
         let target = pane ?? focusedPane
-        let url = location.url
-        guard url != nil else { error = "This file is outside the selected folder."; return }
+        guard let url = location.url else { error = "This file is outside the selected folder."; return }
+        guard !relocatingInboxURLs.contains(url) else { return }
         for source in Pane.allCases {
-            guard let tab = groups[source]?.tabs.first(where: { $0.location == location || (url != nil && $0.location.url == url) }) else { continue }
+            guard let tab = groups[source]?.tabs.first(where: { $0.location == location || $0.location.url == url }) else { continue }
             if inheritSharing { inheritCloud(tab) }
             if inheritSharing, tab.document != nil { recordRecent(location, item: tab.cloudAccess == nil ? nil : tab.cloudItem) }
             if pane != nil, source != target {
@@ -547,7 +552,7 @@ final class ReaderModel: ObservableObject {
         }
         let tab = ReaderTab(location: location)
         #if FOLIO_TESTFLIGHT
-        if !InstanceMode.isSeparate, let url, inheritSharing {
+        if !InstanceMode.isSeparate, inheritSharing {
             tab.fileAccess = WorkspaceAccess.restore(url, from: defaults)
         }
         #endif

@@ -94,10 +94,15 @@ extension ReaderModel {
 
     func relocateInboxEntry(_ entry: InboxEntry, to target: URL?) async throws {
         let url = entry.url.resolvingSymlinksInPath().standardizedFileURL
-        guard !groups.values.contains(where: { group in
-            group.tabs.contains { $0.location.url == url && $0.dirty }
-        }) else { throw CloudFailure.protectedDraft }
-        defer { inboxRevision = UUID() }
+        let tabs = groups.values.flatMap(\.tabs).filter { $0.location.url == url }
+        guard !tabs.contains(where: \.dirty) else { throw CloudFailure.protectedDraft }
+        guard relocatingInboxURLs.insert(url).inserted else { throw CloudFailure.stale }
+        for tab in tabs { tab.isRelocating = true }
+        defer {
+            relocatingInboxURLs.remove(url)
+            for tab in tabs { tab.isRelocating = false }
+            inboxRevision = UUID()
+        }
         try await InboxIO.transfer(entry, to: target, connection: cloud.inboxConnection)
         inboxClipboard.notice = nil
         forgetInboxEntry(url)

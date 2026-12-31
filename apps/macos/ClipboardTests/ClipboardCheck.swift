@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 enum InstanceMode { static let isSeparate = true }
 
@@ -164,6 +165,25 @@ struct ClipboardCheck {
         } catch CloudFailure.protectedDraft {}
         try require(note.save(), "Cannot save new Inbox document.")
         try require(try String(contentsOf: url, encoding: .utf8) == note.draft, "Saved file did not match the draft.")
+        let editor = SourceTextView(frame: .zero)
+        note.sourceView = editor
+        note.isRelocating = true
+        try require(!editor.isEditable && !note.canEdit, "The moving file still accepts edits.")
+        let reattached = SourceTextView(frame: .zero)
+        note.sourceView = reattached
+        try require(!reattached.isEditable, "Reattaching the editor bypassed the move lock.")
+        note.isRelocating = false
+
+        var locks: [Bool] = []
+        let observation = note.$isRelocating.sink { locks.append($0) }
+        do {
+            // The entry listed before saving now has a stale size.
+            try await model.relocateInboxEntry(listedNote, to: root)
+            throw CoreError(message: "Moved a stale entry.")
+        } catch CloudFailure.message {}
+        observation.cancel()
+        try require(locks == [false, true, false] && reattached.isEditable && note.canEdit && model.relocatingInboxURLs.isEmpty,
+                    "A failed move did not protect and then restore the editor.")
         try await model.relocateInboxEntry(InboxEntry(listedNote.url), to: nil)
         try require(!manager.fileExists(atPath: url.path) && model.active !== note && !model.recent.contains { $0.name == note.title },
                     "Confirmed delete left the file, tab or recent item behind.")
