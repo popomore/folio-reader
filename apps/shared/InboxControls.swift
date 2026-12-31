@@ -1,5 +1,13 @@
 import SwiftUI
 
+extension View {
+    func inboxSwipeToDelete(_ confirm: @escaping () -> Void) -> some View {
+        swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash", role: .destructive, action: confirm)
+        }
+    }
+}
+
 struct NewInboxFilePrompt: ViewModifier {
     @Binding var presented: Bool
     let create: (String) -> Void

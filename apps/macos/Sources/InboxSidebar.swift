@@ -110,7 +110,6 @@ struct InboxSidebar: View {
     let width: CGFloat
     @State private var files: [InboxEntry] = []
     @State private var deleting: InboxEntry?
-    @State private var hovered: URL?
     @State private var query = ""
 
     private var visibleFiles: [InboxEntry] {
@@ -129,30 +128,31 @@ struct InboxSidebar: View {
                     .foregroundStyle(WorkspaceStyle.secondaryText)
                     .padding(.horizontal, 12).padding(.bottom, 8)
             }
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(entries) { entry in
-                        fileButton(entry)
-                            .contextMenu {
-                                Menu("Move to Folder") {
-                                    ForEach(model.folders) { folder in
-                                        Button(folder.name) { move(entry, to: folder.url) }
-                                    }
-                                    Button("Choose Folder…") {
-                                        let panel = NSOpenPanel()
-                                        panel.canChooseDirectories = true
-                                        panel.canChooseFiles = false
-                                        if panel.runModal() == .OK, let url = panel.url { move(entry, to: url) }
-                                    }
-                                }
-                                FileActions(location: FileLocation(root: entry.url.deletingLastPathComponent(), path: entry.name), model: model)
-                                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
-                                Button("Delete…", role: .destructive) { confirmDeletion(entry) }
+            List(entries) { entry in
+                fileButton(entry)
+                    .inboxSwipeToDelete { confirmDeletion(entry) }
+                    .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .contextMenu {
+                        Menu("Move to Folder") {
+                            ForEach(model.folders) { folder in
+                                Button(folder.name) { move(entry, to: folder.url) }
                             }
+                            Button("Choose Folder…") {
+                                let panel = NSOpenPanel()
+                                panel.canChooseDirectories = true
+                                panel.canChooseFiles = false
+                                if panel.runModal() == .OK, let url = panel.url { move(entry, to: url) }
+                            }
+                        }
+                        FileActions(location: FileLocation(root: entry.url.deletingLastPathComponent(), path: entry.name), model: model)
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+                        Button("Delete…", role: .destructive) { confirmDeletion(entry) }
                     }
-                }
-                .padding(.horizontal, 6).padding(.bottom, 8)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .overlay {
                 if entries.isEmpty {
                     FolioEmptyState(
@@ -204,32 +204,11 @@ struct InboxSidebar: View {
                     Text(entry.received, format: .dateTime.month(.abbreviated).day())
                 }
             }
-            .padding(.trailing, 28)
-            .contentShape(Rectangle())
         }
         .buttonStyle(WorkspaceButton(selected: selected))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityAction(named: Text("Delete…")) { confirmDeletion(entry) }
         .onDeleteCommand { confirmDeletion(entry) }
         .help(entry.url.path)
-        .overlay(alignment: .trailing) {
-            if hovered == entry.id {
-                Button(role: .destructive) { confirmDeletion(entry) } label: {
-                    Image(systemName: "trash")
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(WorkspaceButton())
-                .foregroundStyle(WorkspaceStyle.secondaryText)
-                .accessibilityLabel("Delete \(entry.name)…")
-                .help("Delete \(entry.name)…")
-                .padding(.trailing, 3)
-            }
-        }
-        .onHover { inside in
-            if inside { hovered = entry.id }
-            else if hovered == entry.id { hovered = nil }
-        }
     }
 
     private func add(_ urls: [URL]) {

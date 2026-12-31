@@ -103,8 +103,9 @@ visible when the menu is closed. **New File** opens a blank document in the
 editor. Names without an extension default to Markdown. Use **.txt** for plain
 text. Keep existing files on name collisions. On Mac, **File → New File in
 Inbox…** also works with Command-N.
-On Mac, reveal the trash button inside the row on hover. Keep the file name
-and storage icon in place. On iPhone and iPad, offer a row menu and left swipe.
+Use a native trailing swipe action on Mac, iPhone and iPad. A left swipe
+reveals **Delete**. Even a full swipe must leave the file in place until
+the user chooses **Delete** and confirms. Keep the file menu available.
 Confirm the file name and whether deletion affects this device or all devices
 through iCloud. Protect unsaved drafts and files that changed during confirmation.
 

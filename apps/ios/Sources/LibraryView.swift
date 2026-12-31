@@ -729,9 +729,7 @@ struct LibraryView: View {
                     .accessibilityLabel("File Actions")
                     .accessibilityValue(item.name)
                 }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmDeletion(item) }
-                }
+                .inboxSwipeToDelete { confirmDeletion(item) }
                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 6))
                 .listRowBackground(FolioPalette.paper)
             }
