@@ -47,6 +47,22 @@ final class CloudReaderTests: XCTestCase {
     }
 
     func testICloudSettingsOmitsReadingCopiesAndExposesInboxToggle() {
+        openCloudSettings()
+        XCTAssertFalse(app.buttons["manage-reading-copies"].exists)
+        screenshot("Simplified iCloud settings")
+    }
+
+    func testEmptyInboxCacheDisablesRemoval() {
+        openCloudSettings()
+        let empty = app.staticTexts["inbox-cache-empty"]
+        if !empty.waitForExistence(timeout: 5) { app.swipeUp() }
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        let remove = app.buttons["remove-inbox-downloads"]
+        XCTAssertTrue(remove.exists)
+        XCTAssertFalse(remove.isEnabled)
+    }
+
+    private func openCloudSettings() {
         app.launch()
         if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
         let settings = app.buttons["Settings"]
@@ -55,8 +71,6 @@ final class CloudReaderTests: XCTestCase {
         let cloud = app.buttons["icloud-settings"]
         tapVisible(cloud)
         XCTAssertTrue(app.switches["icloud-inbox"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["manage-reading-copies"].exists)
-        screenshot("Simplified iCloud settings")
     }
 
     private func tapVisible(_ element: XCUIElement) {

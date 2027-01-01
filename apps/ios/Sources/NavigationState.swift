@@ -37,6 +37,11 @@ struct FileSelection: Hashable, Identifiable, Sendable {
         return session
     }
 
+    func matches(_ url: URL) -> Bool {
+        guard let root = try? FolderAccess.bookmarkLocation(folder) else { return false }
+        return root.appendingPathComponent(path).standardizedFileURL.path == url.standardizedFileURL.path
+    }
+
     @MainActor var sharedItem: CloudItem? { reader.value?.sharedItem ?? (reader.value == nil ? reader.sharedItem : nil) }
     @MainActor var historyItem: CloudItem? { readOnly || cloudItem?.storage == .linked ? sharedItem : nil }
     @MainActor var hasProtectedDraft: Bool {
@@ -116,6 +121,29 @@ struct LibraryNavigation {
         if !compact { synchronizeCompactSelection() }
         routes.removeAll { if case .file = $0 { true } else { false } }
         if compact, let selected { routes.append(.file(selected)) }
+    }
+
+    func containsOpenFile(_ url: URL) -> Bool {
+        func inside(_ file: FileSelection) -> Bool {
+            guard let root = try? FolderAccess.bookmarkLocation(file.folder) else { return false }
+            return root.appendingPathComponent(file.path).standardizedFileURL.pathComponents.starts(with: url.standardizedFileURL.pathComponents)
+        }
+        if let selected, inside(selected) { return true }
+        return routes.contains { route in
+            if case .file(let file) = route { return inside(file) }
+            return false
+        }
+    }
+
+    @MainActor func inUse(_ url: URL, draftsOnly: Bool) -> Bool {
+        func matches(_ file: FileSelection) -> Bool {
+            file.matches(url) && (!draftsOnly || file.hasProtectedDraft)
+        }
+        if let selected, matches(selected) { return true }
+        return routes.contains { route in
+            if case .file(let file) = route { return matches(file) }
+            return false
+        }
     }
 
     @MainActor func hasProtectedDraft(folderID: UUID, path: String) -> Bool {
