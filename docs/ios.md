@@ -91,9 +91,20 @@ enables public links, or submits an App Store release.
 - The shipping app contains no built-in sample project. Automated fixture files
   belong to the test bundle and simulator Debug UI automation only. Physical
   acceptance uses the real Production iCloud test project.
-- Folder search filters the current directory. Pull to refresh or use
-  **Refresh Folder** after external changes. **Reload Document** refreshes a
-  document; unsaved recovery drafts remain available for review.
+- Search from the library to include Inbox, imports and subfolders. Search
+  inside a folder to limit results to its subtree. Inbox search stays within
+  the selected Inbox filter. File names are searchable even for cloud-only
+  files unless **Downloaded Only** is on. Folio searches downloaded text,
+  including Markdown headings, up to 256 KiB per file and 16 MiB per search.
+  A notice indicates incomplete results. Pull to refresh after external changes.
+- Use **New Folder** inside an editable folder. Press and hold or swipe a row,
+  choose **Move…**, browse to the destination and tap **Move Here**. Close
+  open documents and resolve drafts before moving them or a containing folder.
+  Markdown companion folders named `<stem>.assets` stay out of the listing.
+  The reader can still load their images.
+- DRM-free EPUB 2 and 3 support a table of contents, previous and next chapter,
+  local illustrations, chapter links and Find in Chapter. Classic MOBI uses
+  a continuous text preview. See [book formats and limits](../README.md#epub-and-mobi-books).
 - Markdown, UTF-8 text/source, sanitized HTML, CSV/TSV, Mermaid, and Vega-Lite use
   the shared renderer. Relative document links and local images stay within the
   selected folder. HTML pages retain their own layout, inline styles and local

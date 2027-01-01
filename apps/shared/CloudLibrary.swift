@@ -78,6 +78,9 @@ final class CloudLibrary {
     private let resolve: @Sendable () async throws -> CloudConnection
     private var connection: CloudConnection?
     private var files: CloudFiles?
+    @ObservationIgnored private var inboxDownloads: InboxDownloads?
+    @ObservationIgnored private var inboxPrefetch: Task<Void, Never>?
+    @ObservationIgnored var inboxFileProtected: InboxDownloads.Protection = { _ in false }
     private var documents: CloudDocumentsObserver?
     private var refreshTask: Task<Void, Never>?
     private var refreshID: UUID?
@@ -129,6 +132,46 @@ final class CloudLibrary {
     }
 
     var inboxConnection: CloudConnection? { connection }
+
+    func inboxCacheSummary() async throws -> InboxCacheSummary {
+        try await inboxCache(removing: false)
+    }
+
+    func clearInboxCache() async throws -> InboxCacheSummary {
+        try await inboxCache(removing: true)
+    }
+
+    private func inboxCache(removing: Bool) async throws -> InboxCacheSummary {
+        guard let connection, let inboxDownloads else { throw CloudFailure.unavailable }
+        try validate(connection)
+        let summary = try await inboxDownloads.cache(removing: removing) { [weak self] url in
+            guard let self, self.inboxDownloads === inboxDownloads else { throw CloudFailure.accountChanged }
+            return try await self.inboxFileProtected(url)
+        }
+        try validate(connection)
+        return summary
+    }
+
+    private func stopInboxDownloads() {
+        inboxPrefetch?.cancel()
+        inboxPrefetch = nil
+        inboxDownloads = nil
+    }
+
+    private func prefetchInbox(_ next: CloudConnection) {
+        if connection?.account != next.account || connection?.root != next.root ||
+            connection?.environment != next.environment || inboxDownloads == nil {
+            stopInboxDownloads()
+            inboxDownloads = InboxDownloads(connection: next, local: localDirectory(next.account))
+        }
+        guard let inboxDownloads, inboxPrefetch == nil, !next.testOnly else { return }
+        inboxPrefetch = Task(priority: .utility) { [weak self] in
+            // A provider outage must not fail library refresh. The next refresh retries.
+            try? await inboxDownloads.prefetch()
+            if self?.inboxDownloads === inboxDownloads { self?.inboxPrefetch = nil }
+        }
+    }
+
     var localInbox: URL { storage.appendingPathComponent("Inbox", isDirectory: true) }
     var available: Bool { connection != nil }
     var testOnly: Bool { connection?.testOnly == true }
@@ -208,6 +251,7 @@ final class CloudLibrary {
     }
 
     func accountChanged() {
+        stopInboxDownloads()
         sessionVersion = UUID()
         refreshTask?.cancel()
         refreshTask = nil
@@ -263,6 +307,7 @@ final class CloudLibrary {
                 itemVersions = [:]
                 readingVersions = [:]
             }
+            prefetchInbox(next)
             connection = next
             try? await refreshFolders()
             guard version == sessionVersion else { return }
@@ -299,6 +344,7 @@ final class CloudLibrary {
             guard version == sessionVersion else { return }
             self.error = error.localizedDescription
             if (error as? CloudFailure) == .unavailable || (error as? CloudFailure) == .notEnabled || (error as? CloudFailure) == .accountChanged {
+                stopInboxDownloads()
                 account = nil
                 cache = Cache()
                 sharedFolders = []

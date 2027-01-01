@@ -29,6 +29,13 @@ long-lived folders and explicitly imported files.
   each collecting device. Existing local files stay local. Other devices with
   the same account and build environment can read the iCloud Inbox even if
   their own default destination is local.
+- The first sync records existing Inbox files without downloading the backlog.
+  Subsequent refreshes request new and changed files, including Markdown
+  companion images. Keep Folio open for downloads and retries. Under **Settings
+  → iCloud → Storage**, review the count and size, then choose **Remove Inbox
+  Downloads…** to release local copies. Open files, drafts, conflicts and
+  unconfirmed uploads are excluded. Originals stay in iCloud. Refreshing
+  leaves cleared versions online until you open them again.
 - On iOS the share extension records the chosen account with the local receipt.
   Launch Folio to finish processing it. Pending shares wait for that account,
   successful web extraction and closed readers before moving. Leave the app

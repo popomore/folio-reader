@@ -21,6 +21,7 @@ struct ReaderWeb: UIViewRepresentable {
     var revision: String? = nil
     var positionChanged: (CloudPosition) -> Void = { _ in }
     var speech: ReadAloud?
+    var onFindAvailable: ((UIFindInteraction) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(owner: self) }
 
@@ -41,6 +42,7 @@ struct ReaderWeb: UIViewRepresentable {
             view.scrollView.backgroundColor = FolioPalette.paperUIColor
         }
         view.allowsLinkPreview = false
+        view.isFindInteractionEnabled = onFindAvailable != nil
         view.accessibilityIdentifier = "document-preview"
         return view
     }
@@ -51,6 +53,7 @@ struct ReaderWeb: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.owner.speech?.detach(view)
+        view.findInteraction?.dismissFindNavigator()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "folioScroll")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "folioReading")
         view.stopLoading()
@@ -132,6 +135,7 @@ struct ReaderWeb: UIViewRepresentable {
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
             guard navigation == self.navigation else { return }
             owner.speech?.page = view
+            if let interaction = view.findInteraction { owner.onFindAvailable?(interaction) }
             ready = true
             style = ""
             appearance(in: view)
