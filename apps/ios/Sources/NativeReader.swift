@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import ImageIO
 import PDFKit
 import QuickLook
@@ -14,7 +15,7 @@ struct NativeReader: View {
         switch kind {
         case .pdf: PDFReader(file: file, initialPosition: initialPosition, positionChanged: positionChanged)
         case .image: ImageReader(file: file)
-        case .audio, .video: MediaReader(file: file)
+        case .audio, .video: MediaReader(file: file, audio: kind == .audio).id(file)
         case .rtf: RichTextReader(file: file)
         default: ContentUnavailableView("Preview Unavailable", systemImage: "doc")
         }
@@ -176,12 +177,85 @@ private struct ImageReader: View {
 
 private struct MediaReader: View {
     let file: URL
+    let audio: Bool
     @State private var player: AVPlayer?
+    @State private var started = false
+
     var body: some View {
-        VideoPlayer(player: player)
-            .accessibilityLabel("Media Player")
-            .onAppear { player = AVPlayer(url: file) }
-            .onDisappear { player?.pause(); player = nil }
+        ZStack {
+            if let player, let item = player.currentItem {
+                ZStack {
+                    if started {
+                        VideoPlayer(player: player)
+                            .accessibilityLabel("Media Player")
+                    } else if audio {
+                        VStack(spacing: 20) {
+                            Image(systemName: "waveform").font(.largeTitle)
+                                .foregroundStyle(.secondary).accessibilityHidden(true)
+                            Text(file.lastPathComponent).font(.headline)
+                                .lineLimit(2).multilineTextAlignment(.center)
+                            playButton(player)
+                        }
+                        .padding()
+                    } else {
+                        VideoPoster(player: player)
+                        playButton(player)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+                    .receive(on: RunLoop.main)) { _ in
+                    player.pause()
+                    player.seek(to: .zero)
+                    started = false
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { player = AVPlayer(url: file) }
+        .onDisappear {
+            player?.pause()
+            player = nil
+            started = false
+        }
+    }
+
+    private func playButton(_ player: AVPlayer) -> some View {
+        Button {
+            started = true
+            player.play()
+        } label: {
+            Image(systemName: "play.fill")
+                .font(.title)
+                .foregroundStyle(.white)
+                .frame(width: 68, height: 68)
+                .background(.black.opacity(0.7), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(audio ? "Play Audio" : "Play Video")
+        .accessibilityIdentifier("media-play")
+    }
+}
+
+// Show the paused first frame without a second set of playback controls.
+private struct VideoPoster: UIViewRepresentable {
+    final class FrameView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+    }
+
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> FrameView {
+        let view = FrameView()
+        view.backgroundColor = .black
+        return view
+    }
+
+    func updateUIView(_ view: FrameView, context: Context) {
+        (view.layer as? AVPlayerLayer)?.player = player
+    }
+
+    static func dismantleUIView(_ view: FrameView, coordinator: ()) {
+        (view.layer as? AVPlayerLayer)?.player = nil
     }
 }
 
