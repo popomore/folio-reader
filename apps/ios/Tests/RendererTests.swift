@@ -397,6 +397,79 @@ final class RendererTests: XCTestCase {
         XCTAssertTrue(closed, "Pressing Escape must close the fullscreen Mermaid lightbox.")
     }
 
+    func testCompactReaderKeepsPunctuationAndWideContentInsideViewport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioCompact-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = """
+        # 今天的潮水很安静。
+
+        海湾里只有一条船。
+
+        ## 沿岸观测记录。
+
+        - 退潮以后，沿着岸边走了一圈。
+        - 潮水慢慢地退到了防波堤的另一边。
+
+        # 这里的潮水今天还是很安静。
+
+        ```text
+        \(String(repeating: "tide ", count: 40))
+        ```
+
+        | Station | 06:00 | 08:00 | 10:00 | 12:00 | 14:00 | 16:00 | 18:00 | Reference |
+        | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+        | East | 0.8 | 1.4 | 2.1 | 2.6 | 2.2 | 1.5 | 0.9 | ChartDatum-01 |
+        """
+        try Data(source.utf8).write(to: root.appendingPathComponent("coast.md"))
+        let folder = try await WorkspaceIO.remember(root)
+        let opened = try await WorkspaceIO.open(folder, path: "coast.md")
+        let reader = ReaderWeb(access: opened.access, path: "coast.md", page: try XCTUnwrap(opened.document.readerPage),
+                               size: 17, fontStyle: .system, heading: nil, error: .constant(nil), follow: { _, _ in })
+        let controller = UIHostingController(rootView: reader.frame(width: 402, height: 600))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        let web = try await waitForWebView(in: controller.view)
+        let ready = try await waitForScript("document.readyState === 'complete' && !!document.querySelector('.prose-table')", in: web)
+        XCTAssertTrue(ready)
+        guard ready else { return }
+
+        for size in [17, 24] {
+            let raw = try await web.callAsyncJavaScript("""
+                window.folioAppearance('light', size, 700, 'system', {});
+                await document.fonts.ready;
+                const root = document.documentElement;
+                const font = selector => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
+                const pan = selector => {
+                  const element = document.querySelector(selector);
+                  element.scrollLeft = 32;
+                  return element.scrollLeft;
+                };
+                return {
+                  viewport: root.clientWidth, page: root.scrollWidth,
+                  body: font('p'), title: font('h1'), subtitle: font('h2'),
+                  code: pan('pre'), table: pan('.prose-table')
+                };
+                """, arguments: ["size": size], in: nil, contentWorld: .page)
+            let metrics = try XCTUnwrap(raw as? [String: Double])
+            XCTAssertEqual(metrics["viewport"], 402)
+            XCTAssertEqual(metrics["page"], metrics["viewport"], "Only the code and table should pan at \(size)px.")
+            XCTAssertEqual(metrics["body"], Double(size))
+            let title = try XCTUnwrap(metrics["title"])
+            let subtitle = try XCTUnwrap(metrics["subtitle"])
+            XCTAssertLessThanOrEqual(title, Double(size) * 2)
+            XCTAssertLessThanOrEqual(subtitle, Double(size) * 1.5)
+            XCTAssertGreaterThan(title, subtitle)
+            XCTAssertGreaterThan(subtitle, Double(size))
+            XCTAssertGreaterThan(try XCTUnwrap(metrics["code"]), 0)
+            XCTAssertGreaterThan(try XCTUnwrap(metrics["table"]), 0)
+        }
+    }
+
     func testWideTableDoesNotInflateTextSizeOnIOS() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioWideTable-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

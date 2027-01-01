@@ -253,11 +253,9 @@ private struct ReaderContent: View {
                 .background(FolioPalette.surface)
                 .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
-        }
-        .overlay(alignment: .bottom) {
             if showThumbDock {
                 floatingThumbDock
-                    .padding(.bottom, 14)
+                    .padding(.vertical, 8)
                     .padding(.horizontal, 16)
             }
         }
