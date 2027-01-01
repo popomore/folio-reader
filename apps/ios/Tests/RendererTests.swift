@@ -535,6 +535,32 @@ final class RendererTests: XCTestCase {
         XCTAssertLessThanOrEqual(tdRectHeight, pRectHeight, "iOS WebKit must not inflate glyph height in wide scrollable tables.")
     }
 
+    func testGaussianPLYDrawsAColoredEllipseInIOSWebKit() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).ply")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let fields = "x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3"
+        var ply = Data("ply\nformat binary_little_endian 1.0\nelement vertex 1\n".utf8)
+        for field in fields.split(separator: " ") { ply.append(Data("property float \(field)\n".utf8)) }
+        ply.append(Data("end_header\n".utf8))
+        for value: Float in [0, 0, 0, 1.7, -1.7, -1.7, 8, -1, -2, -2, 1, 0, 0, 0] {
+            withUnsafeBytes(of: value.bitPattern.littleEndian) { ply.append(contentsOf: $0) }
+        }
+        try ply.write(to: file)
+        let session = ModelPreviewSession(file: file, snapshot: true)
+        let web = session.makeView(size: CGSize(width: 360, height: 480))
+        defer { session.dispose(web) }
+        let ready = try await waitForScript("window.folioModelState?.state === 'ready'", in: web)
+        XCTAssertTrue(ready)
+        let result = try await web.callAsyncJavaScript("""
+            const gl = document.querySelector('canvas').getContext('webgl2');
+            const rgba = new Uint8Array(4);
+            gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+            return window.folioModelState.splats === 1 && document.querySelector('#wireframe').hidden
+                && rgba[0] > 200 && rgba[1] < 60 && rgba[2] < 60;
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? Bool, true)
+    }
+
     func testEveryBundledModelFormatRendersOfflineInIOSWebKit() async throws {
         let root = try TestProject.url.appendingPathComponent("3D Models")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

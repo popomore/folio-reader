@@ -82,6 +82,12 @@ shows a still image of self-contained models. If a glTF or GLB needs sibling
 buffers or textures, Quick Look reports that it must be opened in Folio; the
 workspace and floating preview can load those files from the model folder.
 
+Gaussian splats render from binary little-endian PLY with standard Float32
+attributes or Adobe NeuralCG half floats. The viewer projects the ellipsoids
+and blends them in depth order. It uses the base color without view-dependent
+higher-order shading. The limit is one million Gaussians. Select **Model
+details** for controls and format notes.
+
 3MF previews include mesh geometry, component and build transforms, physical
 units, base materials, vertex colors, and production-extension references to
 other model parts in the archive, including common Bambu Studio and PrusaSlicer

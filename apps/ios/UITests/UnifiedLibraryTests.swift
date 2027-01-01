@@ -47,6 +47,46 @@ final class UnifiedLibraryTests: XCTestCase {
         XCTAssertTrue(app.buttons["recent-Welcome.md"].waitForExistence(timeout: 10))
     }
 
+    func testReaderControlsStayOutsideThePreview() {
+        app.launch()
+        if app.buttons["Show Sidebar"].exists { app.buttons["Show Sidebar"].tap() }
+        let project = app.buttons["folder-Reading Project"]
+        XCTAssertTrue(project.waitForExistence(timeout: 10))
+        project.tap()
+        for path in ["3D Models", "3D Models/cube-ascii.stl"] {
+            let row = app.descendants(matching: .any).matching(identifier: "file:\(path)").firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            row.tap()
+        }
+
+        let footer = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "triangle")).firstMatch
+        XCTAssertTrue(footer.waitForExistence(timeout: documentTimeout))
+        let share = app.buttons["Share File"]
+        XCTAssertTrue(share.isHittable)
+        let dock = app.buttons["dock-share"]
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(dock.exists)
+            XCTAssertLessThanOrEqual(app.webViews.firstMatch.frame.maxY, dock.frame.minY)
+            XCTAssertLessThanOrEqual(footer.frame.maxY, dock.frame.minY)
+        } else {
+            XCTAssertFalse(footer.frame.intersects(share.frame))
+        }
+        let wireframe = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Wireframe")).firstMatch
+        XCTAssertTrue(wireframe.isHittable)
+        wireframe.tap()
+        attach("Reader controls and 3D footer")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCTAssertTrue(dock.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.buttons["Reset view"].isHittable)
+        XCTAssertTrue(share.isHittable)
+        XCTAssertFalse(footer.frame.intersects(share.frame))
+        app.webViews.buttons["Model details"].tap()
+        let help = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Pinch to zoom")).firstMatch
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+        attach("Landscape model controls")
+    }
+
     func testDesignPolishFlowsAcrossInboxReaderAppearanceAndEditor() {
         app.launchEnvironment["FOLIO_UI_TEST_MIXED_INBOX"] = "1"
         app.launch()

@@ -125,6 +125,7 @@ private struct ReaderContent: View {
     @Environment(CloudLibrary.self) private var cloud: CloudLibrary?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.folioColorPalette) private var colorPalette
     @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 17
     @State private var session: DocumentSession
@@ -146,7 +147,11 @@ private struct ReaderContent: View {
     let follow: (String, String?) -> Void
     let title: String?
     private var sharedItem: CloudItem? { session.sharedItem }
-    private var compactLayout: Bool { sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone }
+    private var compactLayout: Bool {
+        // In phone landscape the toolbar has room for the actions. Give the height back to the preview.
+        if heightClass == .compact && session.opened?.document.kind == .model { return false }
+        return sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone
+    }
     private var hasHeadings: Bool { !(session.opened?.document.preview?.headings ?? []).isEmpty }
     private var showThumbDock: Bool {
         compactLayout && !session.editing && !session.loading && session.opened != nil && session.evictedURL == nil && !speech.active
