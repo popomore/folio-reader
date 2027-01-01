@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/popomore/folio-reader/schemas/settings/v1",
+  "title": "Folio theme settings · v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "appearance": {
+      "enum": [
+        "system",
+        "light",
+        "dark"
+      ]
+    },
+    "light": {
+      "type": "object",
+      "properties": {
+        "reader": {
+          "type": "string",
+          "pattern": "^reader[.][a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^code[.][a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "workspace": {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "line": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "focus": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "secondary-text": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "ink": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "paper": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "inset": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            }
+          },
+          "required": [
+            "surface",
+            "line",
+            "selection",
+            "hover",
+            "focus",
+            "secondary-text",
+            "ink"
+          ],
+          "additionalProperties": false,
+          "dependentRequired": {
+            "paper": [
+              "inset"
+            ],
+            "inset": [
+              "paper"
+            ]
+          }
+        }
+      },
+      "required": [
+        "reader",
+        "code",
+        "workspace"
+      ],
+      "additionalProperties": false
+    },
+    "dark": {
+      "type": "object",
+      "properties": {
+        "reader": {
+          "type": "string",
+          "pattern": "^reader[.][a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^code[.][a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "workspace": {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "line": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "selection": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "hover": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "focus": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "secondary-text": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "ink": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "paper": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            },
+            "inset": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+            }
+          },
+          "required": [
+            "surface",
+            "line",
+            "selection",
+            "hover",
+            "focus",
+            "secondary-text",
+            "ink"
+          ],
+          "additionalProperties": false,
+          "dependentRequired": {
+            "paper": [
+              "inset"
+            ],
+            "inset": [
+              "paper"
+            ]
+          }
+        }
+      },
+      "required": [
+        "reader",
+        "code",
+        "workspace"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "appearance",
+    "light",
+    "dark"
+  ],
+  "additionalProperties": false
+}
