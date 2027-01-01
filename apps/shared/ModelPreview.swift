@@ -14,6 +14,7 @@ final class ModelPreviewSession: NSObject, WKURLSchemeHandler, WKNavigationDeleg
     private var bytesRead = 0
     private var scheme = "light"
     private var colors: [String: String] = [:]
+    private var isDisposed = false
     private(set) var state = "loading"
     private(set) var failure: String?
 
@@ -147,7 +148,20 @@ final class ModelPreviewSession: NSObject, WKURLSchemeHandler, WKNavigationDeleg
     }
 
     func dispose(_ view: WKWebView) {
+        guard !isDisposed else { return }
+        isDisposed = true
         view.evaluateJavaScript("window.folioModelDispose?.()")
+        teardown(view)
+    }
+
+    func disposeAndWait(_ view: WKWebView) async {
+        guard !isDisposed else { return }
+        isDisposed = true
+        _ = try? await view.evaluateJavaScript("window.folioModelDispose?.()")
+        teardown(view)
+    }
+
+    private func teardown(_ view: WKWebView) {
         view.stopLoading()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "folioModel")
         view.navigationDelegate = nil

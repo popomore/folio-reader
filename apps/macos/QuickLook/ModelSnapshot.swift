@@ -17,7 +17,9 @@ enum ModelSnapshot {
         guard session.state == "ready" else {
             throw CoreError(message: session.failure ?? "The 3D preview took too long. Open the model in Folio.")
         }
-        return try await capture(view, timeout: ContinuousClock.now.duration(to: deadline))
+        let png = try await capture(view, timeout: ContinuousClock.now.duration(to: deadline))
+        await session.disposeAndWait(view)
+        return png
     }
 
     @MainActor

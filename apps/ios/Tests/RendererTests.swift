@@ -482,7 +482,7 @@ final class RendererTests: XCTestCase {
             XCTAssertGreaterThan(state?["triangles"] as? Int ?? 0, 0, name)
             let canvas = try await web.evaluateJavaScript("document.querySelector('canvas').width > 0 && document.querySelector('canvas').height > 0") as? Bool
             XCTAssertEqual(canvas, true)
-            session.dispose(web)
+            await session.disposeAndWait(web)
         }
     }
 
