@@ -35,14 +35,104 @@ struct CloudSettingsPane: View {
                     #endif
                 }
             }
-            Section("Storage") {
-                Text("Files sent to iCloud Inbox can be edited, moved into a folder, or deleted directly from Inbox to free iCloud space.")
-                Text("iCloud Folders open and sync in place across your devices.")
-                    .foregroundStyle(.secondary)
+            if let account = cloud.account, cloud.available {
+                InboxStorage(cloud: cloud, account: account).id(account)
+            } else {
+                Section("Storage") {
+                    Text("Connect to iCloud to manage Inbox downloads on this device.")
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
         .navigationTitle("iCloud")
         .task { await cloud.refresh() }
+    }
+}
+
+private struct InboxStorage: View {
+    let cloud: CloudLibrary
+    let account: String
+    @State private var summary: InboxCacheSummary?
+    @State private var loadError: String?
+    @State private var result: String?
+    @State private var confirming = false
+    @State private var removing = false
+
+    private var canMeasure: Bool { !cloud.refreshing && !confirming && !removing }
+
+    var body: some View {
+        Section {
+            if let summary {
+                if summary.count > 0 {
+                    LabeledContent("Removable Inbox Downloads", value: description(summary))
+                        .accessibilityIdentifier("inbox-cache-summary")
+                } else {
+                    Text("No Inbox downloads to remove.")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("inbox-cache-empty")
+                }
+                if summary.skipped > 0 {
+                    Text("Excluded \(summary.skipped) protected or unavailable \(summary.skipped == 1 ? "item" : "items").")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            } else if let loadError {
+                Text(loadError).foregroundStyle(.secondary)
+            } else {
+                ProgressView("Checking Inbox downloads…")
+            }
+            Button(removing ? "Removing Downloads…" : "Remove Inbox Downloads…") {
+                confirming = true
+            }
+            .accessibilityIdentifier("remove-inbox-downloads")
+            .disabled(removing || (summary?.count ?? 0) == 0)
+            .alert("Remove Inbox downloads?", isPresented: $confirming, presenting: summary) { _ in
+                Button("Remove Downloads", role: .destructive) {
+                    removing = true
+                    Task { await removeDownloads() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { items in
+                Text("Remove \(description(items)) from this device? Your originals stay in iCloud. These files will download again only when you open them online.")
+            }
+            if let result {
+                Text(result).font(.callout).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Storage")
+        } footer: {
+            Text("Folio automatically downloads new iCloud Inbox files for offline reading. Removing downloads keeps your Inbox entries and drafts.")
+        }
+        .task(id: canMeasure) {
+            guard canMeasure else { return }
+            do {
+                let current = try await cloud.inboxCacheSummary()
+                guard !Task.isCancelled else { return }
+                summary = current
+                loadError = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                summary = nil
+                loadError = error.localizedDescription
+            }
+        }
+    }
+
+    private func description(_ items: InboxCacheSummary) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: items.bytes, countStyle: .file)
+        return "\(items.count) \(items.count == 1 ? "item" : "items") (\(size))"
+    }
+
+    private func removeDownloads() async {
+        defer { removing = false }
+        guard cloud.account == account else { return }
+        result = nil
+        do {
+            let removed = try await cloud.clearInboxCache()
+            summary = nil
+            result = removed.count == 0 ? "No downloads were removed." : "Removed \(description(removed)) from this device."
+        } catch {
+            result = error.localizedDescription
+        }
     }
 }

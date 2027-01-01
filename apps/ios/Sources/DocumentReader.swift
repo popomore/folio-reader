@@ -345,6 +345,11 @@ private struct ReaderContent: View {
             await session.resumeObservation()
             await session.loadIfNeeded()
             guard !Task.isCancelled else { return }
+            if let file = session.evictedURL, let connection = cloud?.inboxConnection,
+               file.deletingLastPathComponent().standardizedFileURL.path == connection.inbox.standardizedFileURL.path,
+               connection.isCurrent() {
+                session.downloadFromCloud()
+            }
             if session.opened != nil { didOpen() }
             if session.opened != nil, let item = sharedItem {
                 var position = session.readingPosition

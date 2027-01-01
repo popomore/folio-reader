@@ -78,8 +78,14 @@ struct LibraryView: View {
     private var lifecycleContent: some View {
         presentedContent
             .onAppear {
+                let selection = $navigation
                 library.isProtected = { folderID, path in
-                    navigation.hasProtectedDraft(folderID: folderID, path: path)
+                    selection.wrappedValue.hasProtectedDraft(folderID: folderID, path: path)
+                }
+                cloud.inboxFileProtected = { [weak store = library] url in
+                    guard let store else { return true }
+                    if try await store.protectsInboxDownload(url) { return true }
+                    return selection.wrappedValue.inUse(url, draftsOnly: false)
                 }
             }
             .onChange(of: library.pendingRenames) { _, _ in applyPendingRenames() }
@@ -638,7 +644,7 @@ struct LibraryView: View {
                 onDelete: { confirmDeletion(.local(local)) }
             )
         }
-        if let entry = cloudInbox.first(where: { $0.account == cloud.account && matches(selection, $0) }) {
+        if let entry = cloudInbox.first(where: { $0.account == cloud.account && selection.matches($0.url) }) {
             return InboxTriageActions(
                 originLabel: "iCloud",
                 folders: moveDestinations(file: nil, entry: entry),
@@ -999,17 +1005,6 @@ struct LibraryView: View {
         Button("Delete…", role: .destructive) { confirmDeletion(item) }
     }
 
-    private func matches(_ selection: FileSelection, _ entry: InboxEntry) -> Bool {
-        guard let root = try? FolderAccess.bookmarkLocation(selection.folder) else { return false }
-        return root.appendingPathComponent(selection.path).standardizedFileURL.path == entry.url.standardizedFileURL.path
-    }
-
-    private func inUse(_ entry: InboxEntry, draftsOnly: Bool) -> Bool {
-        let selections = navigation.routes.compactMap { if case .file(let file) = $0 { return file }; return nil }
-            + [navigation.selected].compactMap { $0 }
-        return selections.contains { matches($0, entry) && (!draftsOnly || $0.hasProtectedDraft) }
-    }
-
     private func relocate(_ file: LibraryLooseFile?, entry: InboxEntry?, to folder: SavedFolder?, shared: URL? = nil) {
         perform {
             let source: InboxEntry
@@ -1020,11 +1015,11 @@ struct LibraryView: View {
             let access = try folder.map { try FolderAccess(folder: $0) }
             defer { withExtendedLifetime(access) {} }
             _ = try await library.relocate(source, file: file, to: shared ?? access?.root, connection: cloud.inboxConnection) {
-                inUse(source, draftsOnly: true)
+                navigation.inUse(source.url, draftsOnly: true)
             }
             inboxClipboard.notice = nil
-            if let selected = navigation.selected, matches(selected, source) { navigation.selected = nil }
-            navigation.routes.removeAll { if case .file(let selection) = $0 { matches(selection, source) } else { false } }
+            if let selected = navigation.selected, selected.matches(source.url) { navigation.selected = nil }
+            navigation.routes.removeAll { if case .file(let selection) = $0 { selection.matches(source.url) } else { false } }
             await refreshInbox()
         }
     }
@@ -1035,7 +1030,7 @@ struct LibraryView: View {
         syncError = nil
         defer { syncing = false }
         do {
-            syncError = try await library.syncInbox(connection) { inUse($0, draftsOnly: false) }
+            syncError = try await library.syncInbox(connection) { navigation.inUse($0.url, draftsOnly: false) }
             let entries = try await InboxIO.list(connection.inbox, connection: connection)
             if connection.account == cloud.account { cloudInbox = entries }
         } catch { syncError = error.localizedDescription }

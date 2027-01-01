@@ -527,6 +527,11 @@ final class ReaderModel: ObservableObject {
             }
         }
         selectedRoot = folders.first?.url
+        self.cloud.inboxFileProtected = { [weak self] url in
+            guard let self else { return true }
+            return self.relocatingInboxURLs.contains(url) || self.previewTab?.location.url == url ||
+                self.groups.values.contains { group in group.tabs.contains { $0.location.url == url } }
+        }
         if let selectedRoot { expand(root: selectedRoot, path: "") }
     }
 

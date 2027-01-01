@@ -271,6 +271,18 @@ final class LibraryStore {
         return try InboxEntry(url, received: file.received)
     }
 
+    func protectsInboxDownload(_ url: URL) async throws -> Bool {
+        if moving.contains(url) { return true }
+        let drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
+        for folder in folders {
+            guard let root = try? FolderAccess.bookmarkLocation(folder),
+                  let path = try? CloudPaths.relative(url, in: root) else { continue }
+            if try await drafts.read("\(folder.id)/\(path)") != nil { return true }
+            if isProtected?(folder.id, path) == true { return true }
+        }
+        return moving.contains(url)
+    }
+
     func syncInbox(_ connection: CloudConnection, inUse: @MainActor (InboxEntry) -> Bool) async throws -> String? {
         try InboxIO.prepare(connection.inbox, connection: connection)
         var failure: String?
