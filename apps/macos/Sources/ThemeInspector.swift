@@ -153,7 +153,7 @@ private struct ThemeColorRow: View {
                     set("#" + parts.map { String(format: "%02x", $0) }.joined())
                 }
             )).labelsHidden().frame(width: 45)
-            TextField(label, text: Binding(get: { invalid ?? color.hex }, set: set))
+            TextField(label, text: Binding(get: { invalid ?? color.hex }, set: { set($0) }))
                 .font(.system(size: 12, design: .monospaced)).frame(width: 87)
                 .foregroundStyle(invalid == nil ? (inherited ? Color.secondary : Color.primary) : Color.red)
             Button(override ? "Use Syntax" : "Restore \(label)", systemImage: override ? "link" : "arrow.uturn.backward") {
