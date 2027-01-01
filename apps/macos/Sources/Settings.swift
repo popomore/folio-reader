@@ -48,7 +48,7 @@ struct Appearance: Equatable {
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
-    enum Page: Hashable { case appearance, iCloud, quickLook, commandLine, updates }
+    enum Page: Hashable { case appearance, iCloud, quickLook, clipper, commandLine, updates }
 
     @Published var page: Page = .appearance
     var openSettings: OpenSettingsAction?
@@ -94,6 +94,8 @@ struct ReaderSettings: View {
                 .tabItem { Label("iCloud", systemImage: "icloud") }.tag(SettingsNavigation.Page.iCloud)
             QuickLookSettings(isSelected: navigation.page == .quickLook)
                 .tabItem { Label("Quick Look", systemImage: "eye") }.tag(SettingsNavigation.Page.quickLook)
+            ClipperSettings(isSelected: navigation.page == .clipper)
+                .tabItem { Label("Clipper", systemImage: "puzzlepiece.extension") }.tag(SettingsNavigation.Page.clipper)
             CommandLineSettings()
                 .tabItem { Label("Command Line", systemImage: "terminal") }.tag(SettingsNavigation.Page.commandLine)
             UpdateSettings(updates: updates)

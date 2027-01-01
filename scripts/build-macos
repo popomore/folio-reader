@@ -73,7 +73,7 @@ if [[ "$mode" == testflight ]]; then
   swift_flags=(-D FOLIO_TESTFLIGHT)
   command_sources=(apps/macos/CLI/*.swift)
 else
-  command_sources=(apps/macos/CLI/Installation.swift)
+  command_sources=(apps/macos/CLI/Installation.swift apps/macos/CLI/Clipper.swift)
   sparkle="$(scripts/prepare-sparkle)"
   swift_flags=(-F "$sparkle" -framework Sparkle)
 fi
