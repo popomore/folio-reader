@@ -78,6 +78,38 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["reset-appearance"].exists)
     }
 
+    func testCreateSubfolderAndMoveFileAndFolder() {
+        sample()
+        app.buttons["New Folder"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Archive")
+        app.alerts.buttons["Create"].tap()
+        XCTAssertTrue(file("Archive").waitForExistence(timeout: 10))
+        for path in ["Book.epub", "Notes"] {
+            reveal(file(path))
+            file(path).press(forDuration: 1)
+            app.buttons["Move…"].firstMatch.tap()
+            let root = app.buttons["move-root:Reading Project"]
+            XCTAssertTrue(root.waitForExistence(timeout: 5))
+            root.tap()
+            let folder = app.buttons["move-folder:Archive"]
+            XCTAssertTrue(folder.waitForExistence(timeout: 5))
+            folder.tap()
+            let move = app.buttons["Move Here"]
+            XCTAssertTrue(move.waitForExistence(timeout: 5))
+            move.tap()
+            XCTAssertTrue(move.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(file(path).waitForNonExistence(timeout: 5))
+        }
+        tapFile("Archive")
+        XCTAssertTrue(file("Archive/Book.epub").waitForExistence(timeout: 5))
+        tapFile("Archive/Notes")
+        tapFile("Archive/Notes/Field Notes.md")
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+    }
+
     func testMOBIReadableWithoutEditing() {
         sample()
         tapFile("Book.mobi")

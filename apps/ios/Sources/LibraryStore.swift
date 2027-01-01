@@ -300,6 +300,86 @@ final class LibraryStore {
 
     private var moving = Set<URL>()
 
+    private func editable(_ folder: SavedFolder, connection: CloudConnection?) throws -> FolderAccess {
+        try connection?.validate()
+        let access = try FolderAccess(folder: folder)
+        if let connection, access.root.pathComponents.starts(with: connection.root.pathComponents) {
+            guard access.root.pathComponents.starts(with: connection.folders.pathComponents) else {
+                throw CloudFailure.accountChanged
+            }
+            try CloudPaths.rejectLinks(access.root, under: connection.root)
+        } else if !listedFolders.contains(folder) {
+            throw CloudFailure.accountChanged
+        }
+        return access
+    }
+
+    func createFolder(named name: String, in folder: SavedFolder, path: String, connection: CloudConnection?) async throws {
+        let access = try editable(folder, connection: connection)
+        try await FolderOperations.create(name, in: access, path: path, connection: connection)
+    }
+
+    func move(_ entry: Entry, from: SavedFolder, to: SavedFolder, path: String,
+              connection: CloudConnection?, inUse: @MainActor (URL) -> Bool) async throws {
+        let source = try editable(from, connection: connection)
+        let destination = try editable(to, connection: connection)
+        defer { withExtendedLifetime((source, destination)) {} }
+        let move = try await Task.detached(priority: .userInitiated) {
+            try FolderOperations.Move(entry, from: source, to: destination, path: path)
+        }.value
+        if !entry.directory, move.directory.path == connection?.folders.path {
+            throw CloudFailure.message("Choose an iCloud subfolder for this file.")
+        }
+        let affected = [move.source, move.target, move.assets, move.assets.flatMap { move.destination(for: $0) }].compactMap { $0 }
+        guard !moving.contains(where: { pending in
+            affected.contains { $0.pathComponents.starts(with: pending.pathComponents) || pending.pathComponents.starts(with: $0.pathComponents) }
+        }) else { throw CloudFailure.message("This item is already being moved.") }
+        moving.formUnion(affected)
+        defer { moving.subtract(affected) }
+
+        // A nested folder can also have its own bookmark and independent drafts.
+        var roots = [from.id: source.root]
+        roots[to.id] = destination.root
+        for folder in folders where roots[folder.id] == nil {
+            roots[folder.id] = try? FolderAccess.bookmarkLocation(folder)
+        }
+        let drafts = DraftStore.shared(directory: storage.appendingPathComponent("Drafts"))
+        try await drafts.checkMove(move, roots: roots)
+        try Task.checkCancellation()
+        try connection?.validate()
+        guard !affected.contains(where: inUse) else {
+            throw CloudFailure.message("Close the open document before moving it or its folder.")
+        }
+        try await move.perform(from: source, to: destination, connection: connection)
+        try recordMove(move, to: to, roots: roots, connection: connection)
+    }
+
+    private func recordMove(_ move: FolderOperations.Move, to folder: SavedFolder, roots: [UUID: URL],
+                            connection: CloudConnection?) throws {
+        let includeAssets = move.assets.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false
+        var updated = Set<UUID>()
+        for index in state.folders.indices {
+            let saved = state.folders[index]
+            guard let root = roots[saved.id], let target = move.destination(for: root, includeAssets: includeAssets) else { continue }
+            let bookmark = try target.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+            state.folders[index] = SavedFolder(id: saved.id, name: saved.name, bookmark: bookmark)
+            updated.insert(saved.id)
+        }
+        let account = connection?.manages(move.directory) == true ? connection?.account : nil
+        var seen = Set<String>()
+        state.recent = state.recent.map { recent in
+            guard recent.cloud == nil, recent.account == nil || recent.account == connection?.account,
+                  let root = roots[recent.folderID],
+                  let target = move.destination(for: root.appendingPathComponent(recent.path), includeAssets: includeAssets),
+                  let base = roots[folder.id] else { return recent }
+            let kept = updated.contains(recent.folderID)
+            let path = target.pathComponents.dropFirst(base.pathComponents.count).joined(separator: "/")
+            return RecentFile(folderID: kept ? recent.folderID : folder.id, path: kept ? recent.path : path,
+                              opened: recent.opened, account: account)
+        }.filter { seen.insert($0.id).inserted }
+        try saveState()
+    }
+
     func relocate(_ entry: InboxEntry, file: LibraryLooseFile?, to destination: URL?,
                   connection: CloudConnection?, protected: @MainActor () -> Bool) async throws -> URL? {
         guard moving.insert(entry.url).inserted else { throw CloudFailure.message("This file is being moved.") }
@@ -638,6 +718,19 @@ actor DraftStore {
         let url = location(key)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try JSONDecoder().decode(DraftRecord.self, from: Data(contentsOf: url))
+    }
+
+    func checkMove(_ move: FolderOperations.Move, roots: [UUID: URL]) throws {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        for file in move.files {
+            for url in [file, move.destination(for: file)].compactMap({ $0 }) {
+                let components = url.pathComponents
+                for (id, root) in roots where components.starts(with: root.pathComponents) {
+                    let path = components.dropFirst(root.pathComponents.count).joined(separator: "/")
+                    guard try read("\(id)/\(path)") == nil else { throw CloudFailure.protectedDraft }
+                }
+            }
+        }
     }
 
     func write(_ record: DraftRecord, key: String, onlyIfOwnedBy owner: UUID? = nil) throws {

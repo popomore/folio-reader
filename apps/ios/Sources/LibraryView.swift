@@ -36,6 +36,7 @@ struct LibraryView: View {
     @State private var syncError: String?
     @State private var filter = LibraryFilter()
     @State private var searchRevision = 0
+    @State private var movingFolder: FolderMove?
     @State private var pickerMode: PickerMode = .folder
     @State private var showingPicker = false
     @State private var settings = false
@@ -202,6 +203,11 @@ struct LibraryView: View {
                 Button("Cancel", role: .cancel) { name = "" }
             } message: { Text("This folder will appear in Files on your other devices.") }
             .sheet(isPresented: $settings) { ReadingSettings() }
+            .sheet(item: $movingFolder) { source in
+                FolderMoveSheet(source: source, inUse: { navigation.containsOpenFile($0) }) {
+                    searchRevision += 1
+                }
+            }
             .alert("Delete \(deleting?.entry.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { deletion in
                 Button("Delete", role: .destructive) { relocate(deletion.file, entry: deletion.entry, to: nil) }
                 Button("Cancel", role: .cancel) {}
@@ -300,6 +306,19 @@ struct LibraryView: View {
                     .listRowBackground(FolioPalette.surface)
                     .listRowSeparator(.hidden)
                     .accessibilityIdentifier("folder-\(url.lastPathComponent)")
+                    .contextMenu {
+                        Button("Move…", systemImage: "folder") {
+                            perform {
+                                guard let connection = cloud.inboxConnection, cloud.sharedFolders.contains(url) else {
+                                    throw CloudFailure.accountChanged
+                                }
+                                let root = try await library.add(connection.folders, listed: false)
+                                try connection.validate()
+                                let entry = Entry(name: url.lastPathComponent, path: url.lastPathComponent, directory: true, kind: nil)
+                                movingFolder = FolderMove(folder: root, entry: entry, account: connection.account)
+                            }
+                        }
+                    }
                 }
 
                 ForEach(visibleFolders) { folder in
@@ -450,7 +469,7 @@ struct LibraryView: View {
             case .folder(let location):
                 FolderBrowser(folder: location.folder, path: location.path, open: { folder, path in
                     open(folder, path, cloudItem: location.cloudItem.flatMap { $0.tracks(path) ? $0 : nil }, readOnly: location.readOnly)
-                }, cloudItem: location.cloudItem, readOnly: location.readOnly)
+                }, cloudItem: location.cloudItem, readOnly: location.readOnly, inUse: { navigation.containsOpenFile($0) })
             case .file(let selection):
                 document(selection)
             }
@@ -1290,11 +1309,17 @@ struct LibraryView: View {
 }
 
 struct FolderBrowser: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(CloudLibrary.self) private var cloud
+    @State private var creating = false
+    @State private var name = ""
+    @State private var moving: FolderMove?
     let folder: SavedFolder
     let path: String
     let open: (SavedFolder, String) -> Void
     var cloudItem: CloudItem? = nil
     var readOnly = false
+    let inUse: @MainActor (URL) -> Bool
     @State private var listing = FolderListing()
     @State private var query = ""
     @State private var revision = 0
@@ -1337,12 +1362,43 @@ struct FolderBrowser: View {
         .searchable(text: $query, prompt: "Search This Folder")
         .refreshable { await reload() }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if !readOnly {
+                    Button("New Folder", systemImage: "folder.badge.plus") { creating = true }
+                        .disabled(listing.loading || library.busy)
+                }
                 Button("Refresh Folder", systemImage: "arrow.clockwise") { Task { await reload() } }
                     .disabled(listing.loading)
             }
         }
         .task { await reload() }
+        .alert("New Folder", isPresented: $creating) {
+            TextField("Folder name", text: $name)
+            Button("Create") {
+                let title = name
+                name = ""
+                Task {
+                    do {
+                        try await library.createFolder(named: title, in: folder, path: path, connection: cloud.inboxConnection)
+                        query = ""
+                        await reload()
+                    } catch { library.error = error.localizedDescription }
+                }
+            }
+            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) { name = "" }
+        }
+        .sheet(item: $moving) { source in
+            FolderMoveSheet(source: source, inUse: inUse) { Task { await reload() } }
+        }
+    }
+
+    @ViewBuilder private func moveButton(_ entry: Entry) -> some View {
+        if !readOnly {
+            Button("Move…", systemImage: "folder") {
+                moving = FolderMove(folder: folder, entry: entry, account: cloud.account)
+            }
+        }
     }
 
     private func entryRow(_ entry: Entry, subtitle: String) -> some View {
@@ -1357,6 +1413,8 @@ struct FolderBrowser: View {
         }
         .listRowBackground(FolioPalette.paper)
         .accessibilityIdentifier("file:\(entry.path)")
+        .contextMenu { moveButton(entry) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { moveButton(entry).tint(FolioPalette.accent) }
     }
 
     private func reload() async {
