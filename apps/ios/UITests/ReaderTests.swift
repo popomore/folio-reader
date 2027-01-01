@@ -264,14 +264,31 @@ final class ReaderTests: XCTestCase {
         screenshot("Image reader")
     }
 
+    func testLibrarySearchOpensNestedTextMatch() {
+        app.launch()
+        selectFolders()
+        let project = app.buttons["folder-Reading Project"]
+        XCTAssertTrue(project.waitForExistence(timeout: 10))
+        let search = app.searchFields.firstMatch
+        if !search.exists { project.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("lighthouse")
+        let match = app.buttons["search:Notes/Field Notes.md"]
+        XCTAssertTrue(match.waitForExistence(timeout: 10))
+        XCTAssertFalse(project.exists)
+        match.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+    }
+
     func testFolderSearchAndSystemPickerCancellation() {
         sample()
         let search = app.searchFields.firstMatch
         if !search.exists { app.swipeDown() }
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
-        search.typeText("Welcome")
-        XCTAssertTrue(file("Welcome.md").waitForExistence(timeout: 5))
+        search.typeText("field notes")
+        XCTAssertTrue(file("Notes/Field Notes.md").waitForExistence(timeout: 5))
         XCTAssertFalse(file("Reference.pdf").exists)
         app.terminate()
         app.launch()

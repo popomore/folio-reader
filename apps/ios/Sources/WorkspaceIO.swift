@@ -95,13 +95,34 @@ enum WorkspaceIO {
                      coordination: any FileCoordinating = SystemFileCoordination()) async throws -> [Entry] {
         try await Task.detached(priority: .userInitiated) {
             let access = try FolderAccess(folder: folder)
-            let target = try file(path, in: access, allowRoot: true)
-            return try coordination.coordinate(at: target, writing: false) { url in
-                let path = try relativePath(for: url, in: access, allowRoot: true)
-                let entries: [Entry]? = try Core.request("list", root: access.root, path: path)
-                return entries ?? []
-            }
+            return try list(path, in: access, coordination: coordination)
         }.value
+    }
+
+    static func list(_ path: String, in access: FolderAccess,
+                     coordination: any FileCoordinating = SystemFileCoordination()) throws -> [Entry] {
+        let target = try file(path, in: access, allowRoot: true)
+        return try coordination.coordinate(at: target, writing: false) { url in
+            let path = try relativePath(for: url, in: access, allowRoot: true)
+            let entries: [Entry]? = try Core.request("list", root: access.root, path: path)
+            return entries ?? []
+        }
+    }
+
+    static func searchText(_ path: String, in access: FolderAccess, limit: Int,
+                           downloaded: (URL) -> Bool) throws -> Data {
+        let target = try file(path, in: access)
+        // Coordinating a read of an evicted file can start a download.
+        guard downloaded(target) else { return Data() }
+        return try coordinated(at: target) { url in
+            let path = try relativePath(for: url, in: access)
+            let actual = try file(path, in: access)
+            guard try actual.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,
+                  downloaded(actual) else { return Data() }
+            let handle = try FileHandle(forReadingFrom: actual)
+            defer { try? handle.close() }
+            return try handle.read(upToCount: limit) ?? Data()
+        }
     }
 
     static func open(_ folder: SavedFolder, path: String,
