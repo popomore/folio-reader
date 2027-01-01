@@ -147,6 +147,27 @@ struct ClipboardCheck {
         try await paste([item("https://example.com", .URL)])
         try require(try manager.contentsOfDirectory(atPath: connection.inbox.path) == ["example.com.md"],
                     "Paste used the wrong account or saved unexpected files.")
+        let downloads = root.appendingPathComponent("Downloads")
+        try manager.createDirectory(at: downloads, withIntermediateDirectories: false)
+        let cloudFile = connection.inbox.appendingPathComponent("example.com.md")
+        let entry = try InboxEntry(cloudFile, account: connection.account)
+        CopyPathButton.copy(cloudFile, to: board)
+        try require(board.string(forType: .string) == cloudFile.path, "Copy File Path did not use the local path.")
+        let firstCopy = try await model.downloadFile(entry, to: downloads)
+        let secondCopy = try await model.downloadFile(entry, to: downloads)
+        try require(firstCopy.lastPathComponent == entry.name && secondCopy.lastPathComponent == "example.com (2).md",
+                    "Downloads should keep the name and avoid overwriting files.")
+        let bytes = try Data(contentsOf: cloudFile)
+        try require(try Data(contentsOf: firstCopy) == bytes && Data(contentsOf: secondCopy) == bytes,
+                    "Downloading changed the file contents.")
+        do {
+            _ = try await model.downloadFile(entry, to: connection.inbox)
+            throw CoreError(message: "Downloaded a file into iCloud.")
+        } catch CloudFailure.message {}
+        do {
+            _ = try await model.downloadFile(InboxEntry(source), to: downloads)
+            throw CoreError(message: "Downloaded an unsaved draft.")
+        } catch CloudFailure.message {}
         model.inboxAccount = ""
         let removed = root.appendingPathComponent("Removed.txt")
         try Data("Temporary".utf8).write(to: removed)

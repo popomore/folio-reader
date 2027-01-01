@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import SwiftUI
 import WebKit
 
@@ -105,6 +106,7 @@ struct EbookCheck {
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.title = "Folio EPUB Check"
+        try await verifyPDFRefresh(root: root, window: window)
         try await verifySplitEditorFocus(root: root, window: window)
         try await verifyHTML(in: root, window: window)
         try await verifyReadAloud(in: root, window: window)
@@ -272,6 +274,62 @@ struct EbookCheck {
         while retryTab.loading, Date() < retryDeadline { try await Task.sleep(for: .milliseconds(50)) }
         try require(!retryTab.loading && retryTab.document != nil && retryTab.mode == .reading,
                     "Retrying a failed reading-mode load via Reload from Disk must preserve Reading mode.")
+    }
+
+    @MainActor
+    static func verifyPDFRefresh(root: URL, window: NSWindow) async throws {
+        let file = root.appendingPathComponent("Observed.pdf")
+        let document = PDFDocument()
+        for index in 0..<3 {
+            let label = NSTextField(labelWithString: "Page \(index + 1)")
+            label.frame = NSRect(x: 0, y: 0, width: 612, height: 792)
+            guard let page = PDFDocument(data: label.dataWithPDF(inside: label.bounds))?.page(at: 0) else {
+                throw CoreError(message: "Could not create a PDF page.")
+            }
+            document.insert(page, at: index)
+        }
+        try require(document.write(to: file), "Could not write the PDF fixture.")
+        let tab = ReaderTab(location: FileLocation(root: root, path: file.lastPathComponent))
+        let host = NSHostingView(rootView: TabDocument(tab: tab, appearance: Appearance(),
+            setMediaActivity: { _, _ in }, follow: { _ in }))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil }
+
+        func findPDF(_ view: NSView) -> PDFView? {
+            if let pdf = view as? PDFView { return pdf }
+            return view.subviews.lazy.compactMap { findPDF($0) }.first
+        }
+        func waitForPDF(pages: Int, replacing previous: PDFDocument? = nil) async throws -> PDFView {
+            for _ in 0..<100 {
+                if let view = findPDF(host), view.document?.pageCount == pages, view.document !== previous { return view }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw CoreError(message: "The native PDF reader did not show \(pages) pages.")
+        }
+        tab.load()
+        let view = try await waitForPDF(pages: 3)
+        guard let original = view.document, let page = original.page(at: 1) else {
+            throw CoreError(message: "Missing PDF page.")
+        }
+        view.go(to: page)
+        for _ in 0..<100 where tab.readingPosition.page != 1 { try await Task.sleep(for: .milliseconds(20)) }
+        try require(tab.readingPosition.page == 1, "Turning the page did not update the reading position.")
+        for _ in 0..<8 { tab.observedFileChanged(nil) }
+        try require(!tab.loading, "Repeated metadata notifications reloaded an unchanged PDF.")
+        try await Task.sleep(for: .milliseconds(100))
+        try require(findPDF(host) === view && view.document === original && view.currentPage === page,
+                    "A metadata notification replaced the PDF view or lost the current page.")
+
+        document.removePage(at: 2)
+        guard let replacement = document.dataRepresentation() else { throw CoreError(message: "Missing replacement PDF.") }
+        try replacement.write(to: file, options: .atomic)
+        tab.observedFileChanged(nil)
+        let replaced = try await waitForPDF(pages: 2, replacing: original)
+        let previous = replaced.document
+        tab.load()
+        _ = try await waitForPDF(pages: 2, replacing: previous)
+        print("Verified stable PDF reading, page changes, replacement and manual reload.")
     }
 
     @MainActor

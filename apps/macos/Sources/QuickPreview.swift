@@ -85,6 +85,9 @@ struct QuickPreview: View {
                 if let tab, let url = tab.location.url {
                     RenameFileButton(location: tab.location, model: model).help("Rename File")
                     CopyPathButton(url: url).help("Copy File Path")
+                    DownloadFileButton(url: url, model: model)
+                        .disabled(tab.loading || tab.dirty || tab.isRelocating)
+                        .help("Download to Mac…")
                     Button("Save to Inbox", systemImage: "tray.and.arrow.down") {
                         saving = true
                         Task {
