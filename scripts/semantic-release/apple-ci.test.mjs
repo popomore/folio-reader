@@ -39,7 +39,7 @@ test('a dual release checks macOS once on the iOS runner before building iOS', (
   const { runners, shared } = plan();
   assert.deepEqual(runners, ['ios']);
   assert.equal(shared, true);
-  assert.equal(macStep.run, jobs.macos.steps.find(step => step.run).run);
+  assert.equal(macStep.run, jobs.macos.steps.find(step => step.name === 'Build and verify macOS').run);
   const device = jobs.ios.steps.findIndex(step => step.run === 'scripts/build-ios device');
   assert.ok(jobs.ios.steps.indexOf(macStep) < device);
 });
