@@ -210,6 +210,10 @@ private struct ReaderContent: View {
                     ModelReader(file: file)
                 } else if opened.document.kind == .archive, let file = opened.preview {
                     ArchiveReader(file: file.url, depth: archiveDepth)
+                } else if opened.document.kind == .ebook, let file = opened.preview {
+                    EbookReader(file: file.url, depth: archiveDepth,
+                                size: Double(textSize) * preferences.scale, fontStyle: preferences.fontStyle)
+                        .id(file.url)
                 } else if let file = opened.preview {
                     NativeReader(file: file.url, kind: opened.document.kind,
                         initialPosition: session.readingPosition, positionChanged: updatePosition)

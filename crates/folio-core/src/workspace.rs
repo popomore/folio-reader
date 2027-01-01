@@ -114,6 +114,12 @@ impl Workspace {
             if kind.editable() && resolved == self.root.join(path) {
                 document.revision = Some(Revision::of(&bytes));
             }
+        } else if kind == FileKind::Ebook
+            && resolved
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mobi"))
+        {
+            document.preview = Some(crate::mobi::preview(fs::File::open(&resolved)?)?);
         } else if kind == FileKind::Other {
             let file = fs::File::open(&resolved)?;
             match document::probe_plaintext_file(&file, MAX_TEXT_BYTES)? {

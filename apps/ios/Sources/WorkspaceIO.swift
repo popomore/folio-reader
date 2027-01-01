@@ -115,6 +115,7 @@ enum WorkspaceIO {
                     throw CoreError(message: "This file could not be opened.")
                 }
                 let native = [.pdf, .image, .rtf, .audio, .video, .archive].contains(document.kind)
+                    || (document.kind == .ebook && document.preview == nil)
                 let preview = native ? try snapshot(file(path, in: access)) : nil
                 return OpenedFile(access: access, document: document, preview: preview)
             }

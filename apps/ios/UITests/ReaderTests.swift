@@ -78,6 +78,42 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["reset-appearance"].exists)
     }
 
+    func testMOBIReadableWithoutEditing() {
+        sample()
+        tapFile("Book.mobi")
+        XCTAssertTrue(app.webViews.staticTexts["Harbor Lights"].waitForExistence(timeout: documentTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["灯塔亮了，海面铺满星光。"].exists)
+        app.checkEditingAvailable(false)
+        screenshot("MOBI reading")
+    }
+
+    func testEPUBNavigationAndChapterLinks() {
+        sample()
+        tapFile("Book.epub")
+        let first = app.webViews.staticTexts["First chapter"]
+        let second = app.webViews.staticTexts["第二章"]
+        XCTAssertTrue(first.waitForExistence(timeout: documentTimeout))
+        app.checkEditingAvailable(false)
+        screenshot("EPUB first chapter")
+        let previous = app.buttons["ebook-previous"]
+        let next = app.buttons["ebook-next"]
+        XCTAssertFalse(previous.isEnabled)
+        XCTAssertTrue(next.isHittable)
+        app.webViews.links["Continue reading"].tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 15))
+        XCTAssertFalse(next.isEnabled)
+        previous.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        next.tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 15))
+        app.buttons["ebook-contents"].tap()
+        let chapter = app.buttons["First chapter"]
+        XCTAssertTrue(chapter.waitForExistence(timeout: 5))
+        screenshot("EPUB contents")
+        chapter.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+    }
+
     func testReadAloudMenu() {
         sample()
         tapFile("Welcome.md")

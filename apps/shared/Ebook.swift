@@ -1,5 +1,19 @@
 import Foundation
 
+#if os(iOS)
+typealias EbookArchive = ZIPContents
+
+private extension ZIPItem {
+    var unavailableReason: String? { unavailable }
+}
+#else
+typealias EbookArchive = ArchiveContents
+
+private extension ArchiveContents {
+    var items: [ArchiveItem] { index.items }
+}
+#endif
+
 struct EbookLink: Hashable, Sendable {
     let path: String
     let fragment: String?
@@ -42,7 +56,7 @@ struct EbookNavigation: Identifiable, Sendable {
 }
 
 final class EbookContents: Sendable {
-    let archive: ArchiveContents
+    let archive: EbookArchive
     let title: String
     let author: String
     let chapters: [EbookChapter]
@@ -50,7 +64,7 @@ final class EbookContents: Sendable {
     let documents: [String: String]
     var root: URL { archive.root }
 
-    private init(archive: ArchiveContents, title: String, author: String, chapters: [EbookChapter],
+    private init(archive: EbookArchive, title: String, author: String, chapters: [EbookChapter],
                  navigation: [EbookNavigation], documents: [String: String]) {
         self.archive = archive
         self.title = title
@@ -61,7 +75,7 @@ final class EbookContents: Sendable {
     }
 
     static func open(_ file: URL) throws -> EbookContents {
-        let archive = try ArchiveContents.open(file)
+        let archive = try EbookArchive.open(file)
         func xml(_ path: String) throws -> BookElement { try BookXML.parse(data(path, in: archive, limit: 4 * 1024 * 1024)) }
         guard try data("mimetype", in: archive, limit: 64) == Data("application/epub+zip".utf8) else {
             throw CoreError(message: "This file is not an EPUB book (missing or invalid mimetype).")
@@ -74,7 +88,7 @@ final class EbookContents: Sendable {
               let packageLink = EbookLink.resolve(packageReference, from: "container.xml"), packageLink.fragment == nil else {
             throw CoreError(message: "This EPUB does not identify a valid package document.")
         }
-        if archive.index.items.contains(where: { $0.path == "META-INF/encryption.xml" }) {
+        if archive.items.contains(where: { $0.path == "META-INF/encryption.xml" }) {
             let encryption = try xml("META-INF/encryption.xml")
             let algorithms = encryption.descendants("EncryptionMethod").compactMap { $0.attributes["Algorithm"] }
             let obfuscation = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"]
@@ -204,9 +218,9 @@ final class EbookContents: Sendable {
         return Document(kind: .html, bytes: Int64(bytes.count), source: nil, revision: nil, preview: preview)
     }
 
-    private static func data(_ path: String, in archive: ArchiveContents, limit: Int) throws -> Data {
+    private static func data(_ path: String, in archive: EbookArchive, limit: Int) throws -> Data {
         try Task<Never, Never>.checkCancellation()
-        guard let item = archive.index.items.first(where: { $0.path == path }), !item.directory,
+        guard let item = archive.items.first(where: { $0.path == path }), !item.directory,
               item.unavailableReason == nil, let file = Core.file(path, in: archive.root) else {
             throw CoreError(message: "This EPUB is missing a required file: \(path)")
         }

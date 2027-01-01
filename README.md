@@ -96,9 +96,9 @@ external MTL materials. glTF extensions that need separate compression decoders
 are not supported. Preview limits are 128 MiB per file, 256 MiB of local resources
 or unpacked 3MF model XML, and two million displayed triangles.
 
-## EPUB books
+## EPUB and MOBI books
 
-Open DRM-free **EPUB 2 and EPUB 3** books in a workspace or floating preview.
+Open DRM-free **EPUB 2 and EPUB 3** books on Mac, iPhone and iPad.
 Use **Contents** to jump to a section, the arrow buttons to move through the
 book's reading order, and **Find in Chapter** to search the current chapter.
 Folio displays the book title, author, local images, and chapter links. It keeps
@@ -112,6 +112,11 @@ are not reproduced. DRM-protected books are not supported. The archive limits
 below also apply; package and navigation XML are limited to 4 MiB each, and
 chapters to 8 MiB each. EPUB reading is available in Folio; Finder Quick Look
 registration is unchanged.
+
+Classic **MOBI** books open as a continuous, read-only text preview. Folio
+supports uncompressed and PalmDOC-compressed text in UTF-8 or Windows-1252,
+up to 8 MiB of decoded text in a file up to 128 MiB. The preview omits images
+and links. Encrypted books, KF8 and HUFF/CDIC compression are unsupported.
 
 ## Archives
 
@@ -273,7 +278,7 @@ CI does not currently persist it between jobs.
 The iOS app supports iPhone and iPad on iOS 17 or later. Add a folder from Files
 to read and edit in place, or import individual files to keep a copy in Folio.
 It includes Markdown, source text, HTML, tables, Mermaid and Vega-Lite previews,
-native PDF, image and media readers, ZIP browsing, interactive 3D previews, and
+PDF, EPUB, classic MOBI, image and media readers, ZIP browsing, interactive 3D previews, and
 revision-checked Markdown, HTML and text editing with recovery drafts. Git history remains
 a macOS feature.
 

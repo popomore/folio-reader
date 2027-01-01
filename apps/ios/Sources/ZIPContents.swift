@@ -30,7 +30,7 @@ final class ZIPContents: Sendable {
     deinit { try? FileManager.default.removeItem(at: root) }
 
     static func open(_ file: URL, limits: Limits = Limits()) throws -> ZIPContents {
-        guard file.pathExtension.lowercased() == "zip" else {
+        guard ["zip", "epub"].contains(file.pathExtension.lowercased()) else {
             throw CoreError(message: "iOS previews ZIP archives. Use Share to open other archive formats in another app.")
         }
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
