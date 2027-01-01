@@ -33,19 +33,21 @@ final class WorkspaceAccess {
         return grant
     }
 
-    // The Rust save path creates a temporary sibling before replacing the original.
+    // A rename and the temporary sibling created during save both need directory access.
     @MainActor
-    static func requestSaveFolder(_ directory: URL) throws -> WorkspaceAccess? {
+    static func requestFolder(_ directory: URL, forRename: Bool = false) throws -> WorkspaceAccess? {
         let panel = NSOpenPanel()
         panel.directoryURL = directory
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.prompt = "Allow Save"
-        panel.message = "Select “\(directory.lastPathComponent)” so Folio can save a temporary file beside the original."
+        panel.prompt = forRename ? "Allow Rename" : "Allow Save"
+        panel.message = forRename
+            ? "Select “\(directory.lastPathComponent)” so Folio can rename the file in that folder."
+            : "Select “\(directory.lastPathComponent)” so Folio can save a temporary file beside the original."
         guard panel.runModal() == .OK, let selection = panel.url else { return nil }
         let grant = WorkspaceAccess(selection)
         guard selection.resolvingSymlinksInPath().path == directory.resolvingSymlinksInPath().path else {
-            throw CoreError(message: "Select the folder containing this document to save your changes.")
+            throw CoreError(message: "Select the folder containing this document.")
         }
         return grant
     }
