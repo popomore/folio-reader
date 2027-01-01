@@ -45,6 +45,9 @@ struct Folio: App {
             }
             #endif
             CommandGroup(replacing: .newItem) {
+                Button("New File in Inbox…") { model.showingNewInboxFile = true }
+                    .keyboardShortcut("n")
+                    .disabled(!workspaceFocused || model.creatingInboxFile)
                 Button("Open…") { model.choose() }.keyboardShortcut("o").disabled(!workspaceFocused)
                 Menu("Open Recent") {
                     if model.visibleRecent.isEmpty {
@@ -60,6 +63,9 @@ struct Folio: App {
                 Button("Paste to Inbox") { model.pasteToInbox() }
                     .keyboardShortcut("v", modifiers: [.command, .option])
                     .disabled(!workspaceFocused || model.pastingToInbox)
+                if let tab = workspaceFocused ? model.active : previewTab, !tab.cloudReadOnly {
+                    RenameFileButton(location: tab.location, model: model)
+                }
                 if workspaceFocused {
                     Button("Close Tab", action: model.closeActive)
                         .keyboardShortcut("w").disabled(model.active == nil && !model.showingGit)
@@ -113,7 +119,7 @@ struct Folio: App {
         }
         .defaultSize(width: 680, height: 580)
         .defaultPosition(.center)
-        .handlesExternalEvents(matching: [QuickPreviewRequest.route])
+        .handlesExternalEvents(matching: QuickPreviewRequest.routes)
         .commandsRemoved()
 
         Settings {
@@ -131,6 +137,9 @@ final class FolioDelegate: NSObject, NSApplicationDelegate {
     var showWorkspace: (([URL]) -> Void)?
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        #if FOLIO_TESTFLIGHT
+        if PreviewFileRequest.currentFile != nil { return }
+        #endif
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
         if let showWorkspace { showWorkspace(files) } else { pending.append(contentsOf: files) }
@@ -163,6 +172,7 @@ private struct WorkspaceSceneContent: View {
 
     var body: some View {
         ReaderWindow(model: model)
+            .modifier(NewInboxFilePrompt(presented: $model.showingNewInboxFile, create: model.createInboxFile))
             .safeAreaInset(edge: .bottom) {
                 if let notice = model.cloud.notice {
                     HStack {

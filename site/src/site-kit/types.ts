@@ -1,5 +1,25 @@
 export type Locale = "en" | "zh";
 
+export type FormatGuideCopy = (
+  | { slug: "markdown" | "pdf"; benefits: { title: string; body: string }[] }
+  | { slug: "csv"; tableExample: { caption: string; explanation: string } }
+) & {
+  title: string;
+  description: string;
+  eyebrow: string;
+  headline: string;
+  intro: string;
+  benefitsTitle: string;
+  workflowTitle: string;
+  workflow: { title: string; body: string }[];
+  detailsTitle: string;
+  details: { term: string; description: string }[];
+  faqTitle: string;
+  faq: { question: string; answer: string }[];
+  relatedLabel: string;
+  relatedTitle: string;
+};
+
 interface Screenshot {
   src: string;
   width: number;
@@ -30,6 +50,7 @@ export interface ProductCopy {
     icon: "document" | "code" | "table" | "diagram" | "media";
     name: string;
     formats: string;
+    href?: string;
   }[];
   faqTitle: string;
   faq: { question: string; answer: string }[];

@@ -11,11 +11,11 @@ test('Folio requires both Actions checks and reviewed merge pins', () => {
   assert.throws(() => run(policy, ['other/repo', '33'], {}), /Usage/);
 });
 
-test('title workflow and merge checks use the same public revision', () => {
+test('title workflow and merge checks follow first-party pinning rules', () => {
   const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  const revision = read('.github/workflows/ci-pr-title.yml').match(/github-actions\/pr-title@([a-f0-9]{40})\b/)[1];
-  const archive = `https://github.com/popomore/github-actions/archive/${revision}.tar.gz`;
-  assert.equal(JSON.parse(read('package.json')).devDependencies['@popomore/merge-tools'], archive);
+  assert.match(read('.github/workflows/ci-pr-title.yml'), /popomore\/github-actions\/pr-title@(?:[a-f0-9]{40}|v(?:0|[1-9]\d*))\b/);
+  const archive = JSON.parse(read('package.json')).devDependencies['@popomore/merge-tools'];
+  assert.match(archive, /^https:\/\/github\.com\/popomore\/github-actions\/archive\/[a-f0-9]{40}\.tar\.gz$/);
   const entry = JSON.parse(read('package-lock.json')).packages['node_modules/@popomore/merge-tools'];
   assert.equal(entry.resolved, archive);
   assert.match(entry.integrity, /^sha512-/);

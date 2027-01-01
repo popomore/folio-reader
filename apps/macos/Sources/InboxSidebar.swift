@@ -1,8 +1,46 @@
 import SwiftUI
 
 extension ReaderModel {
+    func detectInboxClipboard(_ board: NSPasteboard = .general) {
+        let change = board.changeCount
+        guard inboxClipboard.revision != change else { return }
+        inboxClipboard.detect(change, types: board.types?.map(\.rawValue) ?? [])
+    }
+
+    func createInboxFile(_ name: String) {
+        guard !creatingInboxFile else { return }
+        creatingInboxFile = true
+        let account = inboxAccount
+        Task {
+            let staging = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer {
+                try? FileManager.default.removeItem(at: staging)
+                creatingInboxFile = false
+            }
+            do {
+                let file = staging.appendingPathComponent(try InboxIO.newFileName(name))
+                try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+                try Data().write(to: file, options: .withoutOverwriting)
+                let saved = try await copyToInbox([InboxEntry(file)], account: account, includeAssets: false)
+                guard let url = saved.first else { throw CocoaError(.fileWriteUnknown) }
+                revealInbox()
+                let path = url.resolvingSymlinksInPath().standardizedFileURL
+                open(FileLocation(root: path.deletingLastPathComponent(), path: path.lastPathComponent), editOnOpen: true)
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func revealInbox() {
+        sidebar = true
+        browse(.inbox)
+        // Reset the previous search and scroll position so the new file is visible.
+        inboxPasteRevision = UUID()
+    }
+
     func pasteToInbox(from pasteboard: NSPasteboard = .general) {
         guard !pastingToInbox else { return }
+        detectInboxClipboard(pasteboard)
+        let revision = pasteboard.changeCount
         let account = inboxAccount
         let items: [InboxPaste]
         do { items = try InboxPaste.read(pasteboard) }
@@ -19,11 +57,9 @@ extension ReaderModel {
                 let entries = try await Task.detached(priority: .userInitiated) {
                     try items.map { try $0.stage(in: staging) }
                 }.value
-                try await copyToInbox(entries, account: account, includeAssets: false)
-                sidebar = true
-                browse(.inbox)
-                // Reveal new items even if the previous Inbox search or scroll position hid them.
-                inboxPasteRevision = UUID()
+                let saved = try await copyToInbox(entries, account: account, includeAssets: false, skipDuplicatePaste: true)
+                inboxClipboard.didPaste(revision, skipped: entries.count - saved.count)
+                revealInbox()
             } catch { self.error = error.localizedDescription }
         }
     }
@@ -32,21 +68,45 @@ extension ReaderModel {
         try await copyToInbox(urls.map { try InboxEntry($0) }, account: inboxAccount, includeAssets: true)
     }
 
-    private func copyToInbox(_ entries: [InboxEntry], account: String, includeAssets: Bool) async throws {
+    @discardableResult
+    private func copyToInbox(_ entries: [InboxEntry], account: String, includeAssets: Bool,
+                             skipDuplicatePaste: Bool = false) async throws -> [URL] {
         if !account.isEmpty && !cloud.available { await cloud.refresh() }
         let connection = account.isEmpty ? nil : cloud.inboxConnection
         guard account.isEmpty || connection?.account == account else { throw CloudFailure.accountChanged }
         let directory = connection?.inbox ?? inboxDirectory
         try InboxIO.prepare(directory, connection: connection)
+        var saved: [URL] = []
         for (index, entry) in entries.enumerated() {
             do {
                 guard account == inboxAccount else { throw CloudFailure.accountChanged }
-                try await InboxIO.transfer(entry, to: directory, copy: true, connection: connection, includeAssets: includeAssets)
-                inboxRevision = UUID()
+                if let url = try await InboxIO.transfer(entry, to: directory, copy: true, connection: connection,
+                                                        includeAssets: includeAssets, skipDuplicatePaste: skipDuplicatePaste) {
+                    saved.append(url)
+                    inboxRevision = UUID()
+                }
             } catch where index > 0 {
-                throw CloudFailure.message("Saved \(index) of \(entries.count) items to Inbox. Could not copy \(entry.name). \(error.localizedDescription)")
+                throw CloudFailure.message("Saved \(saved.count) of \(entries.count) items to Inbox. Could not copy \(entry.name). \(error.localizedDescription)")
             }
         }
+        return saved
+    }
+
+    func relocateInboxEntry(_ entry: InboxEntry, to target: URL?) async throws {
+        let url = entry.url.resolvingSymlinksInPath().standardizedFileURL
+        let tabs = groups.values.flatMap(\.tabs).filter { $0.location.url == url }
+        guard !tabs.contains(where: \.dirty) else { throw CloudFailure.protectedDraft }
+        guard relocatingInboxURLs.insert(url).inserted else { throw CloudFailure.stale }
+        for tab in tabs { tab.isRelocating = true }
+        defer {
+            relocatingInboxURLs.remove(url)
+            for tab in tabs { tab.isRelocating = false }
+            inboxRevision = UUID()
+        }
+        try await InboxIO.transfer(entry, to: target, connection: cloud.inboxConnection)
+        inboxClipboard.notice = nil
+        forgetInboxEntry(url)
+        if let target { refreshFolder(target) }
     }
 }
 
@@ -65,61 +125,46 @@ struct InboxSidebar: View {
     var body: some View {
         let entries = visibleFiles
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                FolioSearchField(prompt: width < 190 ? "Search" : "Search Inbox", query: $query)
-                Button {
-                    let panel = NSOpenPanel()
-                    panel.allowsMultipleSelection = true
-                    guard panel.runModal() == .OK else { return }
-                    add(panel.urls)
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 14, weight: .medium))
-                        .frame(width: 26, height: 26).contentShape(Rectangle())
-                }
-                .buttonStyle(WorkspaceButton()).accessibilityLabel("Add Files").help("Add Files")
+            FolioSearchField(prompt: width < 190 ? "Search" : "Search Inbox", query: $query)
+                .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 8)
+            if let detail = model.inboxClipboard.suggestion ?? model.inboxClipboard.notice {
+                Label(detail, systemImage: "doc.on.clipboard")
+                    .font(.system(size: 12))
+                    .foregroundStyle(WorkspaceStyle.secondaryText)
+                    .padding(.horizontal, 12).padding(.bottom, 8)
             }
-            .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 8)
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(entries) { entry in
-                        let selected = model.active?.location.url == entry.url
-                        Button { model.openURLs([entry.url]) } label: {
-                            LibraryFileLabel(name: entry.name, storage: entry.account == nil ? .local : .iCloud,
-                                             selected: selected, compact: width < WorkspaceStyle.fileBadgeMinimumWidth) {
-                                if width >= 260 && entry.received != .distantPast {
-                                    Text(entry.received, format: .dateTime.month(.abbreviated).day())
-                                }
+            List(entries) { entry in
+                fileButton(entry)
+                    .inboxSwipeToDelete { confirmDeletion(entry) }
+                    .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .contextMenu {
+                        Menu("Move to Folder") {
+                            ForEach(model.folders) { folder in
+                                Button(folder.name) { move(entry, to: folder.url) }
+                            }
+                            Button("Choose Folder…") {
+                                let panel = NSOpenPanel()
+                                panel.canChooseDirectories = true
+                                panel.canChooseFiles = false
+                                if panel.runModal() == .OK, let url = panel.url { move(entry, to: url) }
                             }
                         }
-                        .buttonStyle(WorkspaceButton(selected: selected))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .help(entry.url.path)
-                        .contextMenu {
-                            Menu("Move to Folder") {
-                                ForEach(model.folders) { folder in
-                                    Button(folder.name) { move(entry, to: folder.url) }
-                                }
-                                Button("Choose Folder…") {
-                                    let panel = NSOpenPanel()
-                                    panel.canChooseDirectories = true
-                                    panel.canChooseFiles = false
-                                    if panel.runModal() == .OK, let url = panel.url { move(entry, to: url) }
-                                }
-                            }
-                            FileActions(location: FileLocation(root: entry.url.deletingLastPathComponent(), path: entry.name), model: model)
-                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
-                            Button("Delete…", role: .destructive) { deleting = entry }
-                        }
+                        FileActions(location: FileLocation(root: entry.url.deletingLastPathComponent(), path: entry.name),
+                                    model: model, account: entry.account)
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+                        Button("Delete…", role: .destructive) { confirmDeletion(entry) }
                     }
-                }
-                .padding(.horizontal, 6).padding(.bottom, 8)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .overlay {
                 if entries.isEmpty {
                     FolioEmptyState(
                         query.isEmpty ? "Inbox Is Empty" : "No Matching Files",
                         systemImage: query.isEmpty ? "tray" : "magnifyingglass",
-                        description: query.isEmpty ? "Paste from the clipboard, drop files here, or save from Quick Preview." : "Try a different file name."
+                        description: query.isEmpty ? "Create a file, paste from the clipboard, or drop files here." : "Try a different file name."
                     ).allowsHitTesting(false)
                 }
             }
@@ -150,6 +195,28 @@ struct InboxSidebar: View {
         }
     }
 
+    private func confirmDeletion(_ entry: InboxEntry) {
+        // A recent save may have atomically replaced the file since the last list refresh.
+        do { deleting = try InboxEntry(entry.url, account: entry.account) }
+        catch { model.error = error.localizedDescription; model.inboxRevision = UUID() }
+    }
+
+    private func fileButton(_ entry: InboxEntry) -> some View {
+        let selected = model.active?.location.url == entry.url.resolvingSymlinksInPath().standardizedFileURL
+        return Button { model.openURLs([entry.url]) } label: {
+            LibraryFileLabel(name: entry.name, storage: entry.account == nil ? .local : .iCloud,
+                             selected: selected, compact: width < WorkspaceStyle.fileBadgeMinimumWidth) {
+                if width >= 290 && entry.received != .distantPast {
+                    Text(entry.received, format: .dateTime.month(.abbreviated).day())
+                }
+            }
+        }
+        .buttonStyle(WorkspaceButton(selected: selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onDeleteCommand { confirmDeletion(entry) }
+        .help(entry.url.path)
+    }
+
     private func add(_ urls: [URL]) {
         Task {
             do { try await model.addToInbox(urls) }
@@ -159,15 +226,8 @@ struct InboxSidebar: View {
 
     private func move(_ entry: InboxEntry, to target: URL?) {
         Task {
-            do {
-                guard !model.groups.values.contains(where: { group in
-                    group.tabs.contains { $0.location.url == entry.url && ($0.editing || $0.dirty) }
-                }) else { throw CloudFailure.protectedDraft }
-                try await InboxIO.transfer(entry, to: target, connection: model.cloud.inboxConnection)
-                model.forgetInboxEntry(entry.url)
-                if let target { model.refreshFolder(target) }
-                model.inboxRevision = UUID()
-            } catch { model.error = error.localizedDescription }
+            do { try await model.relocateInboxEntry(entry, to: target) }
+            catch { model.error = error.localizedDescription }
         }
     }
 }

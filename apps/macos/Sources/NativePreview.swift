@@ -31,6 +31,8 @@ struct NativePreview: View {
             if let image = NSImage(contentsOf: file), image.isValid {
                 Image(nsImage: image).resizable().scaledToFit().padding(20)
                     .accessibilityLabel(file.lastPathComponent)
+            } else if !FileManager.default.isReadableFile(atPath: file.path) {
+                unavailable("Folio can’t read this image. Check the file’s location and permissions.")
             } else {
                 unavailable("This image could not be decoded.")
             }

@@ -21,6 +21,10 @@ struct FileLocation: Codable, Hashable, Sendable {
     var name: String { String(path.split(separator: "/").last ?? "") }
     var url: URL? { Core.file(path, in: root) }
     var displayPath: String { "\(root.lastPathComponent) / \(path)" }
+
+    func renamed(_ name: String) -> FileLocation {
+        FileLocation(root: root, path: String(path.dropLast(self.name.count)) + name)
+    }
 }
 
 struct RecentReading: Codable, Hashable, Sendable {
@@ -33,7 +37,7 @@ struct RecentReading: Codable, Hashable, Sendable {
 @MainActor
 final class ReaderTab: ObservableObject, Identifiable {
     nonisolated let id = UUID()
-    let location: FileLocation
+    @Published private(set) var location: FileLocation
     let readOnly: Bool
     let archiveDepth: Int
     @Published private(set) var document: Document?
@@ -55,9 +59,13 @@ final class ReaderTab: ObservableObject, Identifiable {
     weak var web: ReaderWeb.Coordinator?
     let speech = ReadAloud()
     private var pendingEditorFocus: (() -> Bool)?
+    @Published var isRelocating = false {
+        didSet { sourceView?.isEditable = !isRelocating }
+    }
     weak var sourceView: SourceTextView? {
         didSet {
             guard let sourceView else { return }
+            sourceView.isEditable = !isRelocating
             sourceView.shouldFocusOnAttach = pendingEditorFocus
             pendingEditorFocus = nil
         }
@@ -95,7 +103,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     var canFind: Bool {
         bookChapter?.canFind ?? (mode == .source ? document?.source != nil : (preview != nil && previewError == nil))
     }
-    var canEdit: Bool { !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
+    var canEdit: Bool { !isRelocating && !readOnly && !cloudReadOnly && document?.revision != nil && document?.source != nil }
     var preview: ReaderPage? {
         if case .success(let preview) = draftPreview { return preview }
         return document?.readerPage
@@ -119,7 +127,14 @@ final class ReaderTab: ObservableObject, Identifiable {
         load(preferDefaultMode: lastPreferDefaultMode)
     }
 
-    func load(preferDefaultMode: Bool) {
+    func didRename(to name: String) {
+        location = location.renamed(name)
+        readingPosition.path = location.path
+        resumePosition = readingPosition
+        load(preferDefaultMode: defaultSourceMode, restoring: mode)
+    }
+
+    func load(preferDefaultMode: Bool, restoring modeToRestore: ReaderMode = .reading) {
         pendingEditorFocus = nil
         documentObserver?.stop()
         documentObserver = nil
@@ -160,6 +175,9 @@ final class ReaderTab: ObservableObject, Identifiable {
                         draft = source
                         defaultSourceMode = true
                         mode = .source
+                    } else if modeToRestore != .reading {
+                        setMode(modeToRestore)
+                        defaultSourceMode = preferDefaultMode
                     }
                     didOpen?()
                 }
@@ -176,6 +194,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     }
 
     func observedFileChanged(_ moved: URL?) {
+        guard !isRelocating else { return }
         if moved != nil { self.error = "This document moved. Open it again from its folder." }
         else if !editing {
             let preserveDefault = loading && lastPreferDefaultMode
@@ -278,7 +297,7 @@ final class ReaderTab: ObservableObject, Identifiable {
             #if FOLIO_TESTFLIGHT
             guard let directory = location.url?.deletingLastPathComponent() else { return false }
             if saveFolder == nil, !FileManager.default.isWritableFile(atPath: directory.path) {
-                guard let grant = try WorkspaceAccess.requestSaveFolder(directory) else { return false }
+                guard let grant = try WorkspaceAccess.requestFolder(directory) else { return false }
                 saveFolder = grant
             }
             #endif
@@ -390,7 +409,7 @@ final class ReaderModel: ObservableObject {
     private var openPanels = 0
 
     var hasUpdateActivity: Bool {
-        pastingToInbox || !activeMedia.isEmpty || openPanels > 0 ||
+        pastingToInbox || creatingInboxFile || !relocatingInboxURLs.isEmpty || !activeMedia.isEmpty || openPanels > 0 ||
             groups.values.contains { $0.tabs.contains { $0.blocksUpdateRestart } }
     }
 
@@ -403,6 +422,11 @@ final class ReaderModel: ObservableObject {
     }
 
     @Published var inboxRevision = UUID()
+    weak var previewTab: ReaderTab?
+    var relocatingInboxURLs = Set<URL>()
+    @Published var showingNewInboxFile = false
+    @Published var creatingInboxFile = false
+    @Published var inboxClipboard = InboxClipboard()
     @Published var pastingToInbox = false
     @Published var inboxPasteRevision = UUID()
     @Published var inboxAccount: String {
@@ -415,6 +439,63 @@ final class ReaderModel: ObservableObject {
         }
         recent.removeAll { $0.location.url == url }
         if !InstanceMode.isSeparate, let data = try? JSONEncoder().encode(recent) { defaults.set(data, forKey: "recentReadingFiles") }
+    }
+
+    func renameFile(_ entry: InboxEntry, to input: String) async throws {
+        let url = entry.url.resolvingSymlinksInPath().standardizedFileURL
+        let directory = entry.url.deletingLastPathComponent()
+        let name = try InboxIO.renamedFileName(input, for: url)
+        guard name != entry.name else { return }
+        let connection = cloud.inboxConnection
+        if let account = entry.account, connection?.account != account { throw CloudFailure.accountChanged }
+        let tabs = (groups.values.flatMap(\.tabs) + [previewTab].compactMap { $0 }).filter { $0.location.url == url }
+        guard !tabs.contains(where: { $0.dirty || $0.loading }) else {
+            throw CloudFailure.message("Finish loading or save your changes before renaming this file.")
+        }
+        guard !tabs.contains(where: { $0.readOnly || $0.cloudReadOnly || $0.cloudItem != nil }),
+              connection.map({ !url.pathComponents.starts(with: $0.copies.pathComponents) }) ?? true else {
+            throw CloudFailure.message("This shared document can’t be renamed in Folio.")
+        }
+        guard relocatingInboxURLs.insert(url).inserted else { throw CloudFailure.stale }
+        for tab in tabs { tab.isRelocating = true }
+        defer {
+            relocatingInboxURLs.remove(url)
+            for tab in tabs { tab.isRelocating = false }
+            inboxRevision = UUID()
+        }
+        #if FOLIO_TESTFLIGHT
+        var grant: WorkspaceAccess?
+        if !FileManager.default.isWritableFile(atPath: directory.path) {
+            guard let selected = try WorkspaceAccess.requestFolder(directory, forRename: true) else { return }
+            grant = selected
+        }
+        defer { withExtendedLifetime(grant) {} }
+        #endif
+        let managed = entry.account != nil || connection?.manages(url) == true
+        guard let destination = try await InboxIO.transfer(entry, to: directory, connection: managed ? connection : nil,
+                                                            renameTo: input) else { throw CloudFailure.stale }
+        savedFiles = savedFiles.map { $0.url == url ? $0.renamed(name) : $0 }
+        recent = recent.map { item in
+            guard item.location.url == url else { return item }
+            return RecentReading(location: item.location.renamed(name), cloud: item.cloud, account: item.account)
+        }
+        persistFiles()
+        if !InstanceMode.isSeparate, let data = try? JSONEncoder().encode(recent) {
+            defaults.set(data, forKey: "recentReadingFiles")
+        }
+        #if FOLIO_TESTFLIGHT
+        persistAccess(to: managed ? nil : destination)
+        #endif
+        for tab in tabs {
+            #if FOLIO_TESTFLIGHT
+            if let grant { tab.fileAccess = grant }
+            #endif
+            tab.didRename(to: destination.lastPathComponent)
+        }
+        for folder in folders where url.pathComponents.starts(with: folder.url.pathComponents) {
+            refreshFolder(folder.url)
+        }
+        gitRefresh = UUID()
     }
 
     private let defaults: UserDefaults
@@ -452,7 +533,6 @@ final class ReaderModel: ObservableObject {
     var active: ReaderTab? { groups[focusedPane]?.active }
 
     func setMode(_ mode: ReaderMode, for tab: ReaderTab) {
-        guard active === tab else { return }
         tab.setMode(mode) { [weak self, weak tab] in
             guard let tab else { return false }
             return self?.active === tab && tab.mode == mode && !tab.defaultSourceMode
@@ -523,12 +603,13 @@ final class ReaderModel: ObservableObject {
         activate(group.tabs[(index + offset + group.tabs.count) % group.tabs.count], in: focusedPane)
     }
 
-    func open(_ location: FileLocation, in pane: Pane? = nil, fragment: String? = nil, inheritSharing: Bool = true) {
+    func open(_ location: FileLocation, in pane: Pane? = nil, fragment: String? = nil, inheritSharing: Bool = true,
+              editOnOpen: Bool = false) {
         let target = pane ?? focusedPane
-        let url = location.url
-        guard url != nil else { error = "This file is outside the selected folder."; return }
+        guard let url = location.url else { error = "This file is outside the selected folder."; return }
+        guard !relocatingInboxURLs.contains(url) else { return }
         for source in Pane.allCases {
-            guard let tab = groups[source]?.tabs.first(where: { $0.location == location || (url != nil && $0.location.url == url) }) else { continue }
+            guard let tab = groups[source]?.tabs.first(where: { $0.location == location || $0.location.url == url }) else { continue }
             if inheritSharing { inheritCloud(tab) }
             if inheritSharing, tab.document != nil { recordRecent(location, item: tab.cloudAccess == nil ? nil : tab.cloudItem) }
             if pane != nil, source != target {
@@ -544,13 +625,18 @@ final class ReaderModel: ObservableObject {
         }
         let tab = ReaderTab(location: location)
         #if FOLIO_TESTFLIGHT
-        if !InstanceMode.isSeparate, let url, inheritSharing {
+        if !InstanceMode.isSeparate, inheritSharing {
             tab.fileAccess = WorkspaceAccess.restore(url, from: defaults)
         }
         #endif
+        var needsEditor = editOnOpen
         tab.didOpen = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.recordRecent(tab.location, item: tab.cloudAccess == nil ? nil : tab.cloudItem)
+            if needsEditor {
+                needsEditor = false
+                self.setMode(.source, for: tab)
+            }
         }
         if inheritSharing { inheritCloud(tab) }
         tab.pendingFragment = fragment

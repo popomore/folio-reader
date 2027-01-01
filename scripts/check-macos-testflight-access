@@ -6,10 +6,33 @@ stage="$(mktemp -d "$PWD/.build/testflight-access.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Folio Access Check.app"
 file="$stage/Single/笔记 #1.md"
+image="$stage/Single/预览 #1.png"
+marker="$app/Contents/Resources/FolioQuickPreview"
 folder="$stage/Folder"
-mkdir -p "$app/Contents/MacOS" "$stage/Single" "$folder"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$stage/Single" "$folder"
+cp assets/folio.png "$image"
 printf '# Read\n' > "$file"
 printf '# Original\n' > "$folder/Save.md"
+testflight="$PWD/.build/testflight/Folio.app"
+if [[ -x "$testflight/Contents/MacOS/Folio" ]]; then
+  # Check the actual CLI handoff without launching another copy of the user's app.
+  python3 - "$testflight" "$image" <<'PY'
+import os
+import subprocess
+import sys
+app, image = sys.argv[1:]
+cli = [app + "/Contents/MacOS/Folio", "--folio-cli", os.getcwd(), "--app", app]
+marker = app + "/Contents/Resources/FolioQuickPreview"
+for flags, options, tail in [(["--reuse"], [], []), ([], ["-n"], ["--args", "--folio-new-instance"])]:
+    result = subprocess.check_output(cli + flags + ["preview", "--", image]).decode().split("\0")
+    expected = ["open", "-a", app] + options + ["--", marker, image] + tail
+    if result != expected:
+        sys.exit(f"Unexpected preview command: {result!r}")
+PY
+  cp "$testflight/Contents/Resources/FolioQuickPreview" "$marker"
+else
+  touch "$marker"
+fi
 python3 - "$app/Contents/Info.plist" <<'PLIST'
 import plistlib
 import sys
@@ -17,16 +40,19 @@ with open(sys.argv[1], "wb") as file:
     plistlib.dump(dict(CFBundleIdentifier="org.popomore.folio.access-check", CFBundleExecutable="Check",
                        CFBundlePackageType="APPL", LSUIElement=True,
                        CFBundleDocumentTypes=[dict(CFBundleTypeRole="Editor", LSHandlerRank="None",
-                                                   LSItemContentTypes=["public.text", "public.folder"])]), file)
+                                                   LSItemContentTypes=["public.text", "public.folder", "public.image"])]), file)
 PLIST
 xcrun swiftc -swift-version 6 -warnings-as-errors -parse-as-library -D FOLIO_TESTFLIGHT \
   -target arm64-apple-macosx14.0 -import-objc-header apps/macos/Bridge.h \
-  apps/macos/Sources/{Core,WorkspaceAccess}.swift apps/macos/TestFlightTests/WorkspaceAccessCheck.swift \
+  apps/macos/Sources/{Core,WorkspaceAccess}.swift apps/macos/CLI/PreviewFileRequest.swift \
+  apps/macos/TestFlightTests/WorkspaceAccessCheck.swift \
   target/aarch64-apple-darwin/release/libfolio_bridge.a \
   -larchive -lz -liconv -framework Security -framework SystemConfiguration -framework CoreFoundation \
   -o "$app/Contents/MacOS/Check"
 codesign --force --sign - --entitlements apps/macos/TestFlight.entitlements "$app"
+open -ngW -a "$app" "$marker" "$image" --args --preview "$file"
 open -ngW -a "$app" "$file" "$folder"
-"$app/Contents/MacOS/Check" --restore "$file" "$folder"
+"$app/Contents/MacOS/Check" --restore "$file" "$folder" "$image"
+cmp assets/folio.png "$image"
 printf '# Read\n' | cmp - "$file"
 printf '# Saved\n' | cmp - "$folder/Save.md"
