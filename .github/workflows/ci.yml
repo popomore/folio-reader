@@ -150,6 +150,14 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - id: xcode
+        name: Record Xcode version for NeuTTS cache key
+        run: echo "version=$(xcodebuild -version | awk 'NR==1{v=$2} NR==2{b=$3} END{printf "%s-%s", v, b}')" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned NeuTTS macOS slice
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .build/neutts-*/macos
+          key: neutts-macos-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('scripts/prepare-neutts') }}
       - name: Build and verify macOS
         run: &verify-macos |
           xcodebuild -version
@@ -262,6 +270,22 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - id: xcode
+        name: Record Xcode version for NeuTTS cache key
+        run: echo "version=$(xcodebuild -version | awk 'NR==1{v=$2} NR==2{b=$3} END{printf "%s-%s", v, b}')" >> "$GITHUB_OUTPUT"
+      - name: Cache pinned NeuTTS macOS slice
+        if: needs.changes.outputs.combined-apple == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .build/neutts-*/macos
+          key: neutts-macos-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('scripts/prepare-neutts') }}
+      - name: Cache pinned NeuTTS iOS slices
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            .build/neutts-*/ios
+            .build/neutts-*/ios-sim
+          key: neutts-ios-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('scripts/prepare-neutts') }}
       - name: Build and verify macOS
         id: macos
         if: needs.changes.outputs.combined-apple == 'true'
