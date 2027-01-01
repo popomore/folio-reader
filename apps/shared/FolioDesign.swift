@@ -9,8 +9,12 @@ import UIKit
 enum FolioPalette {
     #if os(macOS)
     private static func adaptive(group: String, key: String, lightFallback: UInt32, darkFallback: UInt32) -> Color {
-        let light = nsColor(rgba: ThemeStore.shared[.light][group][key]?.rgba ?? lightFallback)
-        let dark = nsColor(rgba: ThemeStore.shared[.dark][group][key]?.rgba ?? darkFallback)
+        func color(_ mode: ThemeMode, fallback: UInt32) -> NSColor {
+            let override = ThemeLibrary.shared.workspaceOverrides[mode]?[key]
+            return nsColor(rgba: override?.rgba ?? ThemeStore.shared[mode][group][key]?.rgba ?? fallback)
+        }
+        let light = color(.light, fallback: lightFallback)
+        let dark = color(.dark, fallback: darkFallback)
         return Color(nsColor: makeDynamicNSColor(light: light, dark: dark))
     }
 

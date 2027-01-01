@@ -81,6 +81,7 @@ struct ReaderSettings: View {
     @ObservedObject var updates: FolioUpdates
     @ObservedObject var navigation: SettingsNavigation
     @State private var themeMessage: String?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TabView(selection: $navigation.page) {
@@ -119,8 +120,15 @@ struct ReaderSettings: View {
                 }
                 .padding(.vertical, 4)
             }
+            Section("Themes") {
+                ThemePickers(model: model)
+                Button("Workspace Colors…") { ThemeEditorWindow.shared.show(model: model, kind: .workspace) }
+                ForEach(ThemeLibrary.shared.problems, id: \.self) { problem in
+                    Text(problem).font(.callout).foregroundStyle(.red)
+                }
+            }
             Section("Reading") {
-                let activeTheme = ThemeStore.shared[model.appearance.workspace == .dark ? .dark : .light]
+                let activeTheme = ThemeLibrary.shared.resolved(colorScheme == .dark ? .dark : .light)
                 let effectiveProse = model.appearance.proseFont.isEmpty ? activeTheme.typography.proseFont : model.appearance.proseFont
                 let effectiveCode = model.appearance.codeFont.isEmpty ? activeTheme.typography.codeFont : model.appearance.codeFont
                 FolioTypographyPreview(size: model.appearance.size, style: model.appearance.fontStyle,
@@ -152,23 +160,26 @@ struct ReaderSettings: View {
                     Text("Wide").tag(920.0)
                 }
             }
-            Section("Themes") {
+            Section("Theme Files") {
                 HStack {
                     Button("Open Theme Folder", action: openThemeFolder)
                     Button("Reload Themes") {
                         ThemeStore.shared.reload()
-                        themeMessage = ThemeStore.shared.problems.isEmpty ? "Themes reloaded." : nil
+                        ThemeLibrary.shared.reload()
+                        themeMessage = ThemeStore.shared.problems.isEmpty && ThemeLibrary.shared.problems.isEmpty ? "Themes reloaded." : nil
                     }
                     Button("Reset to Defaults") {
-                        do {
+                        let editing = ThemeEditing.shared
+                        guard editing.confirm("Restore default themes?", "This removes legacy workspace palette files and resets light and dark selections. Custom themes in the library will be kept.", action: "Reset") else { return }
+                        editing.protect(editing.dirtySlots, appearance: model.appearance.workspace) {
                             try ThemeStore.shared.resetToDefaults()
+                            ThemeLibrary.shared.reload()
+                            try ThemeLibrary.shared.resetSelections(model.appearance.workspace)
                             themeMessage = "Restored bundled default themes."
-                        } catch {
-                            themeMessage = error.localizedDescription
                         }
                     }
                 }
-                Text("Edit \(ThemeMode.light.filename) or \(ThemeMode.dark.filename) to customize colors and fonts, then reload. Finder uses the bundled themes.")
+                Text("Edit \(ThemeMode.light.filename) or \(ThemeMode.dark.filename) for legacy colors and fonts. Reload after editing files. Finder uses the bundled themes.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if let themeMessage { Text(themeMessage).font(.callout) }

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "kind": "code",
+  "id": "code.mocha",
+  "name": "Mocha",
+  "editor": {
+    "background": "#1b1817",
+    "foreground": "#e5dfd8",
+    "line-number": "#756d65",
+    "active-line-number": "#dc7c5c",
+    "active-line": "#dc7c5c16",
+    "cursor": "#dc7c5c",
+    "selection": "#dc7c5c33"
+  },
+  "syntax": {
+    "comment": "#8c837a",
+    "keyword": "#e09579",
+    "string": "#93c79e",
+    "constant": "#e3b37a",
+    "type": "#d8c48d",
+    "function": "#8ab4d6",
+    "tag": "#8ab4d6",
+    "added": "#93c79e",
+    "removed": "#e58982"
+  },
+  "block": {
+    "background": "#2a2523",
+    "foreground": "#eae5df",
+    "border": "#312c29"
+  },
+  "blockSyntax": {
+    "keyword": "#e5967a",
+    "string": "#98cc9f",
+    "constant": "#e6b87c",
+    "type": "#c9a8e6",
+    "function": "#8eb8da",
+    "tag": "#92cc98",
+    "added": "#9bd4a4",
+    "removed": "#ec928b"
+  },
+  "fonts": {
+    "editor": "",
+    "block": ""
+  }
+}

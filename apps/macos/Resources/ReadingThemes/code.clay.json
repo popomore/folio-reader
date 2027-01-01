@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "kind": "code",
+  "id": "code.clay",
+  "name": "Clay",
+  "editor": {
+    "background": "#f5f2ec",
+    "foreground": "#26221e",
+    "line-number": "#8d847b",
+    "active-line-number": "#a3482e",
+    "active-line": "#a3482e12",
+    "cursor": "#a3482e",
+    "selection": "#a3482e29"
+  },
+  "syntax": {
+    "comment": "#7c7369",
+    "keyword": "#8e3a28",
+    "string": "#2f6b47",
+    "constant": "#9a5219",
+    "type": "#7b5a1e",
+    "function": "#34597c",
+    "tag": "#34597c",
+    "added": "#2f6b47",
+    "removed": "#b13830"
+  },
+  "block": {
+    "background": "#f2ede5",
+    "foreground": "#1e1b18",
+    "border": "#e7e1d7"
+  },
+  "blockSyntax": {
+    "comment": "#786f66",
+    "keyword": "#9b3526",
+    "string": "#286240",
+    "constant": "#8c4a14",
+    "type": "#6e4b8a",
+    "function": "#2f5478",
+    "tag": "#286240",
+    "added": "#286240",
+    "removed": "#a62b26"
+  },
+  "fonts": {
+    "editor": "",
+    "block": ""
+  }
+}

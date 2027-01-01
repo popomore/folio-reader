@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "reader",
+  "id": "reader.sage",
+  "name": "Sage",
+  "colors": {
+    "paper": "#f3f7ef",
+    "ink": "#202c25",
+    "muted": "#4c6157",
+    "line": "#cedccf",
+    "line-muted": "#cedccf",
+    "inset": "#e5ede0",
+    "inline-code": "#27614b1b",
+    "link": "#27614b"
+  },
+  "fonts": {
+    "prose": "",
+    "inline": ""
+  }
+}

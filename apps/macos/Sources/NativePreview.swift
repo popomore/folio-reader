@@ -108,6 +108,7 @@ struct SourceEditor: NSViewRepresentable {
     @Binding var text: String
     let name: String
     let theme: FolioTheme
+    var readOnly = false
     var onAttach: (SourceTextView) -> Void = { _ in }
     var onDetach: (SourceTextView) -> Void = { _ in }
 
@@ -130,7 +131,7 @@ struct SourceEditor: NSViewRepresentable {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 24
         editor.defaultParagraphStyle = paragraph
-        editor.font = SourceEditorStyle.font(size: 15)
+        editor.isEditable = !readOnly
         editor.textContainerInset = NSSize(width: 8, height: 12)
         editor.applyStyle(theme)
         editor.string = text
@@ -150,7 +151,9 @@ struct SourceEditor: NSViewRepresentable {
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         let coordinator = context.coordinator
-        let styleChanged = coordinator.owner.theme != theme
+        let previous = coordinator.owner.theme
+        let styleChanged = previous["editor"] != theme["editor"] || previous["editor-syntax"] != theme["editor-syntax"]
+            || previous.typography.editor != theme.typography.editor
         let refreshColors = styleChanged || coordinator.owner.name != name
         coordinator.owner = self
         guard let editor = view.documentView as? SourceTextView else { return }

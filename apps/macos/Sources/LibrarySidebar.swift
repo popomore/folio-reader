@@ -195,6 +195,7 @@ struct LibrarySidebar: View {
                                             .controlSize(.small)
                                     }
                                 }
+                                .workspaceControls(on: "surface")
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)

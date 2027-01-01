@@ -24,6 +24,10 @@ struct WorkspaceLayoutCheck {
         let reading = WorkspaceColumns(width: 660, folders: nil, outline: nil, contentTarget: 350)
         precondition(reading.content == 660)
 
+        let comparison = ReaderSplitStyle.themeComparison
+        precondition(comparison.direction(for: CGSize(width: 390, height: 720)) == .horizontal)
+        precondition(comparison.firstLength(120, within: 850, direction: .horizontal) == 240)
+
         let source = ReaderSplitStyle.sourcePreview
         precondition(source.direction(for: CGSize(width: 355, height: 350)) == .vertical)
         precondition(source.direction(for: CGSize(width: 355, height: 180)) == .horizontal)
