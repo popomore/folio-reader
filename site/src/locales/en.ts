@@ -39,7 +39,8 @@ export const messages = {
         href: "/markdown",
       },
       { icon: "document", name: "PDF", formats: ".pdf", href: "/pdf" },
-      { icon: "document", name: "Other documents", formats: "Static HTML, RTF" },
+      { icon: "document", name: "Static HTML", formats: ".html, .htm", href: "/html" },
+      { icon: "document", name: "Rich text", formats: "RTF" },
       { icon: "code", name: "Code & text", formats: "UTF-8 text and source files" },
       { icon: "table", name: "Tables", formats: "CSV, TSV", href: "/csv" },
       { icon: "diagram", name: "Diagrams", formats: "Mermaid, Vega-Lite" },
@@ -335,6 +336,77 @@ export const messages = {
       ],
       relatedLabel: "Also supported",
       relatedTitle: "Read and edit Markdown in Folio",
+    },
+    html: {
+      slug: "html",
+      title: "Local HTML viewer for Mac | Folio",
+      description:
+        "Open a local HTML report on Mac and read it beside your notes. Learn which parts of a page Folio displays and how to export a chart for offline reading.",
+      eyebrow: "Local HTML viewer for Mac",
+      headline: "Read a saved report.",
+      intro:
+        "Open report.html in Folio and put your notes beside it. The Mac preview shows the report’s headings, text and tables, so you can check the figures as you write.",
+      benefitsTitle: "What will I see?",
+      benefits: [
+        {
+          title: "A saved table",
+          body: "If the export includes a table of weekly totals in the HTML, you can read those rows directly in Folio.",
+        },
+        {
+          title: "An empty chart",
+          body: "Some reports draw their charts with JavaScript when the page opens. Folio removes scripts from the preview, so the chart area may be blank.",
+        },
+        {
+          title: "A static export",
+          body: "Choose an export that includes the figures as text or a table. For a fixed copy of the chart, save the rendered page as a PDF.",
+        },
+        {
+          title: "Notes beside the report",
+          body: "Open a Markdown file in the other pane. Record the numbers and your comments there while keeping the original report intact.",
+        },
+      ],
+      workflowTitle: "Open a local HTML file",
+      workflow: [
+        {
+          title: "Choose the file",
+          body: "Press ⌘O and select report.html, or add its folder to the sidebar and click the file.",
+        },
+        {
+          title: "Check the export",
+          body: "Look for the heading and the rows you need. If the page is nearly empty, open it in your browser to check whether it relies on scripts.",
+        },
+        {
+          title: "Compare with your notes",
+          body: "Option-click your notes in the sidebar to open them in the other pane. Use ⌘S to save changes to your Markdown file.",
+        },
+      ],
+      detailsTitle: "Mac preview support",
+      details: [
+        { term: "Extensions", description: ".html and .htm" },
+        { term: "Encoding", description: "Save the HTML as UTF-8." },
+        { term: "File size", description: "The workspace opens files up to 8 MiB." },
+        { term: "Editing", description: "HTML is read-only in the Mac preview linked here." },
+      ],
+      faqTitle: "HTML questions",
+      faq: [
+        {
+          question: "Can I open the report from Terminal?",
+          answer:
+            "After installing the bundled command, run folio preview report.html in the report folder to open a floating preview.",
+        },
+        {
+          question: "Why does the page look different from my browser?",
+          answer:
+            "Folio displays a simplified copy of the page. Layouts that depend on scripts or remote resources may change. Use a browser to check the original layout.",
+        },
+        {
+          question: "How do I edit the HTML?",
+          answer:
+            "Use a text editor for the source file. Save it as UTF-8, then reopen it in this preview build to check the result.",
+        },
+      ],
+      relatedLabel: "Keep the layout",
+      relatedTitle: "Read the PDF export in Folio",
     },
   },
 };

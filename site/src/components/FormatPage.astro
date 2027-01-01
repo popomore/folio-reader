@@ -20,7 +20,7 @@ const accessibility = messages[locale].accessibility;
 const zh = locale === 'zh';
 const path = `${zh ? '/zh' : ''}/${copy.slug}`;
 const alternatePath = `${zh ? '' : '/zh'}/${copy.slug}`;
-const related = format === 'markdown' ? 'pdf' : 'markdown';
+const related = format === 'markdown' || format === 'html' ? 'pdf' : 'markdown';
 const relatedPath = `${zh ? '/zh' : ''}/${related}`;
 ---
 
@@ -33,6 +33,7 @@ const relatedPath = `${zh ? '/zh' : ''}/${related}`;
       <a href={zh ? '/zh/markdown' : '/markdown'}>Markdown</a>
       <a href={zh ? '/zh/pdf' : '/pdf'}>PDF</a>
       <a href={zh ? '/zh/csv' : '/csv'}>CSV / TSV</a>
+      <a href={zh ? '/zh/html' : '/html'}>HTML</a>
     </nav>
     <div class="fo-utilities">
       <a href={alternatePath} lang={zh ? 'en' : 'zh-CN'} aria-label={accessibility.languageLabel}>

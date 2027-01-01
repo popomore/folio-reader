@@ -1,7 +1,7 @@
 export type Locale = "en" | "zh";
 
 export type FormatGuideCopy = (
-  | { slug: "markdown" | "pdf"; benefits: { title: string; body: string }[] }
+  | { slug: "markdown" | "pdf" | "html"; benefits: { title: string; body: string }[] }
   | { slug: "csv"; tableExample: { caption: string; explanation: string } }
 ) & {
   title: string;

@@ -24,9 +24,11 @@ const formatPages = [
   ["en", "markdown", "markdown/index.html", "/markdown", "/zh/markdown", "en"],
   ["en", "pdf", "pdf/index.html", "/pdf", "/zh/pdf", "en"],
   ["en", "csv", "csv/index.html", "/csv", "/zh/csv", "en"],
+  ["en", "html", "html/index.html", "/html", "/zh/html", "en"],
   ["zh", "markdown", "zh/markdown/index.html", "/zh/markdown", "/markdown", "zh-CN"],
   ["zh", "pdf", "zh/pdf/index.html", "/zh/pdf", "/pdf", "zh-CN"],
   ["zh", "csv", "zh/csv/index.html", "/zh/csv", "/csv", "zh-CN"],
+  ["zh", "html", "zh/html/index.html", "/zh/html", "/html", "zh-CN"],
 ];
 const staticResource = (reference) => {
   const homePage = pages.find((item) => item[2] === reference);
@@ -240,6 +242,13 @@ for (const [locale, format, file, path, alternatePath, language] of formatPages)
         );
       }
     }
+    if (format === "html") {
+      assert.match(html, /report\.html/);
+      assert.match(html, /\.htm\b/);
+      assert.match(html, /8 MiB/);
+      assert.match(html, locale === "en" ? /read-only/ : /只读/);
+      assert.match(html, locale === "en" ? /JavaScript/ : /脚本/);
+    }
     if (format === "csv") {
       assert.match(html, /<td>0042<\/td>\s*<td>Portland, OR<\/td>\s*<td>18<\/td>/);
       assert.equal(tags(html, "th").filter((cell) => cell.scope === "col").length, 3);
@@ -277,6 +286,8 @@ test("crawl resources include all localized production pages without trailing sl
     origin + "/zh/pdf",
     origin + "/csv",
     origin + "/zh/csv",
+    origin + "/html",
+    origin + "/zh/html",
   ]);
   assert.deepEqual(
     redirects,

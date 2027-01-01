@@ -20,3 +20,7 @@ Use real application captures. See [asset provenance](assets.md). The build and 
 ## Table guide
 
 The [preview parser](https://github.com/popomore/folio-reader/blob/v0.1.1.1794846141-a710e4b/crates/folio-core/src/document.rs#L315-L348) chooses the separator by extension and renders the first record as column headings. The workspace reads up to [8 MiB of input](https://github.com/popomore/folio-reader/blob/v0.1.1.1794846141-a710e4b/crates/folio-core/src/workspace.rs#L197-L210). Its read-only table preview shows up to 500 data rows and 80 columns. These limits describe the workspace, not the Finder extension.
+
+## HTML guide
+
+The linked Mac preview [recognizes .html and .htm](https://github.com/popomore/folio-reader/blob/v0.1.1.1794846141-a710e4b/crates/folio-core/src/document.rs#L39-L76) as read-only files. It [renders a sanitized fragment](https://github.com/popomore/folio-reader/blob/v0.1.1.1794846141-a710e4b/crates/folio-core/src/document.rs#L121-L145) and [removes executable markup](https://github.com/popomore/folio-reader/blob/v0.1.1.1794846141-a710e4b/crates/folio-core/src/document.rs#L293-L306). The same workspace size limit applies to HTML and tables. Check the linked build before advertising HTML editing or additional extensions from the current source.
