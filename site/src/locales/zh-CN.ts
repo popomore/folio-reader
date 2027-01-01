@@ -34,7 +34,7 @@ export const messages = {
       { icon: "document", name: "PDF", formats: ".pdf", href: "/zh/pdf" },
       { icon: "document", name: "其他文档", formats: "静态 HTML、RTF" },
       { icon: "code", name: "代码与文本", formats: "UTF-8 文本与源码文件" },
-      { icon: "table", name: "表格", formats: "CSV、TSV" },
+      { icon: "table", name: "表格", formats: "CSV、TSV", href: "/zh/csv" },
       { icon: "diagram", name: "图表", formats: "Mermaid、Vega-Lite" },
       { icon: "media", name: "媒体", formats: "图片、音频、视频" },
     ],
@@ -221,6 +221,63 @@ export const messages = {
         {
           question: "Folio 会上传 PDF 吗？",
           answer: "不会。Folio 原地打开本地文件，只有当你主动选择分享操作时才会发送文件。",
+        },
+      ],
+      relatedLabel: "也支持",
+      relatedTitle: "用 Folio 阅读和编辑 Markdown",
+    },
+    csv: {
+      slug: "csv",
+      title: "Mac 上的 CSV 和 TSV 查看器｜Folio",
+      description:
+        "在 Mac 上用 Folio 只读预览本地 CSV、TSV 文件，分栏对照两份导出结果。查看分隔符、表头和预览限制，排查数据挤在一列的原因。",
+      eyebrow: "Mac CSV 和 TSV 查看器",
+      headline: "并排核对两份表格",
+      intro:
+        "把昨天和今天导出的 CSV 放在左右两栏，按表头找到要核对的列。编号 0042 会保留开头的两个零，原文件也留在原处。",
+      benefitsTitle: "从 CSV 到表格",
+      tableExample: {
+        caption: "这两行 CSV 在 Folio 中的预览",
+        explanation:
+          "第一行是表头。第二行里的 Portland, OR 用英文双引号括起来，地名中的逗号就不会把它拆成两列。核对另一份表格时，先找到编号 0042，再看数量是否仍为 18。",
+      },
+      workflowTitle: "在 Mac 上对照两个文件",
+      workflow: [
+        { title: "打开文件夹", body: "把存放导出文件的文件夹添加到 Folio 侧栏。" },
+        { title: "选中第一份文件", body: "单击 .csv 或 .tsv 文件，确认表头和数据列是否对齐。" },
+        {
+          title: "在另一栏打开第二份",
+          body: "按住 Option 键单击另一份文件。两栏独立显示，按同一编号查找对应记录。",
+        },
+      ],
+      detailsTitle: "表格预览范围",
+      details: [
+        { term: "分隔符", description: ".csv 使用英文逗号，.tsv 使用制表符（Tab）。" },
+        { term: "文件大小与编码", description: "Folio 工作区支持不超过 8 MiB 的 UTF-8 表格文件。" },
+        {
+          term: "行数与列数",
+          description: "首条记录用作表头，另显示最多 500 行数据，最多显示 80 列。",
+        },
+        {
+          term: "编辑",
+          description: "表格为只读。要修改单元格，请在原来的表格工具中编辑并重新导出。",
+        },
+      ],
+      faqTitle: "常见问题",
+      faq: [
+        {
+          question: "为什么所有数据都挤在一列？",
+          answer:
+            "检查分隔符。若原文件用分号分列，请重新导出为逗号分隔的 CSV 或制表符分隔的 TSV。只改扩展名不会转换内容。",
+        },
+        {
+          question: "为什么第一条数据成了表头？",
+          answer: "Folio 把首条记录作为列名。若导出文件没有表头，请在导出时勾选包含列名。",
+        },
+        {
+          question: "为什么看不到后面的行？",
+          answer:
+            "预览只显示前 500 行数据，后面的记录仍保存在原文件里。超过 8 MiB 的文件需要先拆分，再分别打开。",
         },
       ],
       relatedLabel: "也支持",

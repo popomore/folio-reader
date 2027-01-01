@@ -16,16 +16,18 @@ struct InboxEntry: Identifiable, Sendable {
     let modified: Date?
     let size: Int?
     let fileNumber: UInt64?
+    let inferredName: Bool
     var id: URL { url }
     var name: String { url.lastPathComponent }
 
-    init(_ url: URL, account: String? = nil, received: Date? = nil) throws {
+    init(_ url: URL, account: String? = nil, received: Date? = nil, inferredName: Bool = false) throws {
         // URL resource values can still describe the file shown before confirmation.
         let info = try FileManager.default.attributesOfItem(atPath: url.path)
         guard info[.type] as? FileAttributeType == .typeRegular else { throw CloudFailure.unsafe }
         fileNumber = (info[.systemFileNumber] as? NSNumber)?.uint64Value
         self.url = url
         self.account = account
+        self.inferredName = inferredName
         self.received = received ?? (info[.creationDate] as? Date) ?? .distantPast
         modified = info[.modificationDate] as? Date
         size = (info[.size] as? NSNumber)?.intValue
@@ -98,7 +100,10 @@ enum InboxIO {
         let ext = (filename as NSString).pathExtension
         let manager = FileManager.default
         return candidates.contains { url in
-            if url.lastPathComponent != filename {
+            if source.inferredName {
+                // A previous paste can still be named Clipboard.txt or have been renamed by the reader.
+                guard url.pathExtension == ext else { return false }
+            } else if url.lastPathComponent != filename {
                 // iOS staging adds " 2", while Inbox transfers add " (2)".
                 let name = url.deletingPathExtension().lastPathComponent
                 let prefix = stem + " "
@@ -185,12 +190,25 @@ enum InboxIO {
         return component.addingPercentEncoding(withAllowedCharacters: allowed) ?? component
     }
 
+    static func renamedFileName(_ input: String, for file: URL) throws -> String {
+        let stem = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stem.isEmpty, !stem.hasPrefix("."), !stem.hasSuffix("."),
+              stem.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:").union(.controlCharacters)) == nil else {
+            throw CloudFailure.message("Choose a visible file name without path separators.")
+        }
+        let suffix = file.pathExtension.isEmpty ? "" : "." + file.pathExtension
+        let name = !suffix.isEmpty && stem.hasSuffix(suffix) ? stem : stem + suffix
+        guard name.utf8.count <= 240 else { throw CloudFailure.message("Choose a shorter file name.") }
+        return name
+    }
+
     // A nil destination is an explicit, confirmed deletion. A skipped duplicate also returns nil.
     @discardableResult
     static func transfer(_ entry: InboxEntry, to directory: URL?, copy: Bool = false,
                          connection: CloudConnection? = nil, includeAssets: Bool = true,
-                         skipDuplicatePaste: Bool = false) async throws -> URL? {
-        try await Task.detached(priority: .userInitiated) {
+                         skipDuplicatePaste: Bool = false, renameTo: String? = nil) async throws -> URL? {
+        if renameTo != nil, directory == nil || copy { throw CloudFailure.unsafe }
+        return try await Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
             let coordinator = NSFileCoordinator()
             var failure: NSError?
@@ -244,13 +262,26 @@ enum InboxIO {
                     guard target.standardizedFileURL.path == directory?.standardizedFileURL.path else { throw CloudFailure.stale }
                     if copy && skipDuplicatePaste {
                         let files = try manager.contentsOfDirectory(at: target, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-                        if containsPaste(current, among: files) { return nil }
+                        if containsPaste(entry, among: files) { return nil }
                     }
-                    let original = target.appendingPathComponent(entry.name)
+                    var filename = entry.name
+                    if let renameTo {
+                        guard !copy, target.standardizedFileURL.path == source.deletingLastPathComponent().standardizedFileURL.path
+                        else { throw CloudFailure.unsafe }
+                        filename = try renamedFileName(renameTo, for: source)
+                        if filename == entry.name { return source }
+                    }
+                    let original = target.appendingPathComponent(filename)
                     var url = original
                     var suffix = 2
                     while manager.fileExists(atPath: url.path)
-                            || (sourceAssets != nil && assetsDirectory(for: url).map { manager.fileExists(atPath: $0.path) } == true) {
+                            || ((sourceAssets != nil || renameTo != nil) && assetsDirectory(for: url).map { manager.fileExists(atPath: $0.path) } == true) {
+                        if renameTo != nil {
+                            // A case-only change may resolve to the original on a case-insensitive volume.
+                            if filename.caseInsensitiveCompare(entry.name) == .orderedSame,
+                               let number = entry.fileNumber, (try? InboxEntry(url))?.fileNumber == number { break }
+                            throw CloudFailure.message("A file or its assets already use this name. Choose a different name.")
+                        }
                         let ext = original.pathExtension
                         let name = original.deletingPathExtension().lastPathComponent + " (\(suffix))"
                         url = target.appendingPathComponent(ext.isEmpty ? name : name + "." + ext)

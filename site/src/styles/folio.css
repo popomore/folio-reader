@@ -77,6 +77,36 @@
   font-size: clamp(2rem, 3.2vw, 3rem);
 }
 
+.fo-table-example pre {
+  margin: 0;
+  padding: 1rem;
+  background: var(--paper);
+  overflow-x: auto;
+}
+
+.fo-table-example table {
+  width: 100%;
+  margin-block: 1.5rem;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.fo-table-example caption {
+  text-align: left;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+.fo-table-example :is(th, td) {
+  border: 1px solid var(--line);
+  padding: 0.5rem clamp(0.4rem, 2vw, 1rem);
+}
+
+.fo-table-example th {
+  background: var(--paper);
+}
+
 .fo-guide-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -763,6 +793,7 @@
 
   .fo-formats dd {
     padding-left: 2.125rem;
+    overflow-wrap: anywhere;
   }
 
   .fo-preview pre {

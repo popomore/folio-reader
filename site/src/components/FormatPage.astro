@@ -3,13 +3,13 @@ import { messages } from '../locales/index.ts';
 import { product as config } from '../product';
 import { productActions } from '../site-kit/actions';
 import ProductSite from '../site-kit/ProductSite.astro';
-import type { Locale } from '../site-kit/types';
+import type { FormatGuideCopy, Locale } from '../site-kit/types';
 import Icon from './Icon.astro';
 import '../styles/folio.css';
 
 interface Props {
   locale: Locale;
-  format: 'markdown' | 'pdf';
+  format: FormatGuideCopy['slug'];
 }
 
 const { locale, format } = Astro.props;
@@ -32,6 +32,7 @@ const relatedPath = `${zh ? '/zh' : ''}/${related}`;
     <nav aria-label={accessibility.mainNavigation}>
       <a href={zh ? '/zh/markdown' : '/markdown'}>Markdown</a>
       <a href={zh ? '/zh/pdf' : '/pdf'}>PDF</a>
+      <a href={zh ? '/zh/csv' : '/csv'}>CSV / TSV</a>
     </nav>
     <div class="fo-utilities">
       <a href={alternatePath} lang={zh ? 'en' : 'zh-CN'} aria-label={accessibility.languageLabel}>
@@ -56,11 +57,23 @@ const relatedPath = `${zh ? '/zh' : ''}/${related}`;
       <div class="fo-guide-heading">
         <h2 id="benefits-title">{copy.benefitsTitle}</h2>
       </div>
-      <div class="fo-guide-grid">
-        {copy.benefits.map(({ title, body }) => (
-          <article><h3>{title}</h3><p>{body}</p></article>
-        ))}
-      </div>
+      {'tableExample' in copy ? (
+        <div class="fo-table-example">
+          <pre><code>{'ID,City,Count\n0042,"Portland, OR",18'}</code></pre>
+          <table>
+            <caption>{copy.tableExample.caption}</caption>
+            <thead><tr><th scope="col">ID</th><th scope="col">City</th><th scope="col">Count</th></tr></thead>
+            <tbody><tr><td>0042</td><td>Portland, OR</td><td>18</td></tr></tbody>
+          </table>
+          <p>{copy.tableExample.explanation}</p>
+        </div>
+      ) : (
+        <div class="fo-guide-grid">
+          {copy.benefits.map(({ title, body }) => (
+            <article><h3>{title}</h3><p>{body}</p></article>
+          ))}
+        </div>
+      )}
     </section>
 
     <section class="fo-guide-section fo-container" aria-labelledby="workflow-title">
