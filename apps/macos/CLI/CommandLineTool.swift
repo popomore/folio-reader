@@ -245,12 +245,20 @@ private func run() async throws {
         if let path = arguments.first {
             #if FOLIO_TESTFLIGHT
             let file = resolvePath(path)
+            guard !path.isEmpty, !file.hasDirectoryPath else {
+                throw Failure("Choose a local file to preview.")
+            }
             #else
             let file = resolvePath(path).resolvingSymlinksInPath()
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                 throw Failure("Choose an accessible local file to preview: \(path)")
             }
             #endif
+            let marker = PreviewFileRequest.marker(in: app.url)
+            if app.isTestFlight, FileManager.default.fileExists(atPath: marker.path) {
+                try await openInFolio(app, targets: [marker, file], newInstance: newInstance)
+                return
+            }
             url.queryItems = [URLQueryItem(name: "path", value: file.path)]
         }
         guard let target = url.url else { throw Failure("Could not encode the preview URL.") }

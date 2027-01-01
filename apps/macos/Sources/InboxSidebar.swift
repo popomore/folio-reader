@@ -151,7 +151,8 @@ struct InboxSidebar: View {
                                 if panel.runModal() == .OK, let url = panel.url { move(entry, to: url) }
                             }
                         }
-                        FileActions(location: FileLocation(root: entry.url.deletingLastPathComponent(), path: entry.name), model: model)
+                        FileActions(location: FileLocation(root: entry.url.deletingLastPathComponent(), path: entry.name),
+                                    model: model, account: entry.account)
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
                         Button("Delete…", role: .destructive) { confirmDeletion(entry) }
                     }
