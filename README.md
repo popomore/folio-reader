@@ -4,6 +4,8 @@
 
 <h1 align="center">Folio</h1>
 
+[Folio for Mac](https://folio.chuo.me/) · [中文官网](https://folio.chuo.me/zh)
+
 Folio is an open-source reader for local project files. Browse saved folders, read documents, and make small edits without leaving the workspace. The macOS app supports tabs and split panes; the iPhone and iPad app uses native folder navigation and currently builds from source. The Rust core can also be embedded in other applications.
 
 ## Highlights
