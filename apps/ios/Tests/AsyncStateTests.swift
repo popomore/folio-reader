@@ -124,6 +124,24 @@ final class AsyncStateTests: XCTestCase {
         XCTAssertTrue(compact.session(storage: storage) === original)
     }
 
+    func testUnchangedVideoKeepsItsPlaybackFileUntilReplaced() async throws {
+        let source = try TestProject.url.appendingPathComponent("Media/Sample.mp4")
+        let file = base.appendingPathComponent("Video.mp4")
+        try FileManager.default.copyItem(at: source, to: file)
+        let folder = try await WorkspaceIO.remember(base)
+        let session = DocumentSession(folder: folder, path: file.lastPathComponent, storage: base)
+        await session.resumeObservation()
+        await session.loadIfNeeded()
+        let original = try XCTUnwrap(session.opened?.preview)
+        await session.revalidateObservedFile()
+        XCTAssertTrue(session.opened?.preview === original)
+
+        try Data(contentsOf: source).write(to: file, options: .atomic)
+        await session.revalidateObservedFile()
+        let replacement = try XCTUnwrap(session.opened?.preview)
+        XCTAssertFalse(replacement === original)
+    }
+
     func testObservationResumeReloadsCleanContentAndPreservesAnUnsavedDraft() async throws {
         let file = base.appendingPathComponent("note.md")
         try Data("# First".utf8).write(to: file)

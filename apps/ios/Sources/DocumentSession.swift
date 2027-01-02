@@ -16,6 +16,7 @@ final class DocumentSession {
     private var draftTask: Task<Void, Never>?
     private var loadInFlight = false
     @ObservationIgnored private var documentObserver: CloudFileObservation?
+    @ObservationIgnored private var mediaGeneration: (any NSObjectProtocol)?
     private var observationWanted = false
     private var observationNeedsRevalidation = false
     private var original = ""
@@ -101,6 +102,8 @@ final class DocumentSession {
                 }
             }
             self.opened = opened
+            mediaGeneration = [.audio, .video].contains(opened.document.kind)
+                ? CloudFileObservation.generation(of: opened.access.root.appendingPathComponent(path)) : nil
             self.revision = revision
             self.original = original
             self.draft = draft
@@ -235,6 +238,11 @@ final class DocumentSession {
             }
         } else {
             observationNeedsRevalidation = false
+            // Replacing an unchanged media snapshot would restart the player.
+            if let mediaGeneration, evictedCloudFileURL() == nil,
+               mediaGeneration.isEqual(CloudFileObservation.generation(of: opened.access.root.appendingPathComponent(path))) {
+                return
+            }
             await load()
         }
     }

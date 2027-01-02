@@ -179,13 +179,14 @@ private struct MediaReader: View {
     let file: URL
     let audio: Bool
     @State private var player: AVPlayer?
-    @State private var started = false
+    @State private var playback: MediaAudioSession?
+    @State private var playbackError: String?
 
     var body: some View {
         ZStack {
             if let player, let item = player.currentItem {
                 ZStack {
-                    if started {
+                    if playback != nil {
                         VideoPlayer(player: player)
                             .accessibilityLabel("Media Player")
                     } else if audio {
@@ -204,25 +205,40 @@ private struct MediaReader: View {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
                     .receive(on: RunLoop.main)) { _ in
-                    player.pause()
+                    stopPlayback()
                     player.seek(to: .zero)
-                    started = false
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { player = AVPlayer(url: file) }
         .onDisappear {
-            player?.pause()
+            stopPlayback()
             player = nil
-            started = false
         }
+        .alert("Unable to Play Media", isPresented: Binding(
+            get: { playbackError != nil }, set: { if !$0 { playbackError = nil } }
+        )) {
+            Button("OK") { playbackError = nil }
+        } message: {
+            Text(playbackError ?? "")
+        }
+    }
+
+    private func stopPlayback() {
+        player?.pause()
+        playback?.end()
+        playback = nil
     }
 
     private func playButton(_ player: AVPlayer) -> some View {
         Button {
-            started = true
-            player.play()
+            do {
+                playback = try MediaAudioSession(audio: audio)
+                player.play()
+            } catch {
+                playbackError = error.localizedDescription
+            }
         } label: {
             Image(systemName: "play.fill")
                 .font(.title)
@@ -233,6 +249,27 @@ private struct MediaReader: View {
         .buttonStyle(.plain)
         .accessibilityLabel(audio ? "Play Audio" : "Play Video")
         .accessibilityIdentifier("media-play")
+    }
+}
+
+// Only an explicit play action should interrupt other audio or bypass Silent mode.
+@MainActor
+struct MediaAudioSession {
+    private let session = AVAudioSession.sharedInstance()
+    private let category: AVAudioSession.Category
+    private let mode: AVAudioSession.Mode
+    private let options: AVAudioSession.CategoryOptions
+
+    init(audio: Bool) throws {
+        category = session.category
+        mode = session.mode
+        options = session.categoryOptions
+        // AVPlayer activates the session when playback starts.
+        try session.setCategory(.playback, mode: audio ? .default : .moviePlayback)
+    }
+
+    func end() {
+        try? session.setCategory(category, mode: mode, options: options)
     }
 }
 
