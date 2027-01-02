@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import PDFKit
 import SwiftUI
 import WebKit
@@ -107,6 +108,7 @@ struct EbookCheck {
         window.isReleasedWhenClosed = false
         window.title = "Folio EPUB Check"
         try await verifyPDFRefresh(root: root, window: window)
+        try await verifyVideoPlayback(root: root, window: window)
         try await verifySplitEditorFocus(root: root, window: window)
         try await verifyThemes(root: root, window: window)
         try await verifyHTML(in: root, window: window)
@@ -331,6 +333,49 @@ struct EbookCheck {
         tab.load()
         _ = try await waitForPDF(pages: 2, replacing: previous)
         print("Verified stable PDF reading, page changes, replacement and manual reload.")
+    }
+
+    @MainActor
+    static func verifyVideoPlayback(root: URL, window: NSWindow) async throws {
+        let source = URL(fileURLWithPath: "apps/ios/TestFixtures/Reading Project/Media/Sample.mp4")
+        let file = root.appendingPathComponent("Observed.mp4")
+        try FileManager.default.copyItem(at: source, to: file)
+        let tab = ReaderTab(location: FileLocation(root: root, path: file.lastPathComponent))
+        let host = NSHostingView(rootView: TabDocument(tab: tab, appearance: Appearance(),
+            setMediaActivity: { _, _ in }, follow: { _ in }))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil }
+
+        func player(in view: NSView) -> AVPlayer? {
+            if let video = view as? AVPlayerView, video.isReadyForDisplay { return video.player }
+            return view.subviews.lazy.compactMap { player(in: $0) }.first
+        }
+        func waitForVideo(replacing previous: AVPlayer? = nil) async throws -> AVPlayer {
+            for _ in 0..<100 {
+                if let current = player(in: host), current !== previous { return current }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw CoreError(message: "The video did not show a first frame.")
+        }
+
+        tab.load()
+        let original = try await waitForVideo()
+        original.play()
+        for _ in 0..<100 where original.currentTime().seconds < 0.1 { try await Task.sleep(for: .milliseconds(30)) }
+        let position = original.currentTime()
+        try require(position.seconds >= 0.1, "Video playback did not start.")
+        tab.observedFileChanged(nil)
+        try require(!tab.loading, "A metadata notification reloaded an unchanged video.")
+        for _ in 0..<50 where original.currentTime() <= position { try await Task.sleep(for: .milliseconds(20)) }
+        try require(player(in: host) === original && original.currentTime() > position,
+                    "An unchanged video restarted during playback.")
+        original.pause()
+        try Data(contentsOf: source).write(to: file, options: .atomic)
+        tab.observedFileChanged(nil)
+        let replacement = try await waitForVideo(replacing: original)
+        try require(replacement.currentTime() == .zero, "A replacement video did not open paused.")
+        print("Verified native video playback, unchanged notifications and replacement.")
     }
 
     @MainActor

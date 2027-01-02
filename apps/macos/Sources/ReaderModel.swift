@@ -88,7 +88,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     private var previewNeedsReload = false
     private var lastPreferDefaultMode = true
     private var documentObserver: CloudFileObservation?
-    private var pdfGeneration: (any NSObjectProtocol)?
+    private var nativeFileGeneration: (any NSObjectProtocol)?
 
     init(location: FileLocation, readOnly: Bool = false, archiveDepth: Int = 0) {
         self.location = location
@@ -153,7 +153,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         clearDraftPreview()
         draft = ""
         document = nil
-        pdfGeneration = nil
+        nativeFileGeneration = nil
         previewNeedsReload = false
         loadError = nil
         loading = true
@@ -171,7 +171,9 @@ final class ReaderTab: ObservableObject, Identifiable {
             case .success(let document):
                 self.document = document
                 if let document {
-                    if document.kind == .pdf { pdfGeneration = currentFileGeneration }
+                    if [.pdf, .audio, .video].contains(document.kind) {
+                        nativeFileGeneration = currentFileGeneration
+                    }
                     if preferDefaultMode, resumePosition == nil, pendingFragment == nil,
                        canEdit, let source = document.source,
                        Self.defaultsToSource(path: location.path, kind: document.kind) {
@@ -197,17 +199,15 @@ final class ReaderTab: ObservableObject, Identifiable {
     }
 
     private var currentFileGeneration: (any NSObjectProtocol)? {
-        guard var file = location.url else { return nil }
-        file.removeAllCachedResourceValues()
-        return try? file.resourceValues(forKeys: [.generationIdentifierKey]).generationIdentifier
+        location.url.flatMap(CloudFileObservation.generation)
     }
 
     func observedFileChanged(_ moved: URL?) {
         guard !isRelocating else { return }
         if moved != nil { self.error = "This document moved. Open it again from its folder." }
         else if !editing {
-            // iCloud can report metadata changes while PDFKit reads the same file.
-            if let pdfGeneration, pdfGeneration.isEqual(currentFileGeneration) { return }
+            // Metadata updates during PDFKit or AVKit reads must preserve the page or playback time.
+            if let nativeFileGeneration, nativeFileGeneration.isEqual(currentFileGeneration) { return }
             let preserveDefault = loading && lastPreferDefaultMode
             if !preserveDefault { resumePosition = readingPosition; scrollOffset = 0 }
             load(preferDefaultMode: preserveDefault)

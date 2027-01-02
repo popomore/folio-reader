@@ -33,6 +33,9 @@ private struct ModelWeb: UIViewRepresentable {
         let view = context.coordinator.makeView()
         view.isOpaque = false
         view.scrollView.isScrollEnabled = false
+        if #available(iOS 26, *) {
+            view.addGestureRecognizer(ModelDrag())
+        }
         return view
     }
 
@@ -43,4 +46,25 @@ private struct ModelWeb: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: ModelPreviewSession) { coordinator.dispose(view) }
+}
+
+// Let WebKit handle the drag while the navigation controller waits for it to fail.
+@available(iOS 26, *)
+private final class ModelDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+    init() {
+        super.init(target: nil, action: nil)
+        delegate = self
+        cancelsTouchesInView = false
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        let navigation = other.view?.next as? UINavigationController
+        return other === navigation?.interactiveContentPopGestureRecognizer
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
 }

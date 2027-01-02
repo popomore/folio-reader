@@ -225,6 +225,25 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Inbox"].waitForExistence(timeout: 5))
     }
 
+    func testModelDragKeepsPreviewOpenAndEdgeSwipeReturns() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone pushes the preview onto the navigation stack.")
+        sample()
+        tapFile("3D Models")
+        tapFile("3D Models/cube.ply")
+        assertModel()
+        let preview = app.webViews.firstMatch
+        let start = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        let end = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        screenshot("Model before drag")
+        start.press(forDuration: 0, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        screenshot("Model after drag")
+        XCTAssertTrue(preview.buttons["Reset view"].isHittable)
+
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertTrue(app.navigationBars["3D Models"].waitForExistence(timeout: 5))
+    }
+
     func testAllSixModelFormatsRenderAndExposeTouchControls() {
         sample()
         tapFile("3D Models")
@@ -242,6 +261,8 @@ final class LibraryFeatureTests: XCTestCase {
 
     func testZIPEntriesPreviewRelativeLinksImagesAndModelSidecarsReadOnly() {
         sample()
+        // Keep the archive row clear of the floating search field on compact screens.
+        if UIDevice.current.userInterfaceIdiom == .phone { app.swipeUp() }
         tapFile("Sample.zip")
         let readme = app.buttons["zip:Read Me.md"]
         reveal(readme)

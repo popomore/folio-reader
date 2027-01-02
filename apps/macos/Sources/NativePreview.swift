@@ -244,7 +244,8 @@ struct MediaReader: View {
     let file: URL
     let audio: Bool
     let playbackChanged: (Bool) -> Void
-    @State private var player = AVPlayer()
+    @State private var player: AVPlayer?
+    @State private var started = false
     @State private var error: String?
 
     var body: some View {
@@ -252,15 +253,19 @@ struct MediaReader: View {
             if let error {
                 ContentUnavailableView("Can’t play this file", systemImage: "exclamationmark.circle",
                                        description: Text(error))
-            } else if audio {
-                Spacer()
-                Image(systemName: "waveform").font(.system(size: 38)).foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(file.lastPathComponent).font(.title3)
-                PlayerControls(player: player).frame(maxWidth: 560, maxHeight: 54)
-                Spacer()
+            } else if let player, let item = player.currentItem {
+                controls(for: player)
+                    .onReceive(item.publisher(for: \.status).receive(on: RunLoop.main)) { status in
+                        if status == .failed {
+                            error = item.error?.localizedDescription ?? "This media file could not be played."
+                        }
+                    }
+                    .onReceive(player.publisher(for: \.timeControlStatus).receive(on: RunLoop.main)) { state in
+                        if state != .paused { started = true }
+                        playbackChanged(state != .paused)
+                    }
             } else {
-                PlayerControls(player: player)
+                ProgressView("Opening Media…").controlSize(.small)
             }
         }
         .padding(18)
@@ -271,18 +276,40 @@ struct MediaReader: View {
                     error = "The installed macOS media decoders couldn’t play this format."
                     return
                 }
-                if !Task.isCancelled { player.replaceCurrentItem(with: AVPlayerItem(asset: asset)) }
+                if !Task.isCancelled { player = AVPlayer(playerItem: AVPlayerItem(asset: asset)) }
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }
         }
-        .onReceive(player.publisher(for: \.timeControlStatus)) { state in
-            playbackChanged(state != .paused)
-        }
         .onDisappear {
             playbackChanged(false)
-            player.pause()
-            player.replaceCurrentItem(with: nil)
+            player?.pause()
+            player = nil
+            started = false
+        }
+    }
+
+    @ViewBuilder
+    private func controls(for player: AVPlayer) -> some View {
+        if audio {
+            Spacer()
+            Image(systemName: "waveform").font(.system(size: 38)).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(file.lastPathComponent).font(.title3)
+            PlayerControls(player: player).frame(maxWidth: 560, maxHeight: 54)
+            Spacer()
+        } else {
+            PlayerControls(player: player).overlay {
+                if !started {
+                    Button("Play Video", systemImage: "play.fill") { player.play() }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.plain)
+                        .font(.title)
+                        .foregroundStyle(.white)
+                        .frame(width: 60, height: 60)
+                        .background(.black.opacity(0.7), in: Circle())
+                }
+            }
         }
     }
 }

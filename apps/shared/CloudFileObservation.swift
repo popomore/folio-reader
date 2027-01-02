@@ -14,6 +14,12 @@ final class CloudFileObservation: NSObject, NSFilePresenter, @unchecked Sendable
     private let changed: @MainActor @Sendable (URL?) -> Void
     let presentedItemOperationQueue: OperationQueue
 
+    static func generation(of url: URL) -> (any NSObjectProtocol)? {
+        var file = url
+        file.removeAllCachedResourceValues()
+        return try? file.resourceValues(forKeys: [.generationIdentifierKey]).generationIdentifier
+    }
+
     var presentedItemURL: URL? {
         lock.lock()
         defer { lock.unlock() }

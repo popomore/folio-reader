@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import PDFKit
 import WebKit
@@ -6,6 +7,18 @@ import XCTest
 
 @MainActor
 final class RendererTests: XCTestCase {
+    func testVideoPlaybackUsesMovieAudioAndRestoresThePreviousSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        let category = session.category
+        let mode = session.mode
+        let playback = try MediaAudioSession(audio: false)
+        XCTAssertEqual(session.category, .playback)
+        XCTAssertEqual(session.mode, .moviePlayback)
+        playback.end()
+        XCTAssertEqual(session.category, category)
+        XCTAssertEqual(session.mode, mode)
+    }
+
     func testHTMLKeepsAuthorLayoutAndResolvesNestedAssets() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("FolioHTML-\(UUID())")
         try FileManager.default.copyItem(at: TestProject.url, to: root)
