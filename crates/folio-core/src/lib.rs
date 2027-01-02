@@ -3,6 +3,7 @@
 mod document;
 #[cfg(feature = "git")]
 mod history;
+mod mobi;
 mod syntax;
 mod workspace;
 
@@ -25,6 +26,8 @@ pub enum Error {
     TooLarge,
     #[error("The file could not be decoded as UTF-8.")]
     Encoding,
+    #[error("{0}")]
+    Mobi(&'static str),
     #[error("This file type is read-only.")]
     ReadOnly,
     #[error(

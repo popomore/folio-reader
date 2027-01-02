@@ -125,6 +125,7 @@ private struct ReaderContent: View {
     @Environment(CloudLibrary.self) private var cloud: CloudLibrary?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.folioColorPalette) private var colorPalette
     @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 17
     @State private var session: DocumentSession
@@ -146,7 +147,11 @@ private struct ReaderContent: View {
     let follow: (String, String?) -> Void
     let title: String?
     private var sharedItem: CloudItem? { session.sharedItem }
-    private var compactLayout: Bool { sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone }
+    private var compactLayout: Bool {
+        // In phone landscape the toolbar has room for the actions. Give the height back to the preview.
+        if heightClass == .compact && session.opened?.document.kind == .model { return false }
+        return sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone
+    }
     private var hasHeadings: Bool { !(session.opened?.document.preview?.headings ?? []).isEmpty }
     private var showThumbDock: Bool {
         compactLayout && !session.editing && !session.loading && session.opened != nil && session.evictedURL == nil && !speech.active
@@ -210,6 +215,10 @@ private struct ReaderContent: View {
                     ModelReader(file: file)
                 } else if opened.document.kind == .archive, let file = opened.preview {
                     ArchiveReader(file: file.url, depth: archiveDepth)
+                } else if opened.document.kind == .ebook, let file = opened.preview {
+                    EbookReader(file: file.url, depth: archiveDepth,
+                                size: Double(textSize) * preferences.scale, fontStyle: preferences.fontStyle)
+                        .id(file.url)
                 } else if let file = opened.preview {
                     NativeReader(file: file.url, kind: opened.document.kind,
                         initialPosition: session.readingPosition, positionChanged: updatePosition)
@@ -253,11 +262,9 @@ private struct ReaderContent: View {
                 .background(FolioPalette.surface)
                 .overlay(alignment: .top) { Rectangle().fill(FolioPalette.line).frame(height: 1) }
             }
-        }
-        .overlay(alignment: .bottom) {
             if showThumbDock {
                 floatingThumbDock
-                    .padding(.bottom, 14)
+                    .padding(.vertical, 8)
                     .padding(.horizontal, 16)
             }
         }
@@ -343,6 +350,11 @@ private struct ReaderContent: View {
             await session.resumeObservation()
             await session.loadIfNeeded()
             guard !Task.isCancelled else { return }
+            if let file = session.evictedURL, let connection = cloud?.inboxConnection,
+               file.deletingLastPathComponent().standardizedFileURL.path == connection.inbox.standardizedFileURL.path,
+               connection.isCurrent() {
+                session.downloadFromCloud()
+            }
             if session.opened != nil { didOpen() }
             if session.opened != nil, let item = sharedItem {
                 var position = session.readingPosition

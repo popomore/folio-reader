@@ -46,7 +46,7 @@ impl FileKind {
         {
             "md" | "markdown" | "mdown" | "mkd" => Self::Markdown,
             "html" | "htm" | "xhtml" | "xht" => Self::Html,
-            "epub" => Self::Ebook,
+            "epub" | "mobi" => Self::Ebook,
             "rtf" => Self::Rtf,
             "pdf" => Self::Pdf,
             "png" | "jpeg" | "jpg" | "gif" | "webp" | "heic" | "tif" | "tiff" | "bmp" | "avif"
@@ -410,16 +410,20 @@ fn heading_id(title: &str, used: &mut HashSet<String>) -> String {
 /// Produce an HTML fragment without executable markup. A host should also
 /// restrict navigation, resource loads and scripting in its rendering surface.
 pub fn sanitize_html(source: &str) -> String {
-    ammonia::Builder::default()
+    html_sanitizer().clean(source).to_string()
+}
+
+pub(crate) fn html_sanitizer() -> ammonia::Builder<'static> {
+    let mut sanitizer = ammonia::Builder::default();
+    sanitizer
         .add_clean_content_tags(["title"])
         .add_generic_attributes(["id", "class", "title", "lang", "dir"])
         .add_tag_attributes("span", ["aria-hidden"])
         .add_tags(["input", "details", "summary"])
         .add_tag_attributes("input", ["type", "disabled", "checked"])
         .add_tag_attribute_values("input", "type", ["checkbox"])
-        .set_tag_attribute_value("input", "disabled", "")
-        .clean(source)
-        .to_string()
+        .set_tag_attribute_value("input", "disabled", "");
+    sanitizer
 }
 
 fn diagram(language: &str, source: &str) -> Preview {

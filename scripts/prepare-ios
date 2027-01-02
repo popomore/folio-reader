@@ -64,4 +64,7 @@ rm -rf "$resources/Testing"
 if [[ "$PLATFORM_NAME" == iphonesimulator && "${CONFIGURATION:-Debug}" == Debug ]]; then
   mkdir -p "$resources/Testing"
   ditto "apps/ios/TestFixtures/Reading Project" "$resources/Testing/Reading Project"
+  python3 scripts/generate-mobi-fixture.py "$resources/Testing/Reading Project/Book.mobi"
+  python3 scripts/generate-ebook-fixtures.py "$resources/Testing/Ebooks"
+  cp "$resources/Testing/Ebooks/epub3.epub" "$resources/Testing/Reading Project/Book.epub"
 fi

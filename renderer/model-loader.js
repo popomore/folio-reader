@@ -16,6 +16,7 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { unzipSync } from "three/addons/libs/fflate.module.js";
+import { gaussianSplats } from "./gaussian-splats.js";
 
 export const MAX_MODEL_BYTES = 128 * 1024 * 1024;
 const MAX_TRIANGLES = 2_000_000;
@@ -58,8 +59,24 @@ export async function parseModel(buffer, name, base) {
       note = "OBJ geometry and vertex colors. External MTL materials are not shown.";
       break;
     case "ply": {
+      const header = plyHeader(buffer);
+      if (!header.faces) {
+        const splatModel = gaussianSplats(buffer, header);
+        if (splatModel) {
+          const splats = splatModel.geometry.instanceCount;
+          return {
+            object: splatModel,
+            note: "Gaussian splats use base colors without view-dependent shading.",
+            unit,
+            splats,
+            vertices: splats,
+            meshes: 1,
+            triangles: 0,
+          };
+        }
+      }
       const geometry = new PLYLoader().parse(buffer);
-      object = plyHasFaces(buffer)
+      object = header.faces
         ? mesh(geometry)
         : new Points(
             geometry,
@@ -89,15 +106,27 @@ export async function parseModel(buffer, name, base) {
   return { object, note, unit, ...stats };
 }
 
-function plyHasFaces(buffer) {
+function plyHeader(buffer) {
   const bytes = new Uint8Array(buffer);
+  const lines = [];
   let start = 0,
     faces = false;
   for (let end = 0; end < bytes.length; end++) {
     if (bytes[end] !== 10 && bytes[end] !== 13) continue;
     const line = decoder.decode(bytes.subarray(start, end)).trim();
-    if (line === "end_header") return faces;
+    if (line === "end_header") {
+      const offset = end + (bytes[end] === 13 && bytes[end + 1] === 10 ? 2 : 1);
+      return { faces, lines, offset };
+    }
     if (/^element\s+face\s+[1-9]\d*$/.test(line)) faces = true;
+    if (
+      /^(?:ply$|format\s|element\s|property\s)/.test(line) ||
+      line === "comment Created by Adobe NeuralCG" ||
+      line === "comment Z-axis up"
+    ) {
+      if (lines.length >= 4096) throw new Error("This PLY header has too many declarations.");
+      lines.push(line);
+    }
     start = end + 1;
   }
   throw new Error("The PLY header is incomplete.");
