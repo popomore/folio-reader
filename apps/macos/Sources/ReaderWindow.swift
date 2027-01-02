@@ -274,7 +274,16 @@ struct ReaderPane: View {
             .accessibilityLabel(showingOutline ? "Hide Outline" : "Show Outline")
             .help(showingOutline ? "Hide Outline" : "Show Outline")
 
-            if let tab, tab.location.url != nil {
+            if let tab, let file = tab.location.url {
+                Group {
+                    CopyPathButton(url: file).help("Copy File Path")
+                    DownloadFileButton(url: file, model: model)
+                        .disabled(tab.loading || tab.dirty || tab.isRelocating)
+                        .help("Download to Mac…")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(WorkspaceButton())
+                .frame(width: 26, height: 26)
                 Menu {
                     ShareFileActions(location: tab.location, model: model, readOnly: tab.cloudReadOnly)
                 } label: {
@@ -642,6 +651,7 @@ private struct DocumentStatus: View {
                     }
                     if let file = tab.location.url {
                         CopyPathButton(url: file)
+                        DownloadFileButton(url: file, model: model).disabled(tab.dirty || tab.isRelocating)
                         OpenWithMenu(file: file, model: model)
                         Divider()
                     }
