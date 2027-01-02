@@ -235,9 +235,8 @@ for (const [locale, format, file, path, alternatePath, language] of formatPages)
     assert.equal(tags(html, "h1").length, 1);
     assert.equal(tags(html, "main").length, 1);
     assert.equal(tags(html, "details").length, copy.faq.length);
-    assert.ok(
-      anchors.some((item) => item.href === (product.release?.download ?? product.repository)),
-    );
+    const primary = anchors.find((item) => item.class?.split(/\s+/).includes("button"));
+    assert.equal(primary?.href, product.release?.download ?? product.repository);
     assert.ok(anchors.some((item) => item.href === alternatePath));
     const home = await read(locale === "en" ? "index.html" : "zh/index.html");
     assert.ok(tags(home, "a").some((link) => link.href === path));
