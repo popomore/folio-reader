@@ -131,6 +131,7 @@ struct ModelPreviewCheck {
                 }
             }
             log("Verified \(fixture.name): \(session.state)")
+            await session.disposeAndWait(view)
         }
         let still = try await ModelSnapshot.render(root.appendingPathComponent("assembly.3mf"), resources: quicklook)
         try require(hasModelPixels(still), "Finder's snapshot must contain visible geometry.")
@@ -188,6 +189,7 @@ struct ModelPreviewCheck {
         var rejected = false
         do { _ = try await ModelSnapshot.capture(view, timeout: .seconds(5)) } catch { rejected = true }
         try require(rejected, "Native capture must reject an incomplete RGBA buffer.")
+        await session.disposeAndWait(view)
     }
 
     @MainActor
@@ -240,6 +242,7 @@ struct ModelPreviewCheck {
         try await Task.sleep(for: .milliseconds(50))
         let state = try await view.callAsyncJavaScript("return window.folioModelState.state", contentWorld: .page)
         try require(state as? String == "error", "A late first frame must not overwrite a renderer failure: \(state ?? "nil")")
+        await session.disposeAndWait(view)
     }
 
     @MainActor
@@ -273,6 +276,7 @@ struct ModelPreviewCheck {
         try require(session.state == "ready", session.failure ?? "The appearance fixture timed out.")
         let actual = try await view.callAsyncJavaScript("return document.documentElement.dataset.colorScheme + '|' + getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()", contentWorld: .page)
         try require(actual as? String == "dark|#123456", "The latest appearance was lost during model loading: \(actual ?? "nil")")
+        await session.disposeAndWait(view)
     }
 
     @MainActor
@@ -296,6 +300,7 @@ struct ModelPreviewCheck {
         try require(javascriptFailed, "The oversized fixture did not finish reporting its error.")
         try await Task.sleep(for: .milliseconds(50))
         try require(session.failure?.contains("128 MiB") == true, "The specific resource error was overwritten: \(session.failure ?? "nil")")
+        await session.disposeAndWait(view)
     }
 
     @MainActor

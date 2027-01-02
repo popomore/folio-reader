@@ -234,6 +234,8 @@ window.folioModelDispose = () => {
   });
   for (const value of [...textures, ...materials, ...geometries]) value.dispose();
   renderer?.dispose();
+  renderer?.forceContextLoss();
+  renderer = undefined;
 };
 
 document.querySelector("#reset").addEventListener("click", reset);
