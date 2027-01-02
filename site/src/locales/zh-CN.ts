@@ -80,6 +80,7 @@ export const messages = {
     guide: "使用指南",
     command: "安装命令行工具",
     agent: "配置智能体技能",
+    report: "阅读 Markdown 报告",
     ios: "构建 iOS 版",
     requirements: "macOS 14 及以上 · Apple Silicon",
     image: "查看完整截图",
@@ -121,34 +122,46 @@ export const messages = {
         { title: "大纲与分栏", body: "按标题跳转长文，也能把两个项目文件并排打开。" },
         { title: "原地编辑", body: "切换到源码或源码与实时预览，做完小修改后直接保存回原文件。" },
         {
-          title: "快速查看与命令行",
-          body: "从 Finder、终端、Raycast 或智能体预览 Markdown，不必再启动另一套编辑流程。",
+          title: "在 Mac 上按空格键预览 Markdown",
+          body: "在 Finder 选中 .md 文件，按空格键就能快速查看标题、表格和代码。要看本地配图，用 Folio 打开文件。",
         },
       ],
-      workflowTitle: "打开 Markdown 文件",
+      workflowTitle: "阅读智能体生成的报告",
       workflow: [
         {
-          title: "打开项目",
-          body: "按 ⌘O 选择 Markdown 文件或文件夹。Folio 原地读取，不需要导入。",
+          title: "把报告和配图放在一起",
+          body: "让智能体把报告存为 reports/Result.md，图表存为 reports/chart.png。在报告中用 ![图表](chart.png) 插入图片。",
         },
-        { title: "选择视图", body: "点击文件类型，在阅读、源码、源码与实时预览之间切换。" },
         {
-          title: "随处预览",
-          body: "运行 folio preview Report.md 打开浮窗；也可在 Finder 选中文件后按空格键。",
+          title: "在对话旁预览报告",
+          body: "安装随应用提供的 folio 命令。在包含 reports 的目录中运行 folio preview reports/Result.md，检查浮窗里能否看到图表。",
+        },
+        {
+          title: "分栏对照两个版本",
+          body: "在浮窗中选择「Open in Folio」。打开分栏，在另一侧选择上一版报告，再用大纲定位两份文件中的同一节。",
         },
       ],
       detailsTitle: "Markdown 支持范围",
       details: [
         { term: "文件扩展名", description: ".md、.markdown、.mdown、.mkd" },
         { term: "编辑", description: "Mac 版可以编辑并保存 UTF-8 Markdown。" },
-        { term: "本地内容", description: "相对链接和图片从已打开的项目文件夹解析。" },
+        {
+          term: "本地内容",
+          description: "相对链接和图片路径都以 Markdown 文件所在的文件夹为起点。",
+        },
         {
           term: "Finder 预览",
-          description: "在「系统设置 → 通用 → 登录项与扩展 → 快速查看」中启用 Folio。",
+          description:
+            "先打开一次 Folio，再到「系统设置 → 通用 → 登录项与扩展 → 快速查看」启用 Folio。请选择不超过 2 MiB 的 UTF-8 文件。",
         },
       ],
       faqTitle: "Markdown 常见问题",
       faq: [
+        {
+          question: "为什么按空格键预览 Markdown 时看不到图表？",
+          answer:
+            "Finder 的快速查看会跳过 Markdown 中的图片。把 chart.png 和报告放在同一文件夹，在报告中写入 ![图表](chart.png)，再用 Folio 打开报告。网页上的图片需要先保存到本地，再改成相对路径。",
+        },
         {
           question: "Folio 能替代代码编辑器吗？",
           answer:
@@ -159,9 +172,9 @@ export const messages = {
           answer: "可以。打开分栏后，在两边分别选择文件；左右两侧的标签页彼此独立。",
         },
         {
-          question: "智能体能用 Folio 打开报告吗？",
+          question: "不用命令行怎么打开报告？",
           answer:
-            "可以。安装随应用提供的 folio 命令或智能体技能，即可把保存好的 Markdown 报告打开为浮窗或工作区。",
+            "在 Folio 中按 ⌘O，选择报告或它所在的文件夹。要检查图片路径，点击文件类型，切换到源码或源码与实时预览。",
         },
       ],
       relatedLabel: "也支持",
@@ -221,6 +234,15 @@ export const messages = {
         {
           question: "Folio 会上传 PDF 吗？",
           answer: "不会。Folio 原地打开本地文件，只有当你主动选择分享操作时才会发送文件。",
+        },
+        {
+          question: "怎么发一个能在线阅读 PDF 的链接？",
+          answer:
+            "先在 Folio 里分栏对照两个版本。确认定稿可以在线分享后，再登录 CanvasMesh，上传定稿并设置链接有效期。未设密码的公开链接允许任何拿到链接的人阅读文件。",
+          link: {
+            href: "https://canvasmesh.app/docs/guides/sharing",
+            label: "用 CanvasMesh 创建限时 PDF 分享链接（英文）",
+          },
         },
       ],
       relatedLabel: "也支持",

@@ -122,8 +122,15 @@ for (const [locale, file, path, language] of pages) {
       if (reference.startsWith("#"))
         assert.ok(ids.includes(reference.slice(1)), `Missing anchor: ${reference}`);
       if (!reference.startsWith("/")) continue;
-      const resource = staticResource(reference);
+      const [page, anchor] = reference.split("#");
+      const resource = staticResource(page);
       assert.ok((await stat(resolve("dist", resource))).isFile(), `Missing resource: ${reference}`);
+      if (anchor) {
+        assert.ok(
+          (await read(resource)).includes(`id="${anchor}"`),
+          `Missing anchor: ${reference}`,
+        );
+      }
     }
     for (const image of tags(html, "img")) {
       assert.ok("alt" in image);
@@ -228,10 +235,33 @@ for (const [locale, format, file, path, alternatePath, language] of formatPages)
     assert.equal(tags(html, "h1").length, 1);
     assert.equal(tags(html, "main").length, 1);
     assert.equal(tags(html, "details").length, copy.faq.length);
-    assert.ok(anchors.some((item) => item.href === product.release?.download));
+    const primary = anchors.find((item) => item.class?.split(/\s+/).includes("button"));
+    assert.equal(primary?.href, product.release?.download ?? product.repository);
     assert.ok(anchors.some((item) => item.href === alternatePath));
     const home = await read(locale === "en" ? "index.html" : "zh/index.html");
     assert.ok(tags(home, "a").some((link) => link.href === path));
+    const shareGuide = "https://canvasmesh.app/docs/guides/sharing";
+    assert.equal(
+      anchors.filter((link) => link.href === shareGuide).length,
+      format === "pdf" ? 1 : 0,
+    );
+    if (format === "pdf") {
+      const entry = html
+        .match(/<details\b[^>]*>[\s\S]*?<\/details>/g)
+        ?.find((s) => s.includes(shareGuide));
+      assert.ok(entry);
+      assert.match(entry, locale === "en" ? /unprotected public link/ : /未设密码的公开链接/);
+    }
+    if (format === "markdown") {
+      assert.ok(home.includes(`href="${path}#workflow-title"`));
+      assert.ok(html.includes("folio preview reports/Result.md"));
+      assert.ok(html.includes("](chart.png)"));
+      assert.ok(html.includes("Open in Folio"));
+      assert.match(
+        html,
+        locale === "en" ? /folder containing the Markdown file/ : /Markdown 文件所在的文件夹/,
+      );
+    }
     for (const [otherLocale, , , otherPath] of formatPages) {
       if (otherLocale === locale && otherPath !== path) {
         assert.ok(

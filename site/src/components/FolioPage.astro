@@ -79,6 +79,7 @@ const views = [
         <pre><code>folio preview Result.md</code></pre>
         <p>{copy.previewHint}</p>
         <div class="actions">
+          <a class="text-link" href={zh ? '/zh/markdown#workflow-title' : '/markdown#workflow-title'}>{messages[locale].actions.report}</a>
           <a class="text-link" href={`${product.repository}#command-line`}>{a.command}<Icon name="external" size={14} /></a>
           <a class="text-link" href={`${product.repository}#agent-skill`}>{a.agent}<Icon name="external" size={14} /></a>
         </div>

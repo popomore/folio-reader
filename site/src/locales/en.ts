@@ -88,6 +88,7 @@ export const messages = {
     guide: "Setup guide",
     command: "Install the command",
     agent: "Set up the agent skill",
+    report: "Read a Markdown report",
     ios: "Build for iOS",
     requirements: "macOS 14+ · Apple Silicon",
     image: "View full screenshot",
@@ -135,23 +136,23 @@ export const messages = {
           body: "Switch to source or source with live preview, make a small change, and save it back to the same local file.",
         },
         {
-          title: "Quick Look and CLI",
-          body: "Preview Markdown from Finder, the terminal, Raycast or an agent without opening a second editor workflow.",
+          title: "Preview Markdown in Finder",
+          body: "Select a .md file and press Space to read headings, tables and code in Quick Look. Open the file in Folio to see local images.",
         },
       ],
-      workflowTitle: "Open a Markdown file",
+      workflowTitle: "Read a report from your agent",
       workflow: [
         {
-          title: "Open the project",
-          body: "Press ⌘O and choose a Markdown file or folder. Folio reads it in place; no import is required.",
+          title: "Keep the report and its images together",
+          body: "Ask your agent to save reports/Result.md and put the chart in reports/chart.png. In the report, use ![Chart](chart.png) to display the image.",
         },
         {
-          title: "Choose the view",
-          body: "Use the file-type control to switch between reading, source, and source with live preview.",
+          title: "Preview the report beside your chat",
+          body: "Install the bundled folio command. From the folder containing reports, run folio preview reports/Result.md. Check that the chart appears below its heading.",
         },
         {
-          title: "Preview from anywhere",
-          body: "Run folio preview Report.md for a floating window, or select the file in Finder and press Space.",
+          title: "Compare two versions",
+          body: "Choose Open in Folio in the preview. Open a split pane and select the previous report in the other pane. Use the outline to find the same section in both files.",
         },
       ],
       detailsTitle: "Markdown support",
@@ -160,16 +161,22 @@ export const messages = {
         { term: "Editing", description: "UTF-8 Markdown can be edited and saved on Mac." },
         {
           term: "Local content",
-          description: "Relative links and images resolve from the opened project folder.",
+          description:
+            "Relative links and images resolve from the folder containing the Markdown file.",
         },
         {
           term: "Finder preview",
           description:
-            "Enable Folio under System Settings → General → Login Items & Extensions → Quick Look.",
+            "Open Folio once, then enable it in System Settings → General → Login Items & Extensions → Quick Look. Choose a UTF-8 file up to 2 MiB.",
         },
       ],
       faqTitle: "Markdown questions",
       faq: [
+        {
+          question: "Why is my chart missing in Quick Look?",
+          answer:
+            "Finder’s Quick Look preview skips images in Markdown. Save chart.png beside the report, use ![Chart](chart.png) and open the report in Folio. For a web image, save a local copy and update the path.",
+        },
         {
           question: "Does Folio replace my code editor?",
           answer:
@@ -181,9 +188,9 @@ export const messages = {
             "Yes. Open a split pane, then choose a file in each pane. Tabs remain independent on both sides.",
         },
         {
-          question: "Can an AI agent open its report in Folio?",
+          question: "How do I open a report without the command line?",
           answer:
-            "Yes. Install the bundled folio command or agent skill, then open a saved Markdown report in a floating preview or the workspace.",
+            "Press ⌘O in Folio and choose the file or its folder. To check the image path, use the file-type control to switch to source or source with live preview.",
         },
       ],
       relatedLabel: "Also supported",
@@ -259,6 +266,15 @@ export const messages = {
           question: "Does Folio upload my PDF?",
           answer:
             "No. Folio opens the local file in place. Sharing occurs only when you choose a share action.",
+        },
+        {
+          question: "How can I send someone a link to a PDF?",
+          answer:
+            "Compare the drafts side by side in Folio. If the final PDF can be shared online, sign in to CanvasMesh separately, upload that copy and set an expiry date. Anyone with an unprotected public link can read it.",
+          link: {
+            href: "https://canvasmesh.app/docs/guides/sharing",
+            label: "Create an expiring PDF link in CanvasMesh",
+          },
         },
       ],
       relatedLabel: "Also supported",
