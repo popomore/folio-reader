@@ -122,8 +122,8 @@ export const messages = {
         { title: "大纲与分栏", body: "按标题跳转长文，也能把两个项目文件并排打开。" },
         { title: "原地编辑", body: "切换到源码或源码与实时预览，做完小修改后直接保存回原文件。" },
         {
-          title: "快速查看与命令行",
-          body: "从 Finder、终端、Raycast 或智能体预览 Markdown，不必再启动另一套编辑流程。",
+          title: "在 Mac 上按空格键预览 Markdown",
+          body: "在 Finder 选中 .md 文件，按空格键就能快速查看标题、表格和代码。要看本地配图，用 Folio 打开文件。",
         },
       ],
       workflowTitle: "阅读智能体生成的报告",
@@ -151,11 +151,17 @@ export const messages = {
         },
         {
           term: "Finder 预览",
-          description: "在「系统设置 → 通用 → 登录项与扩展 → 快速查看」中启用 Folio。",
+          description:
+            "先打开一次 Folio，再到「系统设置 → 通用 → 登录项与扩展 → 快速查看」启用 Folio。请选择不超过 2 MiB 的 UTF-8 文件。",
         },
       ],
       faqTitle: "Markdown 常见问题",
       faq: [
+        {
+          question: "为什么按空格键预览 Markdown 时看不到图表？",
+          answer:
+            "Finder 的快速查看会跳过 Markdown 中的图片。把 chart.png 和报告放在同一文件夹，在报告中写入 ![图表](chart.png)，再用 Folio 打开报告。网页上的图片需要先保存到本地，再改成相对路径。",
+        },
         {
           question: "Folio 能替代代码编辑器吗？",
           answer:
