@@ -15,6 +15,7 @@ interface Props {
 const { locale, format } = Astro.props;
 const product = config;
 const copy = messages[locale].formatGuides[format];
+const faq: FormatGuideCopy['faq'] = copy.faq;
 const a = productActions(product, locale);
 const accessibility = messages[locale].accessibility;
 const zh = locale === 'zh';
@@ -103,8 +104,11 @@ const relatedPath = `${zh ? '/zh' : ''}/${related}`;
         <h2 id="guide-faq-title">{copy.faqTitle}</h2>
       </div>
       <div class="fo-questions">
-        {copy.faq.map(({ question, answer }) => (
-          <details><summary>{question}<span class="faq-indicator" aria-hidden="true">+</span></summary><p>{answer}</p></details>
+        {faq.map(({ question, answer, link }) => (
+          <details>
+            <summary>{question}<span class="faq-indicator" aria-hidden="true">+</span></summary>
+            <p>{answer}{link && <><br /><a href={link.href}>{link.label}</a></>}</p>
+          </details>
         ))}
       </div>
     </section>

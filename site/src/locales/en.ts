@@ -267,6 +267,15 @@ export const messages = {
           answer:
             "No. Folio opens the local file in place. Sharing occurs only when you choose a share action.",
         },
+        {
+          question: "How can I send someone a link to a PDF?",
+          answer:
+            "Compare the drafts side by side in Folio. If the final PDF can be shared online, sign in to CanvasMesh separately, upload that copy and set an expiry date. Anyone with an unprotected public link can read it.",
+          link: {
+            href: "https://canvasmesh.app/docs/guides/sharing",
+            label: "Create an expiring PDF link in CanvasMesh",
+          },
+        },
       ],
       relatedLabel: "Also supported",
       relatedTitle: "Read and edit Markdown in Folio",

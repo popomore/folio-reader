@@ -15,7 +15,7 @@ export type FormatGuideCopy = (
   detailsTitle: string;
   details: { term: string; description: string }[];
   faqTitle: string;
-  faq: { question: string; answer: string }[];
+  faq: { question: string; answer: string; link?: { href: string; label: string } }[];
   relatedLabel: string;
   relatedTitle: string;
 };

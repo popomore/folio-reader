@@ -235,6 +235,15 @@ export const messages = {
           question: "Folio 会上传 PDF 吗？",
           answer: "不会。Folio 原地打开本地文件，只有当你主动选择分享操作时才会发送文件。",
         },
+        {
+          question: "怎么发一个能在线阅读 PDF 的链接？",
+          answer:
+            "先在 Folio 里分栏对照两个版本。确认定稿可以在线分享后，再登录 CanvasMesh，上传定稿并设置链接有效期。未设密码的公开链接允许任何拿到链接的人阅读文件。",
+          link: {
+            href: "https://canvasmesh.app/docs/guides/sharing",
+            label: "用 CanvasMesh 创建限时 PDF 分享链接（英文）",
+          },
+        },
       ],
       relatedLabel: "也支持",
       relatedTitle: "用 Folio 阅读和编辑 Markdown",

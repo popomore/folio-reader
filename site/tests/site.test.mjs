@@ -240,6 +240,18 @@ for (const [locale, format, file, path, alternatePath, language] of formatPages)
     assert.ok(anchors.some((item) => item.href === alternatePath));
     const home = await read(locale === "en" ? "index.html" : "zh/index.html");
     assert.ok(tags(home, "a").some((link) => link.href === path));
+    const shareGuide = "https://canvasmesh.app/docs/guides/sharing";
+    assert.equal(
+      anchors.filter((link) => link.href === shareGuide).length,
+      format === "pdf" ? 1 : 0,
+    );
+    if (format === "pdf") {
+      const entry = html
+        .match(/<details\b[^>]*>[\s\S]*?<\/details>/g)
+        ?.find((s) => s.includes(shareGuide));
+      assert.ok(entry);
+      assert.match(entry, locale === "en" ? /unprotected public link/ : /未设密码的公开链接/);
+    }
     if (format === "markdown") {
       assert.ok(home.includes(`href="${path}#workflow-title"`));
       assert.ok(html.includes("folio preview reports/Result.md"));
