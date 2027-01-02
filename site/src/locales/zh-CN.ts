@@ -32,7 +32,8 @@ export const messages = {
         href: "/zh/markdown",
       },
       { icon: "document", name: "PDF", formats: ".pdf", href: "/zh/pdf" },
-      { icon: "document", name: "其他文档", formats: "静态 HTML、RTF" },
+      { icon: "document", name: "静态 HTML", formats: ".html、.htm", href: "/zh/html" },
+      { icon: "document", name: "富文本", formats: "RTF" },
       { icon: "code", name: "代码与文本", formats: "UTF-8 文本与源码文件" },
       { icon: "table", name: "表格", formats: "CSV、TSV", href: "/zh/csv" },
       { icon: "diagram", name: "图表", formats: "Mermaid、Vega-Lite" },
@@ -282,6 +283,76 @@ export const messages = {
       ],
       relatedLabel: "也支持",
       relatedTitle: "用 Folio 阅读和编辑 Markdown",
+    },
+    html: {
+      slug: "html",
+      title: "Mac 本地 HTML 查看器｜Folio",
+      description:
+        "在 Mac 上用 Folio 打开本地 HTML 报告，分栏对照笔记。了解哪些内容可以直接阅读，以及如何处理导出报告里空白的图表。",
+      eyebrow: "Mac 本地 HTML 查看器",
+      headline: "打开本地报告",
+      intro:
+        "把 report.html 和笔记放在左右两栏。Mac 预览版会显示报告里的标题、正文和表格，方便你边看数据边写记录。",
+      benefitsTitle: "报告里能看到什么？",
+      benefits: [
+        {
+          title: "导出的表格",
+          body: "如果网页源码里已经写入每周的统计表，打开文件就能逐行查看数据。",
+        },
+        {
+          title: "空白的图表",
+          body: "有些报告在打开时才用 JavaScript 绘制图表。Folio 会从预览中移除脚本，图表区域可能留白。",
+        },
+        {
+          title: "保留图表",
+          body: "导出时选择包含文字或表格的静态版本。需要保留图表的原貌时，可以在浏览器中把显示完整的页面另存为 PDF。",
+        },
+        {
+          title: "分栏做笔记",
+          body: "在另一栏打开 Markdown 文件，把核对过的数字和想法记下来。原始报告会保留在原处。",
+        },
+      ],
+      workflowTitle: "打开 HTML 文件",
+      workflow: [
+        {
+          title: "选择文件",
+          body: "按 ⌘O 选择 report.html，也可以把报告所在的文件夹添加到侧栏，再单击文件。",
+        },
+        {
+          title: "检查导出内容",
+          body: "先找到报告标题和要核对的数据行。如果页面几乎空白，用浏览器打开原文件，检查内容是否由脚本生成。",
+        },
+        {
+          title: "对照笔记",
+          body: "按住 Option 键单击侧栏里的笔记，在另一栏打开。写完后按 ⌘S 保存 Markdown 文件。",
+        },
+      ],
+      detailsTitle: "Mac 预览版支持范围",
+      details: [
+        { term: "扩展名", description: ".html 和 .htm" },
+        { term: "编码", description: "请用 UTF-8 编码保存 HTML 文件。" },
+        { term: "文件大小", description: "工作区支持不超过 8 MiB 的 HTML 文件。" },
+        { term: "编辑", description: "本页提供下载的 Mac 预览版以只读方式打开 HTML。" },
+      ],
+      faqTitle: "HTML 常见问题",
+      faq: [
+        {
+          question: "能从终端打开报告吗？",
+          answer:
+            "安装随应用提供的命令后，在报告所在文件夹运行 folio preview report.html，即可在浮窗中预览。",
+        },
+        {
+          question: "为什么页面和浏览器里看到的不同？",
+          answer:
+            "Folio 会简化页面。依赖脚本或远程资源的布局可能发生变化。需要检查原始排版时，请在浏览器中打开文件。",
+        },
+        {
+          question: "怎样修改 HTML 源码？",
+          answer: "用文本编辑器修改源码，按 UTF-8 编码保存，再用此预览版重新打开文件查看结果。",
+        },
+      ],
+      relatedLabel: "保留原始排版",
+      relatedTitle: "用 Folio 阅读导出的 PDF",
     },
   },
 };
