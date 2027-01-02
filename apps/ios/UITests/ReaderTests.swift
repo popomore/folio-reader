@@ -78,6 +78,74 @@ final class ReaderTests: XCTestCase {
         XCTAssertTrue(app.buttons["reset-appearance"].exists)
     }
 
+    func testCreateSubfolderAndMoveFileAndFolder() {
+        sample()
+        app.buttons["New Folder"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Archive")
+        app.alerts.buttons["Create"].tap()
+        XCTAssertTrue(file("Archive").waitForExistence(timeout: 10))
+        for path in ["Book.epub", "Notes"] {
+            reveal(file(path))
+            file(path).press(forDuration: 1)
+            app.buttons["Move…"].firstMatch.tap()
+            let root = app.buttons["move-root:Reading Project"]
+            XCTAssertTrue(root.waitForExistence(timeout: 5))
+            root.tap()
+            let folder = app.buttons["move-folder:Archive"]
+            XCTAssertTrue(folder.waitForExistence(timeout: 5))
+            folder.tap()
+            let move = app.buttons["Move Here"]
+            XCTAssertTrue(move.waitForExistence(timeout: 5))
+            move.tap()
+            XCTAssertTrue(move.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(file(path).waitForNonExistence(timeout: 5))
+        }
+        tapFile("Archive")
+        XCTAssertTrue(file("Archive/Book.epub").waitForExistence(timeout: 5))
+        tapFile("Archive/Notes")
+        tapFile("Archive/Notes/Field Notes.md")
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+    }
+
+    func testMOBIReadableWithoutEditing() {
+        sample()
+        tapFile("Book.mobi")
+        XCTAssertTrue(app.webViews.staticTexts["Harbor Lights"].waitForExistence(timeout: documentTimeout))
+        XCTAssertTrue(app.webViews.staticTexts["灯塔亮了，海面铺满星光。"].exists)
+        app.checkEditingAvailable(false)
+        screenshot("MOBI reading")
+    }
+
+    func testEPUBNavigationAndChapterLinks() {
+        sample()
+        tapFile("Book.epub")
+        let first = app.webViews.staticTexts["First chapter"]
+        let second = app.webViews.staticTexts["第二章"]
+        XCTAssertTrue(first.waitForExistence(timeout: documentTimeout))
+        app.checkEditingAvailable(false)
+        screenshot("EPUB first chapter")
+        let previous = app.buttons["ebook-previous"]
+        let next = app.buttons["ebook-next"]
+        XCTAssertFalse(previous.isEnabled)
+        XCTAssertTrue(next.isHittable)
+        app.webViews.links["Continue reading"].tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 15))
+        XCTAssertFalse(next.isEnabled)
+        previous.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        next.tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 15))
+        app.buttons["ebook-contents"].tap()
+        let chapter = app.buttons["First chapter"]
+        XCTAssertTrue(chapter.waitForExistence(timeout: 5))
+        screenshot("EPUB contents")
+        chapter.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+    }
+
     func testReadAloudMenu() {
         sample()
         tapFile("Welcome.md")
@@ -228,14 +296,31 @@ final class ReaderTests: XCTestCase {
         screenshot("Image reader")
     }
 
+    func testLibrarySearchOpensNestedTextMatch() {
+        app.launch()
+        selectFolders()
+        let project = app.buttons["folder-Reading Project"]
+        XCTAssertTrue(project.waitForExistence(timeout: 10))
+        let search = app.searchFields.firstMatch
+        if !search.exists { project.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("lighthouse")
+        let match = app.buttons["search:Notes/Field Notes.md"]
+        XCTAssertTrue(match.waitForExistence(timeout: 10))
+        XCTAssertFalse(project.exists)
+        match.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Along the shore"].waitForExistence(timeout: documentTimeout))
+    }
+
     func testFolderSearchAndSystemPickerCancellation() {
         sample()
         let search = app.searchFields.firstMatch
         if !search.exists { app.swipeDown() }
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
-        search.typeText("Welcome")
-        XCTAssertTrue(file("Welcome.md").waitForExistence(timeout: 5))
+        search.typeText("field notes")
+        XCTAssertTrue(file("Notes/Field Notes.md").waitForExistence(timeout: 5))
         XCTAssertFalse(file("Reference.pdf").exists)
         app.terminate()
         app.launch()

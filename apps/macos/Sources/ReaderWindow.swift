@@ -274,7 +274,16 @@ struct ReaderPane: View {
             .accessibilityLabel(showingOutline ? "Hide Outline" : "Show Outline")
             .help(showingOutline ? "Hide Outline" : "Show Outline")
 
-            if let tab, tab.location.url != nil {
+            if let tab, let file = tab.location.url {
+                Group {
+                    CopyPathButton(url: file).help("Copy File Path")
+                    DownloadFileButton(url: file, model: model)
+                        .disabled(tab.loading || tab.dirty || tab.isRelocating)
+                        .help("Download to Mac…")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(WorkspaceButton())
+                .frame(width: 26, height: 26)
                 Menu {
                     ShareFileActions(location: tab.location, model: model, readOnly: tab.cloudReadOnly)
                 } label: {
@@ -328,7 +337,7 @@ private struct TabButton: View {
                     FileIcon(name: tab.title, kind: tab.document?.kind)
                     Text(tab.title)
                         .font(.system(size: 14, weight: weight))
-                        .foregroundStyle(selected ? Color.primary : WorkspaceStyle.secondaryText)
+                        .foregroundStyle(selected ? FolioPalette.ink : WorkspaceStyle.secondaryText)
                         .lineLimit(1).truncationMode(.middle)
                 }
                 .frame(minWidth: 124, alignment: .leading)
@@ -394,10 +403,11 @@ struct TabDocument: View {
     let appearance: Appearance
     let setMediaActivity: (UUID, Bool) -> Void
     let follow: (URL) -> Void
+    var themes: ThemeLibrary = .shared
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var findFocus: Bool
 
-    private var theme: FolioTheme { ThemeStore.shared[colorScheme == .dark ? .dark : .light] }
+    private var theme: FolioTheme { themes.resolved(colorScheme == .dark ? .dark : .light) }
 
     var body: some View {
         Group {
@@ -579,6 +589,8 @@ struct StatusBar: View {
 
     private var readingControls: some View {
         Menu {
+            ThemePickers(model: model)
+            Divider()
             Picker("Reading Style", selection: $model.appearance.fontStyle) {
                 ForEach(ReaderFontStyle.allCases) { style in
                     Text(style.title).tag(style)
@@ -642,6 +654,7 @@ private struct DocumentStatus: View {
                     }
                     if let file = tab.location.url {
                         CopyPathButton(url: file)
+                        DownloadFileButton(url: file, model: model).disabled(tab.dirty || tab.isRelocating)
                         OpenWithMenu(file: file, model: model)
                         Divider()
                     }
@@ -691,6 +704,7 @@ private struct ArticleSpeechControls: View {
                 .accessibilityLabel("Read Aloud")
                 .help("Read Aloud with NeuTTS Mini 1")
                 .disabled(speech.page == nil)
+                .workspaceControls(on: "inset")
             }
         }
         .modifier(ReadAloudPrompts(speech: speech))

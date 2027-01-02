@@ -14,11 +14,14 @@ struct ThemeColor: Decodable, Equatable, Sendable {
     init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
         let hex = try value.decode(String.self)
+        try self.init(hex, field: decoder.codingPath.map(\.stringValue).joined(separator: "."))
+    }
+
+    init(_ hex: String, field: String = "Color") throws {
         let digits = hex.utf8.dropFirst()
         guard hex.utf8.first == 35, [6, 8].contains(digits.count),
               digits.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
               let parsed = UInt32(hex.dropFirst(), radix: 16) else {
-            let field = decoder.codingPath.map(\.stringValue).joined(separator: ".")
             throw CoreError(message: "\(field) must use #RRGGBB or #RRGGBBAA.")
         }
         self.hex = hex.lowercased()
@@ -31,6 +34,8 @@ struct FolioTheme: Equatable, Sendable {
     struct Typography: Equatable, Sendable {
         var prose: String = ""
         var code: String = ""
+        var block: String?
+        var editor: String?
 
         var proseFont: String? {
             let trimmed = prose.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -44,7 +49,7 @@ struct FolioTheme: Equatable, Sendable {
     }
 
     private static let syntaxKeys = Set(["comment", "keyword", "string", "constant", "type", "function", "tag", "added", "removed"])
-    private static let keys: [String: Set<String>] = [
+    static let keys: [String: Set<String>] = [
         "workspace": ["surface", "line", "selection", "hover", "focus", "secondary-text"],
         "editor": ["background", "foreground", "line-number", "active-line-number", "active-line", "cursor", "selection"],
         "editor-syntax": syntaxKeys,
@@ -68,6 +73,7 @@ struct FolioTheme: Equatable, Sendable {
         var variables: [String: String] = [:]
         for (key, color) in self["reader"] { variables["--" + key] = color.hex }
         for (key, color) in self["reader-syntax"] { variables["--syntax-" + key] = color.hex }
+        for (key, color) in self["block"] { variables["--block-" + key] = color.hex }
         return variables
     }
 
@@ -105,7 +111,7 @@ struct FolioTheme: Equatable, Sendable {
         }
     }
 
-    static func read(_ url: URL, over fallback: FolioTheme? = nil) throws -> FolioTheme {
+    static func fileData(_ url: URL) throws -> Data {
         guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw CoreError(message: "Choose a regular JSON file.")
         }
@@ -114,6 +120,14 @@ struct FolioTheme: Equatable, Sendable {
         defer { try? file.close() }
         let data = try file.read(upToCount: limit + 1) ?? Data()
         guard data.count <= limit else { throw CoreError(message: "Theme files may be up to 64 KiB.") }
+        return data
+    }
+
+    static func read(_ url: URL, over fallback: FolioTheme? = nil) throws -> FolioTheme {
+        try decode(fileData(url), over: fallback)
+    }
+
+    static func decode(_ data: Data, over fallback: FolioTheme? = nil) throws -> FolioTheme {
         let decoded = try JSONDecoder().decode(RawTheme.self, from: data)
         var palettes = fallback?.palettes ?? [:]
         for (group, colors) in decoded.palettes {

@@ -15,7 +15,7 @@ Folio is an open-source reader for local project files. Browse saved folders, re
 - **Copy paths and share files on Mac.** Press Option-Command-C or choose **File → Copy File Path** for the absolute path on this Mac. Right-click a file to copy its path without opening it. Use **Share File…** for the macOS share sheet or **Read on Other Devices** for your own iCloud devices.
 - **Browse on Mac.** Choose a source or folder on the left, browse its files in the middle and read on the right. Search **Recent** by name or source. Narrow windows show a back button for switching sources.
 - **Keep related files together.** Save multiple folders, open tabs and split panes, jump to Markdown headings, and inspect Git history and diffs.
-- **Customize reading.** Use **Aa** in the Mac status bar to adjust text size and reading style. Choose a light or dark appearance and edit the JSON palettes in **Settings → Appearance → Themes**.
+- **Customize reading.** Use **Aa** in the Mac status bar to adjust text size, choose a reading style and mix reader and code themes. Preview your own colors and fonts in **Customize Themes…**.
 - **Listen to articles.** [Read Aloud](#read-aloud) speaks Markdown, plain text and static HTML on your device using NeuTTS Mini 1.
 - **Edit in place.** On Mac, click the file type in the status bar to switch between reading, source, and source with live preview. Use Command-E to toggle editing and Command-S to save.
 - **Continue on another device.** In an [iCloud-enabled build](docs/icloud-setup.md), choose **Read on Other Devices** and open **Shared** on the receiving device. Filter by **Sent** or **Received**, resume reading, or choose **Copy to Local Folder** for an independent copy.
@@ -29,11 +29,27 @@ Open Folio once to register its Finder extension. Manage it under **System Setti
 
 ## Themes
 
-In **Settings → Appearance → Themes**, choose **Open Theme Folder** to find
-[folio-light.json](apps/macos/Themes/folio-light.json) and
-[folio-dark.json](apps/macos/Themes/folio-dark.json). Edit either file and choose
-**Reload Themes**. Omitted colors inherit the defaults. Finder Quick Look uses
-the bundled colors.
+On Mac, open **Aa** or **Settings → Appearance → Themes**. Choose a **Reader Theme**
+for the page, links, tables and inline code. Choose a **Code Theme** for source
+files and fenced code blocks. For example, combine Vellum with Indigo to read
+on warm white paper with dark blue code blocks.
+
+Choose **Customize Themes…** to edit colors and fonts or work directly in JSON.
+**Edit Light** and **Edit Dark** switch between independent pairs without changing
+the workspace appearance. Select **Reader**, **Code** or **Workspace** on the left.
+**Compare** shows the same content twice. **Before** on the left keeps the
+original colors and **After** on the right previews your changes. Choose
+either view on its own in a narrow window. **Revert** discards only the current draft.
+
+To coordinate window colors with a document, open **Workspace**, choose
+**Match Reader** or **Match Code**, then check the sample sidebar, tabs and
+toolbar. Adjust individual colors and choose **Apply to Light** or **Apply to Dark**.
+Matching copies the colors once. Later document changes leave the workspace alone.
+
+Use **Save Copy…** to make a personal theme for the selected appearance.
+**Save** updates a custom theme wherever it is selected. See the
+[theme file guide](docs/themes/README.md) for importing, exporting and upgrading.
+Finder Quick Look continues to use bundled colors.
 
 ## Read Aloud
 
@@ -82,6 +98,12 @@ shows a still image of self-contained models. If a glTF or GLB needs sibling
 buffers or textures, Quick Look reports that it must be opened in Folio; the
 workspace and floating preview can load those files from the model folder.
 
+Gaussian splats render from binary little-endian PLY with standard Float32
+attributes or Adobe NeuralCG half floats. The viewer projects the ellipsoids
+and blends them in depth order. It uses the base color without view-dependent
+higher-order shading. The limit is one million Gaussians. Select **Model
+details** for controls and format notes.
+
 3MF previews include mesh geometry, component and build transforms, physical
 units, base materials, vertex colors, and production-extension references to
 other model parts in the archive, including common Bambu Studio and PrusaSlicer
@@ -96,9 +118,9 @@ external MTL materials. glTF extensions that need separate compression decoders
 are not supported. Preview limits are 128 MiB per file, 256 MiB of local resources
 or unpacked 3MF model XML, and two million displayed triangles.
 
-## EPUB books
+## EPUB and MOBI books
 
-Open DRM-free **EPUB 2 and EPUB 3** books in a workspace or floating preview.
+Open DRM-free **EPUB 2 and EPUB 3** books on Mac, iPhone and iPad.
 Use **Contents** to jump to a section, the arrow buttons to move through the
 book's reading order, and **Find in Chapter** to search the current chapter.
 Folio displays the book title, author, local images, and chapter links. It keeps
@@ -112,6 +134,11 @@ are not reproduced. DRM-protected books are not supported. The archive limits
 below also apply; package and navigation XML are limited to 4 MiB each, and
 chapters to 8 MiB each. EPUB reading is available in Folio; Finder Quick Look
 registration is unchanged.
+
+Classic **MOBI** books open as a continuous, read-only text preview. Folio
+supports uncompressed and PalmDOC-compressed text in UTF-8 or Windows-1252,
+up to 8 MiB of decoded text in a file up to 128 MiB. The preview omits images
+and links. Encrypted books, KF8 and HUFF/CDIC compression are unsupported.
 
 ## Archives
 
@@ -273,7 +300,7 @@ CI does not currently persist it between jobs.
 The iOS app supports iPhone and iPad on iOS 17 or later. Add a folder from Files
 to read and edit in place, or import individual files to keep a copy in Folio.
 It includes Markdown, source text, HTML, tables, Mermaid and Vega-Lite previews,
-native PDF, image and media readers, ZIP browsing, interactive 3D previews, and
+PDF, EPUB, classic MOBI, image and media readers, ZIP browsing, interactive 3D previews, and
 revision-checked Markdown, HTML and text editing with recovery drafts. Git history remains
 a macOS feature.
 

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "kind": "code",
+  "id": "code.forest",
+  "name": "Forest",
+  "editor": {
+    "background": "#21352d",
+    "foreground": "#e1ece1",
+    "line-number": "#a5bfb2",
+    "active-line-number": "#90d4ad",
+    "active-line": "#90d4ad12",
+    "cursor": "#90d4ad",
+    "selection": "#90d4ad33"
+  },
+  "syntax": {
+    "comment": "#a5bfb2",
+    "keyword": "#ec9fa7",
+    "string": "#9eda90",
+    "constant": "#efbc80",
+    "type": "#d5b9f6",
+    "function": "#9ac6eb",
+    "tag": "#9eda90",
+    "added": "#9eda90",
+    "removed": "#f79890"
+  },
+  "block": {
+    "background": "#21352d",
+    "foreground": "#e1ece1",
+    "border": "#374a41"
+  },
+  "blockSyntax": {},
+  "fonts": {
+    "editor": "",
+    "block": ""
+  }
+}

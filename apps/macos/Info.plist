@@ -25,6 +25,15 @@
     <key>UTImportedTypeDeclarations</key>
     <array>
         <dict>
+            <key>UTTypeIdentifier</key><string>com.mobipocket.ebook</string>
+            <key>UTTypeDescription</key><string>Mobipocket Book</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key><dict>
+                <key>public.filename-extension</key><array><string>mobi</string></array>
+                <key>public.mime-type</key><string>application/x-mobipocket-ebook</string>
+            </dict>
+        </dict>
+        <dict>
             <key>UTTypeIdentifier</key><string>org.idpf.epub-container</string>
             <key>UTTypeDescription</key><string>EPUB Book</string>
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>
@@ -289,6 +298,7 @@
                 <string>org.7-zip.7-zip-archive</string>
                 <string>com.rarlab.rar-archive</string>
                 <string>org.idpf.epub-container</string>
+                <string>com.mobipocket.ebook</string>
                 <string>public.html</string>
                 <string>public.rtf</string>
                 <string>com.adobe.pdf</string>

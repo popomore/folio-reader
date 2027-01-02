@@ -206,7 +206,8 @@ enum InboxIO {
     @discardableResult
     static func transfer(_ entry: InboxEntry, to directory: URL?, copy: Bool = false,
                          connection: CloudConnection? = nil, includeAssets: Bool = true,
-                         skipDuplicatePaste: Bool = false, renameTo: String? = nil) async throws -> URL? {
+                         skipDuplicatePaste: Bool = false, renameTo: String? = nil,
+                         rejectCollision: Bool = false) async throws -> URL? {
         if renameTo != nil, directory == nil || copy { throw CloudFailure.unsafe }
         return try await Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
@@ -260,6 +261,12 @@ enum InboxIO {
                         }
                     }
                     guard target.standardizedFileURL.path == directory?.standardizedFileURL.path else { throw CloudFailure.stale }
+                    if rejectCollision {
+                        guard source.resolvingSymlinksInPath().path == source.standardizedFileURL.path,
+                              target.resolvingSymlinksInPath().path == target.standardizedFileURL.path else {
+                            throw CloudFailure.unsafe
+                        }
+                    }
                     if copy && skipDuplicatePaste {
                         let files = try manager.contentsOfDirectory(at: target, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
                         if containsPaste(entry, among: files) { return nil }
@@ -275,7 +282,10 @@ enum InboxIO {
                     var url = original
                     var suffix = 2
                     while manager.fileExists(atPath: url.path)
-                            || ((sourceAssets != nil || renameTo != nil) && assetsDirectory(for: url).map { manager.fileExists(atPath: $0.path) } == true) {
+                            || ((sourceAssets != nil || renameTo != nil || rejectCollision) && assetsDirectory(for: url).map { manager.fileExists(atPath: $0.path) } == true) {
+                        if rejectCollision {
+                            throw CloudFailure.message("A file or its assets already use this name. Choose another folder.")
+                        }
                         if renameTo != nil {
                             // A case-only change may resolve to the original on a case-insensitive volume.
                             if filename.caseInsensitiveCompare(entry.name) == .orderedSame,

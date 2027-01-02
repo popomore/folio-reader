@@ -10,15 +10,25 @@ struct NativePreview: View {
     let playbackChanged: (Bool) -> Void
     var initialPosition: CloudPosition? = nil
     var positionChanged: @MainActor @Sendable (CloudPosition) -> Void = { _ in }
+    @State private var pdf: PDFDocument?
+    @State private var loadingPDF = true
 
     @ViewBuilder
     var body: some View {
         switch kind {
         case .pdf:
-            if let document = PDFDocument(url: file) {
-                PDFReader(document: document, initialPosition: initialPosition, positionChanged: positionChanged)
-            } else {
-                unavailable("This PDF could not be opened.")
+            Group {
+                if let pdf {
+                    PDFReader(document: pdf, initialPosition: initialPosition, positionChanged: positionChanged)
+                } else if loadingPDF {
+                    ProgressView("Opening PDF…").controlSize(.small)
+                } else {
+                    unavailable("This PDF could not be opened.")
+                }
+            }
+            .task(id: file) {
+                pdf = PDFDocument(url: file)
+                loadingPDF = false
             }
         case .rtf:
             if bytes <= 8 * 1024 * 1024,
@@ -78,11 +88,16 @@ struct PDFReader: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         private var observer: (any NSObjectProtocol)?
+        private var lastPage: Int?
+
         func observe(_ view: PDFView, changed: @escaping @MainActor @Sendable (CloudPosition) -> Void) {
-            observer = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak view] _ in
+            observer = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) { [weak self, weak view] _ in
                 MainActor.assumeIsolated {
-                    guard let view, let document = view.document, let page = view.currentPage else { return }
-                    changed(CloudPosition(page: document.index(for: page)))
+                    guard let self, let view, let document = view.document, let page = view.currentPage else { return }
+                    let index = document.index(for: page)
+                    guard index != self.lastPage else { return }
+                    self.lastPage = index
+                    changed(CloudPosition(page: index))
                 }
             }
         }
@@ -110,6 +125,7 @@ struct SourceEditor: NSViewRepresentable {
     @Binding var text: String
     let name: String
     let theme: FolioTheme
+    var readOnly = false
     var onAttach: (SourceTextView) -> Void = { _ in }
     var onDetach: (SourceTextView) -> Void = { _ in }
 
@@ -132,7 +148,7 @@ struct SourceEditor: NSViewRepresentable {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 24
         editor.defaultParagraphStyle = paragraph
-        editor.font = SourceEditorStyle.font(size: 15)
+        editor.isEditable = !readOnly
         editor.textContainerInset = NSSize(width: 8, height: 12)
         editor.applyStyle(theme)
         editor.string = text
@@ -152,7 +168,9 @@ struct SourceEditor: NSViewRepresentable {
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         let coordinator = context.coordinator
-        let styleChanged = coordinator.owner.theme != theme
+        let previous = coordinator.owner.theme
+        let styleChanged = previous["editor"] != theme["editor"] || previous["editor-syntax"] != theme["editor-syntax"]
+            || previous.typography.editor != theme.typography.editor
         let refreshColors = styleChanged || coordinator.owner.name != name
         coordinator.owner = self
         guard let editor = view.documentView as? SourceTextView else { return }

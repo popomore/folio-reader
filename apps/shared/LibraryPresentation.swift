@@ -18,12 +18,13 @@ struct LibraryFilter: Equatable, Sendable {
     var source: LibrarySource = .all
     var downloadedOnly = false
     var query = ""
-    var active: Bool { source != .all || downloadedOnly || !query.isEmpty }
+    var searchText: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var active: Bool { source != .all || downloadedOnly || !searchText.isEmpty }
     var title: String { source == .all ? (downloadedOnly ? "Downloaded" : "Filter") : source.title }
 
     func includes(_ source: LibrarySource, downloaded: Bool, name: String) -> Bool {
         (self.source == .all || self.source == source) && (!downloadedOnly || downloaded) &&
-            (query.isEmpty || name.localizedStandardContains(query))
+            (searchText.isEmpty || name.localizedStandardContains(searchText))
     }
 }
 

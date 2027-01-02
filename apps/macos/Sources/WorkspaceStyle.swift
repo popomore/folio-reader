@@ -17,7 +17,27 @@ enum WorkspaceStyle {
     static var secondaryText: Color { FolioPalette.secondaryInk }
 }
 
+// Adapt native controls to their background without changing the selected theme slot.
+private struct WorkspaceControls: ViewModifier {
+    let background: String
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let mode: ThemeMode = scheme == .dark ? .dark : .light
+        let color = ThemeLibrary.shared.workspaceOverrides[mode]?[background]
+        content.environment(\.colorScheme, color?.controlScheme ?? scheme)
+    }
+}
+
+extension View {
+    func workspaceControls(on background: String) -> some View {
+        modifier(WorkspaceControls(background: background))
+    }
+}
+
 extension ThemeColor {
+    var controlScheme: ColorScheme { prefersLightText ? .dark : .light }
+
     var nsColor: NSColor {
         NSColor(srgbRed: CGFloat((rgba >> 24) & 255) / 255,
                 green: CGFloat((rgba >> 16) & 255) / 255,

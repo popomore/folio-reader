@@ -41,12 +41,28 @@ struct CopyPathButton: View {
     let url: URL?
     var folder = false
 
+    static func copy(_ file: URL, to pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        if !pasteboard.setString(file.path, forType: .string) { NSSound.beep() }
+    }
+
     var body: some View {
         Button(folder ? "Copy Folder Path" : "Copy File Path", systemImage: "doc.on.doc") {
             guard let url, url.isFileURL else { return }
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            if !pasteboard.setString(url.path, forType: .string) { NSSound.beep() }
+            Self.copy(url, to: .general)
+        }
+        .disabled(url?.isFileURL != true)
+    }
+}
+
+struct DownloadFileButton: View {
+    let url: URL?
+    let model: ReaderModel
+    var account: String?
+
+    var body: some View {
+        Button("Download to Mac…", systemImage: "arrow.down.to.line") {
+            if let url { model.downloadFile(url, account: account) }
         }
         .disabled(url?.isFileURL != true)
     }
@@ -79,6 +95,7 @@ struct FileActions: View {
     var body: some View {
         if !readOnly { RenameFileButton(location: location, model: model, account: account) }
         CopyPathButton(url: location.url)
+        DownloadFileButton(url: location.url, model: model, account: account)
         ShareFileActions(location: location, model: model, readOnly: readOnly)
     }
 }

@@ -88,6 +88,7 @@ final class ReaderTab: ObservableObject, Identifiable {
     private var previewNeedsReload = false
     private var lastPreferDefaultMode = true
     private var documentObserver: CloudFileObservation?
+    private var pdfGeneration: (any NSObjectProtocol)?
 
     init(location: FileLocation, readOnly: Bool = false, archiveDepth: Int = 0) {
         self.location = location
@@ -152,6 +153,7 @@ final class ReaderTab: ObservableObject, Identifiable {
         clearDraftPreview()
         draft = ""
         document = nil
+        pdfGeneration = nil
         previewNeedsReload = false
         loadError = nil
         loading = true
@@ -169,6 +171,7 @@ final class ReaderTab: ObservableObject, Identifiable {
             case .success(let document):
                 self.document = document
                 if let document {
+                    if document.kind == .pdf { pdfGeneration = currentFileGeneration }
                     if preferDefaultMode, resumePosition == nil, pendingFragment == nil,
                        canEdit, let source = document.source,
                        Self.defaultsToSource(path: location.path, kind: document.kind) {
@@ -193,10 +196,18 @@ final class ReaderTab: ObservableObject, Identifiable {
         }
     }
 
+    private var currentFileGeneration: (any NSObjectProtocol)? {
+        guard var file = location.url else { return nil }
+        file.removeAllCachedResourceValues()
+        return try? file.resourceValues(forKeys: [.generationIdentifierKey]).generationIdentifier
+    }
+
     func observedFileChanged(_ moved: URL?) {
         guard !isRelocating else { return }
         if moved != nil { self.error = "This document moved. Open it again from its folder." }
         else if !editing {
+            // iCloud can report metadata changes while PDFKit reads the same file.
+            if let pdfGeneration, pdfGeneration.isEqual(currentFileGeneration) { return }
             let preserveDefault = loading && lastPreferDefaultMode
             if !preserveDefault { resumePosition = readingPosition; scrollOffset = 0 }
             load(preferDefaultMode: preserveDefault)
@@ -527,6 +538,11 @@ final class ReaderModel: ObservableObject {
             }
         }
         selectedRoot = folders.first?.url
+        self.cloud.inboxFileProtected = { [weak self] url in
+            guard let self else { return true }
+            return self.relocatingInboxURLs.contains(url) || self.previewTab?.location.url == url ||
+                self.groups.values.contains { group in group.tabs.contains { $0.location.url == url } }
+        }
         if let selectedRoot { expand(root: selectedRoot, path: "") }
     }
 
@@ -718,6 +734,52 @@ final class ReaderModel: ObservableObject {
             tab.readingPosition = position
             tab.cloud?.recordPosition(item.identity, position: position)
         }
+    }
+
+    func downloadFile(_ file: URL, account: String? = nil) {
+        guard let window = NSApp.keyWindow else { return }
+        openPanels += 1
+        Task {
+            defer { openPanels -= 1 }
+            do {
+                let connection = cloud.inboxConnection
+                let inInbox = file.deletingLastPathComponent().path == connection?.inbox.path
+                let entry = try InboxEntry(file, account: account ?? (inInbox ? connection?.account : nil))
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = false
+                panel.canChooseDirectories = true
+                panel.canCreateDirectories = true
+                panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                panel.prompt = "Download"
+                panel.message = "Choose a local folder for a copy of “\(entry.name)”."
+                guard await panel.beginSheetModal(for: window) == .OK, let directory = panel.url else { return }
+                let saved = try await downloadFile(entry, to: directory)
+                NSWorkspace.shared.activateFileViewerSelecting([saved])
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "Couldn’t Download File"
+                alert.informativeText = error.localizedDescription
+                await alert.beginSheetModal(for: window)
+            }
+        }
+    }
+
+    func downloadFile(_ entry: InboxEntry, to directory: URL) async throws -> URL {
+        let access = CloudAccess(directory)
+        let tabs = groups.values.flatMap(\.tabs) + [previewTab].compactMap { $0 }
+        defer { withExtendedLifetime((access, tabs)) {} }
+        guard !tabs.contains(where: { $0.location.url == entry.url && ($0.dirty || $0.loading || $0.isRelocating) }) else {
+            throw CloudFailure.message("Finish loading or save your changes before downloading this file.")
+        }
+        let connection = cloud.inboxConnection
+        guard !FileManager.default.isUbiquitousItem(at: directory),
+              connection.map({ !directory.resolvingSymlinksInPath().pathComponents.starts(with: $0.root.pathComponents) }) ?? true else {
+            throw CloudFailure.message("Choose a local folder outside iCloud Drive.")
+        }
+        let managed = entry.account != nil || connection?.manages(entry.url) == true
+        guard let saved = try await InboxIO.transfer(entry, to: directory, copy: true,
+                                                     connection: managed ? connection : nil) else { throw CloudFailure.stale }
+        return saved
     }
 
     func sendActiveToCloudInbox() {

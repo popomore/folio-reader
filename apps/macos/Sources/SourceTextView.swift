@@ -29,6 +29,8 @@ struct SourceEditorStyle {
 @MainActor
 final class SourceTextView: NSTextView {
     private(set) var style = SourceEditorStyle(theme: .system)
+    // Read-only theme samples show selection, caret and active line even while a color field has focus.
+    var sampleSelection: NSRange?
     var shouldFocusOnAttach: (() -> Bool)?
 
     override func viewDidMoveToWindow() {
@@ -49,6 +51,9 @@ final class SourceTextView: NSTextView {
 
     private var caret: Int? {
         let selection = selectedRange()
+        if let sampleSelection, selection.length == 0, NSMaxRange(sampleSelection) < (textStorage?.length ?? 0) {
+            return NSMaxRange(sampleSelection)
+        }
         guard window?.firstResponder === self, selection.length == 0,
               selection.location <= (textStorage?.length ?? 0) else { return nil }
         return selection.location
@@ -56,6 +61,10 @@ final class SourceTextView: NSTextView {
 
     func applyStyle(_ theme: FolioTheme) {
         style = SourceEditorStyle(theme: theme)
+        let family = theme.typography.editor ?? ""
+        let custom = family.isEmpty ? nil : NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: 15)
+        let nextFont = custom ?? SourceEditorStyle.font(size: 15)
+        if font != nextFont { font = nextFont }
         backgroundColor = style.background
         enclosingScrollView?.backgroundColor = style.background
         textColor = style.foreground
@@ -97,5 +106,14 @@ final class SourceTextView: NSTextView {
                          width: bounds.width, height: fragment.height)
         style.activeLine.setFill()
         row.intersection(rect).fill()
+        if let sampleSelection, let container = textContainer, caret == NSMaxRange(sampleSelection) {
+            let glyphs = layout.glyphRange(forCharacterRange: sampleSelection, actualCharacterRange: nil)
+            let highlight = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+            style.selection.setFill()
+            highlight.intersection(rect).fill()
+            style.cursor.setFill()
+            NSRect(x: highlight.maxX, y: highlight.minY, width: 1.5, height: highlight.height).intersection(rect).fill()
+        }
     }
 }

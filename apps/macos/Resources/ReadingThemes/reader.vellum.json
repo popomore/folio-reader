@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "reader",
+  "id": "reader.vellum",
+  "name": "Vellum",
+  "colors": {
+    "paper": "#fcfbf8",
+    "ink": "#1e1b18",
+    "muted": "#5f574f",
+    "line": "#ddd6cb",
+    "line-muted": "#e7e1d7",
+    "inset": "#f2ede5",
+    "inline-code": "#a3482e14",
+    "link": "#a3482e"
+  },
+  "fonts": {
+    "prose": "",
+    "inline": ""
+  }
+}

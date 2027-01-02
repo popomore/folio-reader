@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "kind": "code",
+  "id": "code.harbor",
+  "name": "Harbor",
+  "editor": {
+    "background": "#e7edf7",
+    "foreground": "#1c2739",
+    "line-number": "#485b72",
+    "active-line-number": "#30599b",
+    "active-line": "#30599b12",
+    "cursor": "#30599b",
+    "selection": "#30599b33"
+  },
+  "syntax": {
+    "comment": "#485b72",
+    "keyword": "#783578",
+    "string": "#23604d",
+    "constant": "#874618",
+    "type": "#5b4686",
+    "function": "#214c90",
+    "tag": "#23604d",
+    "added": "#23604d",
+    "removed": "#a73638"
+  },
+  "block": {
+    "background": "#e7edf7",
+    "foreground": "#1c2739",
+    "border": "#c9d6e8"
+  },
+  "blockSyntax": {},
+  "fonts": {
+    "editor": "",
+    "block": ""
+  }
+}

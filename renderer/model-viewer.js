@@ -14,10 +14,17 @@ import { MAX_MODEL_BYTES, parseModel } from "./model-loader.js";
 
 let renderer, scene, camera, controls, model, bounds, frame;
 let disposed = false;
+let fitted = true;
 const canvas = document.querySelector("canvas");
 const status = document.querySelector("#status");
 const toolbar = document.querySelector("nav");
 const wireframe = document.querySelector("#wireframe");
+const info = document.querySelector("#info");
+const details = document.querySelector("#details");
+info.addEventListener("click", () => {
+  details.hidden = !details.hidden;
+  info.setAttribute("aria-expanded", String(!details.hidden));
+});
 if (matchMedia("(pointer: coarse)").matches) {
   document.querySelector("#help").textContent =
     "Drag to rotate · Pinch to zoom · Two fingers to pan";
@@ -48,15 +55,16 @@ function resize() {
   renderer.setSize(Math.max(1, width), Math.max(1, height), false);
   camera.aspect = Math.max(1, width) / Math.max(1, height);
   camera.updateProjectionMatrix();
+  if (fitted) reset();
   invalidate();
 }
 
 function reset() {
   if (!bounds || disposed) return;
-  const { radius } = bounds.getBoundingSphere(new Sphere());
+  const { radius } = bounds;
   const halfFov = (camera.fov * Math.PI) / 360;
   const distance =
-    (radius / Math.sin(Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect)))) * 1.15;
+    (radius / Math.sin(Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect)))) * 1.04;
   camera.near = Math.max(distance / 10_000, 0.00001);
   camera.far = distance * 100;
   camera.position.copy(new Vector3(1, 0.75, 1).normalize().multiplyScalar(distance));
@@ -65,10 +73,12 @@ function reset() {
   controls.minDistance = radius * 0.02;
   controls.maxDistance = distance * 20;
   controls.update();
+  fitted = true;
   invalidate();
 }
 
 function setWireframe(enabled) {
+  if (wireframe.hidden) return;
   model?.traverse((node) => {
     for (const material of node.material ? [node.material].flat() : []) {
       material.wireframe = enabled;
@@ -112,7 +122,9 @@ window.folioLoadModel = async (url, name, scheme, colors, snapshot = false) => {
     model.position.multiplyScalar(2 / Math.max(size.x, size.y, size.z));
     model.updateMatrixWorld(true);
     scene.add(model);
-    bounds = new Box3().setFromObject(model);
+    bounds = parsed.splats
+      ? model.geometry.boundingSphere.clone().applyMatrix4(model.matrixWorld)
+      : new Box3().setFromObject(model).getBoundingSphere(new Sphere());
     scene.add(new HemisphereLight(0xffffff, 0x586777, 2.4));
     const key = new DirectionalLight(0xffffff, 3.1);
     key.position.set(3, 5, 4);
@@ -124,18 +136,29 @@ window.folioLoadModel = async (url, name, scheme, colors, snapshot = false) => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     camera = new PerspectiveCamera(40, 1, 0.001, 100);
     controls = new OrbitControls(camera, canvas);
-    controls.addEventListener("change", invalidate);
+    controls.addEventListener("change", () => {
+      fitted = false;
+      invalidate();
+    });
     controls.listenToKeyEvents(canvas);
-    resize();
-    reset();
     window.folioModelAppearance(scheme, colors);
     const dimensions = [size.x, size.y, size.z].map((v) => Number(v.toPrecision(4))).join(" × ");
     const countLabel = (count, label) =>
       `${count.toLocaleString()} ${label}${count === 1 ? "" : "s"}`;
-    status.textContent = `${countLabel(parsed.meshes, "part")} · ${countLabel(parsed.triangles, "triangle")} · ${dimensions} ${parsed.unit}`;
+    document.querySelector("#format").textContent = parsed.splats
+      ? "3DGS"
+      : name.split(".").at(-1).toUpperCase();
+    wireframe.hidden = !parsed.triangles;
+    status.textContent = parsed.splats
+      ? countLabel(parsed.splats, "Gaussian")
+      : parsed.triangles
+        ? `${countLabel(parsed.meshes, "part")} · ${countLabel(parsed.triangles, "triangle")}`
+        : countLabel(parsed.vertices, "point");
+    document.querySelector("#dimensions").textContent = `${dimensions} ${parsed.unit}`;
     document.querySelector("#note").textContent = parsed.note;
     toolbar.hidden = false;
     canvas.hidden = false;
+    resize();
     if (snapshot) {
       render();
     } else {
@@ -146,6 +169,7 @@ window.folioLoadModel = async (url, name, scheme, colors, snapshot = false) => {
       report("ready", {
         meshes: parsed.meshes,
         triangles: parsed.triangles,
+        splats: parsed.splats ?? 0,
         dimensions,
         unit: parsed.unit,
       });

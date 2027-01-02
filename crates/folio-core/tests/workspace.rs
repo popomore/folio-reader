@@ -95,6 +95,57 @@ fn save_conflicts_with_a_locked_file() -> Result<(), Error> {
 }
 
 #[test]
+fn hides_only_sibling_markdown_companion_directories() -> Result<(), Error> {
+    let root = tempdir()?;
+    let workspace = Workspace::open(root.path())?;
+    let notes = root.path().join("notes");
+    fs::create_dir(&notes)?;
+    for name in [
+        "Field.notes.assets",
+        "草稿.assets",
+        "Photo.assets",
+        "Orphan.assets",
+    ] {
+        fs::create_dir(notes.join(name))?;
+    }
+    fs::write(
+        notes.join("Field.notes.MD"),
+        "![Pic](Field.notes.assets/a.png)",
+    )?;
+    fs::write(notes.join("Field.notes.assets/a.png"), b"picture")?;
+    for name in ["草稿.markdown", "Photo.txt", "Index.mkd", "Index.assets"] {
+        fs::write(notes.join(name), "text")?;
+    }
+    fs::write(root.path().join("Orphan.md"), "different directory")?;
+    let entries = workspace.list("notes")?;
+    let names: Vec<_> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Orphan.assets",
+            "Photo.assets",
+            "Field.notes.MD",
+            "Index.assets",
+            "Index.mkd",
+            "Photo.txt",
+            "草稿.markdown"
+        ]
+    );
+    assert_eq!(
+        fs::read(workspace.resolve("notes/Field.notes.assets/a.png")?)?,
+        b"picture"
+    );
+    fs::remove_file(notes.join("Field.notes.MD"))?;
+    assert!(
+        workspace
+            .list("notes")?
+            .iter()
+            .any(|entry| entry.name == "Field.notes.assets")
+    );
+    Ok(())
+}
+
+#[test]
 fn file_selection_respects_scope_and_format() -> Result<(), Error> {
     let root = tempdir()?;
     let workspace = Workspace::open(root.path())?;

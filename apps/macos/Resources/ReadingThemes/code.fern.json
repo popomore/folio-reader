@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "kind": "code",
+  "id": "code.fern",
+  "name": "Fern",
+  "editor": {
+    "background": "#e5ede0",
+    "foreground": "#202c25",
+    "line-number": "#4c6157",
+    "active-line-number": "#27614b",
+    "active-line": "#27614b12",
+    "cursor": "#27614b",
+    "selection": "#27614b33"
+  },
+  "syntax": {
+    "comment": "#4c6157",
+    "keyword": "#78415a",
+    "string": "#235c3e",
+    "constant": "#86501c",
+    "type": "#6c4773",
+    "function": "#275875",
+    "tag": "#235c3e",
+    "added": "#235c3e",
+    "removed": "#a53934"
+  },
+  "block": {
+    "background": "#e5ede0",
+    "foreground": "#202c25",
+    "border": "#cedccf"
+  },
+  "blockSyntax": {},
+  "fonts": {
+    "editor": "",
+    "block": ""
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "reader",
+  "id": "reader.mist",
+  "name": "Mist",
+  "colors": {
+    "paper": "#f4f7fc",
+    "ink": "#1c2739",
+    "muted": "#485b72",
+    "line": "#c9d6e8",
+    "line-muted": "#c9d6e8",
+    "inset": "#e7edf7",
+    "inline-code": "#30599b1b",
+    "link": "#30599b"
+  },
+  "fonts": {
+    "prose": "",
+    "inline": ""
+  }
+}

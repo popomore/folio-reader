@@ -1,6 +1,7 @@
 use crate::{Document, Error, FileKind, Revision, document};
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     fs,
     io::{Read, Write},
     path::{Component, Path, PathBuf},
@@ -66,8 +67,8 @@ impl Workspace {
         Ok(resolved)
     }
 
-    /// List one directory. Hidden files are excluded. Excessive collections
-    /// return an error so a host never presents a silently truncated directory.
+    /// List one directory, excluding hidden files and Markdown companion folders.
+    /// Excessive collections return an error instead of a partial listing.
     pub fn list(&self, path: impl AsRef<Path>) -> Result<Vec<Entry>, Error> {
         let folder = self.resolve(path)?;
         let mut entries = Vec::new();
@@ -95,6 +96,14 @@ impl Workspace {
                 kind: file_type.is_file().then(|| FileKind::from_path(&path)),
             });
         }
+        // Hide only paired folders. Explicit resource paths must still resolve.
+        let companions: HashSet<_> = entries
+            .iter()
+            .filter(|entry| entry.kind == Some(FileKind::Markdown))
+            .filter_map(|entry| entry.name.rsplit_once('.'))
+            .map(|(stem, _)| format!("{stem}.assets"))
+            .collect();
+        entries.retain(|entry| !entry.directory || !companions.contains(&entry.name));
         entries.sort_by_cached_key(|entry| (!entry.directory, entry.name.to_lowercase()));
         Ok(entries)
     }
@@ -114,6 +123,12 @@ impl Workspace {
             if kind.editable() && resolved == self.root.join(path) {
                 document.revision = Some(Revision::of(&bytes));
             }
+        } else if kind == FileKind::Ebook
+            && resolved
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mobi"))
+        {
+            document.preview = Some(crate::mobi::preview(fs::File::open(&resolved)?)?);
         } else if kind == FileKind::Other {
             let file = fs::File::open(&resolved)?;
             match document::probe_plaintext_file(&file, MAX_TEXT_BYTES)? {

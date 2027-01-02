@@ -12,11 +12,12 @@ struct Folio: App {
     @NSApplicationDelegateAdaptor(FolioDelegate.self) private var delegate
     @StateObject private var model = ReaderModel()
     @StateObject private var updates = FolioUpdates()
+    @StateObject private var themeWindow = ThemeEditorWindow.shared
     @StateObject private var settings = SettingsNavigation()
     @FocusedValue(\.quickPreviewActive) private var quickPreviewActive
     @FocusedObject private var previewTab: ReaderTab?
 
-    private var workspaceFocused: Bool { quickPreviewActive != true }
+    private var workspaceFocused: Bool { quickPreviewActive != true && !themeWindow.active }
     private var findTab: ReaderTab? { workspaceFocused ? model.active : previewTab }
 
     var body: some Scene {
@@ -69,13 +70,15 @@ struct Folio: App {
                     Button("Close Tab", action: model.closeActive)
                         .keyboardShortcut("w").disabled(model.active == nil && !model.showingGit)
                 } else {
-                    Button("Close Preview") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+                    Button(themeWindow.active ? "Close Themes" : "Close Preview") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
                 }
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { model.active?.save() }.keyboardShortcut("s").disabled(!workspaceFocused || model.active?.editing != true || model.showingGit)
                 CopyPathButton(url: workspaceFocused && model.showingGit ? nil : findTab?.location.url)
                     .keyboardShortcut("c", modifiers: [.command, .option])
+                DownloadFileButton(url: workspaceFocused && model.showingGit ? nil : findTab?.location.url, model: model)
+                    .disabled(findTab?.dirty == true || findTab?.loading == true || findTab?.isRelocating == true)
                 Button("Reload from Disk", action: model.reload).keyboardShortcut("r").disabled(!workspaceFocused || model.gitLocation == nil)
             }
             CommandGroup(after: .textEditing) {
@@ -153,6 +156,7 @@ final class FolioDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard updates?.allowUpdateTermination() != false else { return .terminateCancel }
+        guard ThemeEditorWindow.shared.allowClose() else { return .terminateCancel }
         return model?.protectAllDrafts() == false ? .terminateCancel : .terminateNow
     }
 

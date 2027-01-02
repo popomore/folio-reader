@@ -10,14 +10,27 @@
 </head>
 <body>
   <nav aria-label="Model controls" hidden>
-    <button id="reset" title="Reset view (R)">Reset view</button>
-    <button id="wireframe" aria-pressed="false" title="Toggle wireframe (W)">Wireframe</button>
-    <span id="help">Drag to rotate · Scroll to zoom · Right-drag to pan</span>
+    <strong id="format"></strong>
+    <button id="reset" title="Reset view (R)" aria-label="Reset view">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></svg>
+      <span>Reset view</span>
+    </button>
+    <button id="wireframe" aria-pressed="false" title="Toggle wireframe (W)" aria-label="Wireframe">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M3 17l18-10"/></svg>
+      <span>Wireframe</span>
+    </button>
+    <button id="info" aria-label="Model details" title="Model details" aria-expanded="false" aria-controls="details">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3v-.2"/></svg>
+    </button>
   </nav>
+  <section id="details" hidden>
+    <p id="help">Drag to rotate · Scroll to zoom · Right-drag to pan</p>
+    <p id="note"></p>
+  </section>
   <canvas tabindex="0" aria-label="3D model. Drag to rotate, scroll to zoom, right-drag or arrow keys to pan. Press R to reset, W for wireframe, plus or minus to zoom."></canvas>
   <footer>
     <p id="status" role="status">Loading model…</p>
-    <p id="note"></p>
+    <p id="dimensions"></p>
   </footer>
 </body>
 </html>

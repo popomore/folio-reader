@@ -4,6 +4,14 @@ import SwiftUI
 struct ReaderSplit<Left: View, Right: View>: View {
     let isSplit: Bool
     var style: ReaderSplitStyle = .workspace
+    private var keyboardResize: Bool { style == .themeComparison }
+    private var dividerLabel: String {
+        switch style {
+        case .workspace: "Resize Reading Panes"
+        case .sourcePreview: "Resize Source and Preview"
+        case .themeComparison: "Resize Before and After"
+        }
+    }
     @ViewBuilder let left: Left
     @ViewBuilder let right: Right
 
@@ -26,14 +34,21 @@ struct ReaderSplit<Left: View, Right: View>: View {
                            height: horizontal ? geometry.size.height : first)
                     .clipped()
                 if isSplit {
-                    PaneDivider(horizontal: horizontal, label: style == .workspace ? "Resize Reading Panes" : "Resize Source and Preview",
-                                value: "\(available == 0 ? 50 : Int((first / available * 100).rounded()))% \(horizontal ? "left" : "top")",
-                                offset: $dragOffset) { movement in
+                    let resize: (CGFloat) -> Void = { movement in
                         guard available > 0 else { return }
                         let newFraction = style.firstLength(base + movement, within: available, direction: direction) / available
                         if horizontal { horizontalFraction = newFraction } else { verticalFraction = newFraction }
-                    } reset: {
+                    }
+                    PaneDivider(horizontal: horizontal, label: dividerLabel,
+                                value: "\(available == 0 ? 50 : Int((first / available * 100).rounded()))% \(horizontal ? "left" : "top")",
+                                offset: $dragOffset, resize: resize) {
                         if horizontal { horizontalFraction = 0.5 } else { verticalFraction = 0.5 }
+                    }
+                    .focusable(keyboardResize)
+                    .onMoveCommand { command in
+                        guard keyboardResize else { return }
+                        if command == (horizontal ? .left : .up) { resize(-16) }
+                        if command == (horizontal ? .right : .down) { resize(16) }
                     }
                     right.frame(width: horizontal ? available - first : geometry.size.width,
                                 height: horizontal ? geometry.size.height : available - first)

@@ -35,6 +35,8 @@ struct LibraryView: View {
     @State private var syncing = false
     @State private var syncError: String?
     @State private var filter = LibraryFilter()
+    @State private var searchRevision = 0
+    @State private var movingFolder: FolderMove?
     @State private var pickerMode: PickerMode = .folder
     @State private var showingPicker = false
     @State private var settings = false
@@ -78,8 +80,14 @@ struct LibraryView: View {
     private var lifecycleContent: some View {
         presentedContent
             .onAppear {
+                let selection = $navigation
                 library.isProtected = { folderID, path in
-                    navigation.hasProtectedDraft(folderID: folderID, path: path)
+                    selection.wrappedValue.hasProtectedDraft(folderID: folderID, path: path)
+                }
+                cloud.inboxFileProtected = { [weak store = library] url in
+                    guard let store else { return true }
+                    if try await store.protectsInboxDownload(url) { return true }
+                    return selection.wrappedValue.inUse(url, draftsOnly: false)
                 }
             }
             .onChange(of: library.pendingRenames) { _, _ in applyPendingRenames() }
@@ -195,6 +203,11 @@ struct LibraryView: View {
                 Button("Cancel", role: .cancel) { name = "" }
             } message: { Text("This folder will appear in Files on your other devices.") }
             .sheet(isPresented: $settings) { ReadingSettings() }
+            .sheet(item: $movingFolder) { source in
+                FolderMoveSheet(source: source, inUse: { navigation.containsOpenFile($0) }) {
+                    searchRevision += 1
+                }
+            }
             .alert("Delete \(deleting?.entry.name ?? "file")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { deletion in
                 Button("Delete", role: .destructive) { relocate(deletion.file, entry: deletion.entry, to: nil) }
                 Button("Cancel", role: .cancel) {}
@@ -293,6 +306,19 @@ struct LibraryView: View {
                     .listRowBackground(FolioPalette.surface)
                     .listRowSeparator(.hidden)
                     .accessibilityIdentifier("folder-\(url.lastPathComponent)")
+                    .contextMenu {
+                        Button("Move…", systemImage: "folder") {
+                            perform {
+                                guard let connection = cloud.inboxConnection, cloud.sharedFolders.contains(url) else {
+                                    throw CloudFailure.accountChanged
+                                }
+                                let root = try await library.add(connection.folders, listed: false)
+                                try connection.validate()
+                                let entry = Entry(name: url.lastPathComponent, path: url.lastPathComponent, directory: true, kind: nil)
+                                movingFolder = FolderMove(folder: root, entry: entry, account: connection.account)
+                            }
+                        }
+                    }
                 }
 
                 ForEach(visibleFolders) { folder in
@@ -341,11 +367,11 @@ struct LibraryView: View {
                     .contextMenu { Button("Remove Library Entry", systemImage: "minus.circle") { remove(folder) } }
                 }
 
-                if !visibleFiles.isEmpty {
+                if !filter.searchText.isEmpty {
+                    homeSearch
+                } else if !visibleFiles.isEmpty {
                     looseRows(visibleFiles)
-                }
-
-                if sharedFolders.isEmpty && visibleFolders.isEmpty && visibleFiles.isEmpty {
+                } else if sharedFolders.isEmpty && visibleFolders.isEmpty {
                     if filter.active {
                         FolioEmptyState("No Matching Files", systemImage: "line.3.horizontal.decrease.circle",
                                         description: "Choose another source or clear the filters.") {
@@ -426,7 +452,7 @@ struct LibraryView: View {
         .scrollContentBackground(.hidden)
         .background(FolioPalette.surface)
         .searchable(text: $filter.query, prompt: "Search Files")
-        .refreshable { await cloud.refresh(); await refreshInbox() }
+        .refreshable { await cloud.refresh(); await refreshInbox(); searchRevision += 1 }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(FolioPalette.surface, for: .navigationBar)
@@ -443,7 +469,7 @@ struct LibraryView: View {
             case .folder(let location):
                 FolderBrowser(folder: location.folder, path: location.path, open: { folder, path in
                     open(folder, path, cloudItem: location.cloudItem.flatMap { $0.tracks(path) ? $0 : nil }, readOnly: location.readOnly)
-                }, cloudItem: location.cloudItem, readOnly: location.readOnly)
+                }, cloudItem: location.cloudItem, readOnly: location.readOnly, inUse: { navigation.containsOpenFile($0) })
             case .file(let selection):
                 document(selection)
             }
@@ -518,6 +544,76 @@ struct LibraryView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(FolioPalette.line, lineWidth: 1)
+        }
+    }
+
+    private func searchFiles(_ inbox: [InboxItem], includeImports: Bool) -> [LibrarySearch.File] {
+        let roots = Dictionary(uniqueKeysWithValues: library.folders.map { ($0.id, $0) })
+        func local(_ file: LibraryLooseFile, id: String) -> LibrarySearch.File? {
+            guard let folder = roots[file.folderID] else { return nil }
+            return LibrarySearch.File(id: id, root: .saved(folder), path: file.path, title: file.name,
+                                      link: file.webURL, source: file.webURL == nil ? .local : .webClip)
+        }
+        var files = inbox.compactMap { item -> LibrarySearch.File? in
+            switch item {
+            case .local(let file): return local(file, id: item.id)
+            case .cloud(let entry):
+                return LibrarySearch.File(id: item.id, root: .cloud(entry.url.deletingLastPathComponent()),
+                                          path: entry.name, title: entry.name, link: nil, source: .iCloud)
+            }
+        }
+        if includeImports {
+            files += library.looseFiles.compactMap { $0.received == nil ? local($0, id: $0.id) : nil }
+        }
+        return files
+    }
+
+    private var homeSearch: some View {
+        let inbox = allInboxItems
+        let roots = cloud.sharedFolders.map(LibrarySearch.Root.cloud) + library.listedFolders.map(LibrarySearch.Root.saved)
+        let request = LibrarySearch(filter: filter, roots: roots, files: searchFiles(inbox, includeImports: true),
+                                    account: cloud.account, revision: searchRevision)
+        return SearchRows(request: request) { results in
+            ForEach(results.matches) { match in
+                Button { openMatch(match) } label: {
+                    SearchRow(entry: match.entry, subtitle: match.subtitle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("search:\(match.entry.path)")
+            }
+            looseRows(library.looseFiles.filter { results.files.contains($0.id) })
+            let inboxMatches = inbox.filter { results.files.contains($0.id) }
+            if !inboxMatches.isEmpty {
+                Text("Inbox").font(.caption.bold()).foregroundStyle(FolioPalette.secondaryInk)
+                ForEach(inboxMatches) { item in inboxRow(item).buttonStyle(.plain) }
+            }
+            if results.matches.isEmpty && results.files.isEmpty && sharedFolders.isEmpty && visibleFolders.isEmpty {
+                FolioEmptyState("No Matching Files", systemImage: "magnifyingglass",
+                                description: "Try another name or phrase, or clear the filters.") {
+                    Button("Clear Filters") { filter = LibraryFilter() }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+    }
+
+    private func openMatch(_ match: LibrarySearch.Match) {
+        func select(_ folder: SavedFolder) {
+            if match.entry.directory {
+                navigation.routes.append(.folder(FolderLocation(folder: folder, path: match.entry.path)))
+            } else {
+                open(folder, match.entry.path)
+            }
+        }
+        switch match.root {
+        case .saved(let folder): select(folder)
+        case .cloud(let url):
+            let account = cloud.account
+            perform {
+                guard cloud.sharedFolders.contains(url) else { throw CloudFailure.accountChanged }
+                let folder = try await library.add(url, listed: false)
+                guard cloud.account == account, cloud.sharedFolders.contains(url) else { throw CloudFailure.accountChanged }
+                select(folder)
+            }
         }
     }
 
@@ -638,7 +734,7 @@ struct LibraryView: View {
                 onDelete: { confirmDeletion(.local(local)) }
             )
         }
-        if let entry = cloudInbox.first(where: { $0.account == cloud.account && matches(selection, $0) }) {
+        if let entry = cloudInbox.first(where: { $0.account == cloud.account && selection.matches($0.url) }) {
             return InboxTriageActions(
                 originLabel: "iCloud",
                 folders: moveDestinations(file: nil, entry: entry),
@@ -724,7 +820,6 @@ struct LibraryView: View {
 
     private var inboxItems: [InboxItem] {
         allInboxItems.filter { item in
-            guard inboxQuery.isEmpty || item.name.localizedStandardContains(inboxQuery) else { return false }
             switch inboxFilter {
             case .all: return true
             case .clips:
@@ -899,7 +994,7 @@ struct LibraryView: View {
     private var inboxList: some View {
         let items = inboxItems
         let total = allInboxItems.count
-        let unfiltered = inboxQuery.isEmpty && inboxFilter == .all
+        let searching = !inboxQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return List {
             VStack(alignment: .leading, spacing: 10) {
                 Picker("Inbox Filter", selection: $inboxFilter) {
@@ -927,37 +1022,14 @@ struct LibraryView: View {
                 Text(syncError).font(.footnote).foregroundStyle(FolioPalette.secondaryInk)
                     .listRowBackground(FolioPalette.surface)
             }
-            if items.isEmpty {
-                FolioEmptyState(
-                    unfiltered ? "Inbox Is Empty" : "No Matching Files",
-                    systemImage: unfiltered ? "tray" : "magnifyingglass",
-                    description: unfiltered ? "Tap + to create a file or paste from the clipboard, or choose Folio in the share sheet." : "Try a different file name or filter."
-                )
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-            ForEach(items) { item in
-                HStack(spacing: 0) {
-                    inboxRow(item)
-                        .buttonStyle(.plain)
-                        .contextMenu { inboxActions(item) }
-                    Menu { inboxActions(item) } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("File Actions")
-                    .accessibilityValue(item.name)
+            if !searching {
+                inboxRows(items, unfiltered: inboxFilter == .all)
+            } else {
+                SearchRows(request: LibrarySearch(filter: LibraryFilter(query: inboxQuery),
+                                                  files: searchFiles(items, includeImports: false),
+                                                  account: cloud.account, revision: searchRevision)) { results in
+                    inboxRows(items.filter { results.files.contains($0.id) }, unfiltered: false)
                 }
-                .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(FolioPalette.line, lineWidth: 1)
-                }
-                .inboxSwipeToDelete { confirmDeletion(item) }
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                .listRowBackground(FolioPalette.surface)
-                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -969,7 +1041,43 @@ struct LibraryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(FolioPalette.surface, for: .navigationBar)
         .searchable(text: $inboxQuery, prompt: "Search Inbox")
-        .refreshable { await cloud.refresh(); await refreshInbox() }
+        .refreshable { await cloud.refresh(); await refreshInbox(); searchRevision += 1 }
+    }
+
+    @ViewBuilder
+    private func inboxRows(_ items: [InboxItem], unfiltered: Bool) -> some View {
+        if items.isEmpty {
+            FolioEmptyState(
+                unfiltered ? "Inbox Is Empty" : "No Matching Files",
+                systemImage: unfiltered ? "tray" : "magnifyingglass",
+                description: unfiltered ? "Tap + to create a file or paste from the clipboard, or choose Folio in the share sheet." : "Try a different file name or filter."
+            )
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+        ForEach(items) { item in
+            HStack(spacing: 0) {
+                inboxRow(item)
+                    .buttonStyle(.plain)
+                    .contextMenu { inboxActions(item) }
+                Menu { inboxActions(item) } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("File Actions")
+                .accessibilityValue(item.name)
+            }
+            .background(FolioPalette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(FolioPalette.line, lineWidth: 1)
+            }
+            .inboxSwipeToDelete { confirmDeletion(item) }
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            .listRowBackground(FolioPalette.surface)
+            .listRowSeparator(.hidden)
+        }
     }
 
     private func confirmDeletion(_ item: InboxItem) {
@@ -999,17 +1107,6 @@ struct LibraryView: View {
         Button("Delete…", role: .destructive) { confirmDeletion(item) }
     }
 
-    private func matches(_ selection: FileSelection, _ entry: InboxEntry) -> Bool {
-        guard let root = try? FolderAccess.bookmarkLocation(selection.folder) else { return false }
-        return root.appendingPathComponent(selection.path).standardizedFileURL.path == entry.url.standardizedFileURL.path
-    }
-
-    private func inUse(_ entry: InboxEntry, draftsOnly: Bool) -> Bool {
-        let selections = navigation.routes.compactMap { if case .file(let file) = $0 { return file }; return nil }
-            + [navigation.selected].compactMap { $0 }
-        return selections.contains { matches($0, entry) && (!draftsOnly || $0.hasProtectedDraft) }
-    }
-
     private func relocate(_ file: LibraryLooseFile?, entry: InboxEntry?, to folder: SavedFolder?, shared: URL? = nil) {
         perform {
             let source: InboxEntry
@@ -1020,11 +1117,11 @@ struct LibraryView: View {
             let access = try folder.map { try FolderAccess(folder: $0) }
             defer { withExtendedLifetime(access) {} }
             _ = try await library.relocate(source, file: file, to: shared ?? access?.root, connection: cloud.inboxConnection) {
-                inUse(source, draftsOnly: true)
+                navigation.inUse(source.url, draftsOnly: true)
             }
             inboxClipboard.notice = nil
-            if let selected = navigation.selected, matches(selected, source) { navigation.selected = nil }
-            navigation.routes.removeAll { if case .file(let selection) = $0 { matches(selection, source) } else { false } }
+            if let selected = navigation.selected, selected.matches(source.url) { navigation.selected = nil }
+            navigation.routes.removeAll { if case .file(let selection) = $0 { selection.matches(source.url) } else { false } }
             await refreshInbox()
         }
     }
@@ -1035,7 +1132,7 @@ struct LibraryView: View {
         syncError = nil
         defer { syncing = false }
         do {
-            syncError = try await library.syncInbox(connection) { inUse($0, draftsOnly: false) }
+            syncError = try await library.syncInbox(connection) { navigation.inUse($0.url, draftsOnly: false) }
             let entries = try await InboxIO.list(connection.inbox, connection: connection)
             if connection.account == cloud.account { cloudInbox = entries }
         } catch { syncError = error.localizedDescription }
@@ -1043,7 +1140,9 @@ struct LibraryView: View {
 
     private var visibleFolders: [SavedFolder] {
         library.listedFolders.filter { folder in
-            guard let root = try? FolderAccess.bookmarkLocation(folder) else { return filter.source == .all && !filter.downloadedOnly }
+            guard let root = try? FolderAccess.bookmarkLocation(folder) else {
+                return filter.includes(.all, downloaded: false, name: folder.name)
+            }
             return filter.includes(LibraryLocation.source(root), downloaded: LibraryLocation.downloaded(root), name: folder.name)
         }
     }
@@ -1210,45 +1309,52 @@ struct LibraryView: View {
 }
 
 struct FolderBrowser: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(CloudLibrary.self) private var cloud
+    @State private var creating = false
+    @State private var name = ""
+    @State private var moving: FolderMove?
     let folder: SavedFolder
     let path: String
     let open: (SavedFolder, String) -> Void
     var cloudItem: CloudItem? = nil
     var readOnly = false
+    let inUse: @MainActor (URL) -> Bool
     @State private var listing = FolderListing()
     @State private var query = ""
-    private var filtered: [Entry] {
-        query.isEmpty ? listing.entries : listing.entries.filter { $0.name.localizedStandardContains(query) }
-    }
+    @State private var revision = 0
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        List(filtered) { entry in
-            if entry.directory {
-                NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: entry.path, cloudItem: cloudItem, readOnly: readOnly))) { row(entry) }
-                    .listRowBackground(FolioPalette.paper)
-                    .accessibilityIdentifier("file:\(entry.path)")
+        List {
+            if searching {
+                SearchRows(request: LibrarySearch(filter: LibraryFilter(query: query), roots: [.saved(folder)],
+                                                  path: path, revision: revision)) { results in
+                    ForEach(results.matches) { match in
+                        entryRow(match.entry, subtitle: match.subtitle)
+                    }
+                    if results.matches.isEmpty { ContentUnavailableView.search(text: query) }
+                }
             } else {
-                Button { open(folder, entry.path) } label: { row(entry) }
-                    .listRowBackground(FolioPalette.paper)
-                    .accessibilityIdentifier("file:\(entry.path)")
+                ForEach(listing.entries) { entry in
+                    entryRow(entry, subtitle: entry.directory ? "Folder" : (entry.kind ?? .other).label)
+                }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(FolioPalette.paper)
         .overlay {
-            if listing.loading {
+            if !searching && listing.loading {
                 ProgressView("Opening Folder…")
-            } else if let failure = listing.failure {
+            } else if !searching, let failure = listing.failure {
                 FolioEmptyState("Folder Unavailable", systemImage: "folder.badge.questionmark", description: failure) {
                     Button("Try Again") { Task { await reload() } }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                 }
-            } else if filtered.isEmpty {
-                if query.isEmpty {
-                    FolioEmptyState("This Folder Is Empty", systemImage: "folder",
-                                    description: "Files added to this folder will appear after a refresh.")
-                } else { ContentUnavailableView.search(text: query) }
+            } else if !searching && listing.entries.isEmpty {
+                FolioEmptyState("This Folder Is Empty", systemImage: "folder",
+                                description: "Files added to this folder will appear after a refresh.")
             }
         }
         .navigationTitle(path.isEmpty ? folder.name : URL(fileURLWithPath: path).lastPathComponent)
@@ -1256,15 +1362,72 @@ struct FolderBrowser: View {
         .searchable(text: $query, prompt: "Search This Folder")
         .refreshable { await reload() }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if !readOnly {
+                    Button("New Folder", systemImage: "folder.badge.plus") { creating = true }
+                        .disabled(listing.loading || library.busy)
+                }
                 Button("Refresh Folder", systemImage: "arrow.clockwise") { Task { await reload() } }
                     .disabled(listing.loading)
             }
         }
         .task { await reload() }
+        .alert("New Folder", isPresented: $creating) {
+            TextField("Folder name", text: $name)
+            Button("Create") {
+                let title = name
+                name = ""
+                Task {
+                    do {
+                        try await library.createFolder(named: title, in: folder, path: path, connection: cloud.inboxConnection)
+                        query = ""
+                        await reload()
+                    } catch { library.error = error.localizedDescription }
+                }
+            }
+            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) { name = "" }
+        }
+        .sheet(item: $moving) { source in
+            FolderMoveSheet(source: source, inUse: inUse) { Task { await reload() } }
+        }
     }
 
-    private func row(_ entry: Entry) -> some View {
+    @ViewBuilder private func moveButton(_ entry: Entry) -> some View {
+        if !readOnly {
+            Button("Move…", systemImage: "folder") {
+                moving = FolderMove(folder: folder, entry: entry, account: cloud.account)
+            }
+        }
+    }
+
+    private func entryRow(_ entry: Entry, subtitle: String) -> some View {
+        Group {
+            if entry.directory {
+                NavigationLink(value: LibraryRoute.folder(FolderLocation(folder: folder, path: entry.path, cloudItem: cloudItem, readOnly: readOnly))) {
+                    SearchRow(entry: entry, subtitle: subtitle)
+                }
+            } else {
+                Button { open(folder, entry.path) } label: { SearchRow(entry: entry, subtitle: subtitle) }
+            }
+        }
+        .listRowBackground(FolioPalette.paper)
+        .accessibilityIdentifier("file:\(entry.path)")
+        .contextMenu { moveButton(entry) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { moveButton(entry).tint(FolioPalette.accent) }
+    }
+
+    private func reload() async {
+        await listing.reload(folder, path: path)
+        revision += 1
+    }
+}
+
+private struct SearchRow: View {
+    let entry: Entry
+    let subtitle: String
+
+    var body: some View {
         HStack(spacing: 12) {
             FolioFileIcon(name: entry.name, kind: entry.kind, isDirectory: entry.directory, style: .badge)
             VStack(alignment: .leading, spacing: 3) {
@@ -1272,15 +1435,34 @@ struct FolderBrowser: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(FolioPalette.ink)
                     .lineLimit(2)
-                Text(entry.directory ? "Folder" : (entry.kind ?? .other).label)
+                Text(subtitle)
                     .font(.caption).foregroundStyle(FolioPalette.secondaryInk)
             }
             Spacer(minLength: 0)
             if !entry.directory { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }
         }.frame(minHeight: 44)
     }
+}
 
-    private func reload() async {
-        await listing.reload(folder, path: path)
+private struct SearchRows<Content: View>: View {
+    let request: LibrarySearch
+    @ViewBuilder let content: (LibrarySearch.Results) -> Content
+    @State private var results: LibrarySearch.Results?
+
+    var body: some View {
+        if let results, results.request == request {
+            content(results)
+            Text(results.incomplete
+                 ? "Some folders or text could not be searched. Try searching in a smaller folder."
+                 : "Search includes file names and downloaded text.")
+                .font(.caption)
+                .foregroundStyle(FolioPalette.secondaryInk)
+        } else {
+            ProgressView("Searching…")
+                .task(id: request) {
+                    guard let next = try? await request.run(), !Task.isCancelled else { return }
+                    results = next
+                }
+        }
     }
 }
