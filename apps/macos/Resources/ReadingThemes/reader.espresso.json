@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "reader",
+  "id": "reader.espresso",
+  "name": "Espresso",
+  "colors": {
+    "paper": "#211e1c",
+    "ink": "#eae5df",
+    "muted": "#aca49b",
+    "line": "#3d3632",
+    "line-muted": "#312c29",
+    "inset": "#2a2523",
+    "inline-code": "#dc7c5c1f",
+    "link": "#dc7c5c"
+  },
+  "fonts": {
+    "prose": "",
+    "inline": ""
+  }
+}

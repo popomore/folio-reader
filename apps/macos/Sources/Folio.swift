@@ -12,11 +12,12 @@ struct Folio: App {
     @NSApplicationDelegateAdaptor(FolioDelegate.self) private var delegate
     @StateObject private var model = ReaderModel()
     @StateObject private var updates = FolioUpdates()
+    @StateObject private var themeWindow = ThemeEditorWindow.shared
     @StateObject private var settings = SettingsNavigation()
     @FocusedValue(\.quickPreviewActive) private var quickPreviewActive
     @FocusedObject private var previewTab: ReaderTab?
 
-    private var workspaceFocused: Bool { quickPreviewActive != true }
+    private var workspaceFocused: Bool { quickPreviewActive != true && !themeWindow.active }
     private var findTab: ReaderTab? { workspaceFocused ? model.active : previewTab }
 
     var body: some Scene {
@@ -69,7 +70,7 @@ struct Folio: App {
                     Button("Close Tab", action: model.closeActive)
                         .keyboardShortcut("w").disabled(model.active == nil && !model.showingGit)
                 } else {
-                    Button("Close Preview") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+                    Button(themeWindow.active ? "Close Themes" : "Close Preview") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
                 }
             }
             CommandGroup(replacing: .saveItem) {
@@ -155,6 +156,7 @@ final class FolioDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard updates?.allowUpdateTermination() != false else { return .terminateCancel }
+        guard ThemeEditorWindow.shared.allowClose() else { return .terminateCancel }
         return model?.protectAllDrafts() == false ? .terminateCancel : .terminateNow
     }
 

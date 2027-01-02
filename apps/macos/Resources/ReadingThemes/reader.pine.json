@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "reader",
+  "id": "reader.pine",
+  "name": "Pine",
+  "colors": {
+    "paper": "#182722",
+    "ink": "#e1ece1",
+    "muted": "#a5bfb2",
+    "line": "#374a41",
+    "line-muted": "#374a41",
+    "inset": "#21352d",
+    "inline-code": "#90d4ad1b",
+    "link": "#90d4ad"
+  },
+  "fonts": {
+    "prose": "",
+    "inline": ""
+  }
+}

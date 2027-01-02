@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "kind": "code",
+  "id": "code.indigo",
+  "name": "Indigo",
+  "editor": {
+    "background": "#222b41",
+    "foreground": "#e5eafa",
+    "line-number": "#a4b1d0",
+    "active-line-number": "#97b9ff",
+    "active-line": "#97b9ff12",
+    "cursor": "#97b9ff",
+    "selection": "#97b9ff33"
+  },
+  "syntax": {
+    "comment": "#a4b1d0",
+    "keyword": "#f4a2ab",
+    "string": "#9bd5af",
+    "constant": "#f6c689",
+    "type": "#c8abf3",
+    "function": "#9ac4fa",
+    "tag": "#9bd5af",
+    "added": "#9bd5af",
+    "removed": "#ff999b"
+  },
+  "block": {
+    "background": "#222b41",
+    "foreground": "#e5eafa",
+    "border": "#354161"
+  },
+  "blockSyntax": {},
+  "fonts": {
+    "editor": "",
+    "block": ""
+  }
+}

@@ -33,13 +33,14 @@ struct WorkspaceColumns {
 }
 
 enum ReaderSplitStyle {
-    case workspace, sourcePreview
+    case workspace, sourcePreview, themeComparison
 
     enum Direction { case horizontal, vertical }
 
     var sideBySideWidth: CGFloat { self == .workspace ? 540 : 500 }
 
     func direction(for size: CGSize) -> Direction {
+        if self == .themeComparison { return .horizontal }
         let stackingHeight: CGFloat = self == .workspace ? 348 : 312
         return size.width.rounded() < sideBySideWidth && size.height >= stackingHeight ? .vertical : .horizontal
     }
@@ -50,6 +51,7 @@ enum ReaderSplitStyle {
         case (.workspace, .horizontal): preferredMinimum = 265
         case (.workspace, .vertical): preferredMinimum = 170
         case (.sourcePreview, _): preferredMinimum = 125
+        case (.themeComparison, _): preferredMinimum = 240
         }
         let minimum = min(preferredMinimum, available * 0.4)
         return WorkspaceColumns.clamp(length, to: minimum...(available - minimum))

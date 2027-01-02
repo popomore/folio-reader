@@ -108,6 +108,7 @@ struct EbookCheck {
         window.title = "Folio EPUB Check"
         try await verifyPDFRefresh(root: root, window: window)
         try await verifySplitEditorFocus(root: root, window: window)
+        try await verifyThemes(root: root, window: window)
         try await verifyHTML(in: root, window: window)
         try await verifyReadAloud(in: root, window: window)
         let parent = ReaderTab(location: FileLocation(root: root, path: "epub3.epub"))

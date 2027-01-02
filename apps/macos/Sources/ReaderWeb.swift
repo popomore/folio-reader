@@ -42,16 +42,19 @@ final class UserFontRegistry {
 
     func fileURL(for id: String) -> URL? { filesByID[id] }
 
-    func resolve(proseFamily: String?, codeFamily: String?) -> ResolvedFonts {
+    func resolve(proseFamily: String?, codeFamily: String?, blockFamily: String?) -> ResolvedFonts {
         var rules: [String] = []
         let prose = proseFamily.flatMap { resolveFamily($0, alias: "FolioUserProse", fallback: "var(--body-font)", rules: &rules) }
         let code = codeFamily.flatMap { resolveFamily($0, alias: "FolioUserCode", fallback: "var(--code-font)", rules: &rules) }
+        if let blockFamily, let block = resolveFamily(blockFamily, alias: "FolioUserBlock", fallback: "var(--code-font)", rules: &rules) {
+            rules.append(":root { --block-font: \(block) }")
+        }
         return ResolvedFonts(prose: prose, code: code, css: rules.joined(separator: "\n"))
     }
 
     private func resolveFamily(_ raw: String, alias: String, fallback: String, rules: inout [String]) -> String? {
         let family = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !family.isEmpty else { return nil }
+        guard !family.isEmpty, InstalledFonts.proseFamilies.contains(family) else { return nil }
         let escaped = family.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
         let matches = (CTFontDescriptorCreateMatchingFontDescriptors(descriptor, nil) as? [CTFontDescriptor]) ?? []
@@ -231,7 +234,8 @@ struct ReaderWeb: NSViewRepresentable {
             let code = appearance.codeFont.trimmingCharacters(in: .whitespacesAndNewlines)
             return UserFontRegistry.shared.resolve(
                 proseFamily: prose.isEmpty ? theme.typography.proseFont : prose,
-                codeFamily: code.isEmpty ? theme.typography.codeFont : code
+                codeFamily: code.isEmpty ? theme.typography.codeFont : code,
+                blockFamily: code.isEmpty ? theme.typography.block : code
             )
         }
 
@@ -367,6 +371,8 @@ struct ReaderWeb: NSViewRepresentable {
             var customFontDecls = ""
             if let prose = fonts.prose { customFontDecls += "--custom-prose-font:\(prose);" }
             if let code = fonts.code { customFontDecls += "--custom-code-font:\(code);" }
+            customFontDecls = customFontDecls.replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
             let userFontStyle = fonts.css.isEmpty ? "" : "<style id=\"folio-user-fonts\">\(fonts.css)</style>"
             let charts = html.contains("language-mermaid") || html.contains("language-vega-lite")
             let scripts = charts
@@ -381,6 +387,16 @@ struct ReaderWeb: NSViewRepresentable {
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src folio://reader; style-src folio://reader 'unsafe-inline'; font-src folio://reader; img-src folio://files; base-uri folio://files">
             <base href="\(escapedBase)">
             <link rel="stylesheet" href="folio://reader/reader.css">
+            <style>
+            pre:not(.plain) {
+              background: var(--block-background, var(--inset));
+              color: var(--block-foreground, var(--ink));
+              border-color: var(--block-border, var(--line-muted));
+              font-family: var(--block-font, var(--code-font));
+            }
+            pre:not(.plain) code { font-family: inherit; }
+            pre:not(.plain) .code-line-number::before { color: var(--block-foreground, var(--muted)); }
+            </style>
             \(userFontStyle)
             <script defer src="folio://reader/page.js"></script>
             \(scripts)

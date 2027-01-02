@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "reader",
+  "id": "reader.midnight",
+  "name": "Midnight",
+  "colors": {
+    "paper": "#191f31",
+    "ink": "#e5eafa",
+    "muted": "#a4b1d0",
+    "line": "#354161",
+    "line-muted": "#354161",
+    "inset": "#222b41",
+    "inline-code": "#97b9ff1b",
+    "link": "#97b9ff"
+  },
+  "fonts": {
+    "prose": "",
+    "inline": ""
+  }
+}
